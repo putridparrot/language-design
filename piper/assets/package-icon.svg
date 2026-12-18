@@ -1,0 +1,15 @@
+<!-- The PiperLang packages' icon: the pipe operator, |>, drawn as strokes (no font). nuget.org needs a PNG, so
+     package-icon.png is rendered from this at 256x256 (see assets/README.md). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#14505b"/>
+      <stop offset="1" stop-color="#0b2f36"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="52" fill="url(#bg)"/>
+  <g fill="none" stroke="#f0a030" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="68" y1="72" x2="68" y2="184"/>
+    <polyline points="116,76 190,128 116,180"/>
+  </g>
+</svg>

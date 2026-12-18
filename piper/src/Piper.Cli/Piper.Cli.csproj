@@ -10,12 +10,14 @@
     <PackageId>PiperLang</PackageId>
     <Description>The Piper compiler: a small, expression-oriented language that transpiles to C#. `piper run hello.piper` compiles and runs a program; `piper build` writes the C#.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>package-icon.png</PackageIcon>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Piper.Compiler\Piper.Compiler.csproj" />
     <ProjectReference Include="..\Piper.LanguageServer\Piper.LanguageServer.csproj" />
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\assets\package-icon.png" Pack="true" PackagePath="\" />
   </ItemGroup>
 
   <!--

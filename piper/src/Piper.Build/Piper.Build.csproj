@@ -9,6 +9,7 @@
     <PackageId>PiperLang.Build</PackageId>
     <Description>Compiles a project's .piper files with its C#, so a .NET project can be written partly or wholly in Piper.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>package-icon.png</PackageIcon>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <!-- No lib/ folder of its own, on purpose: the library code is Piper.Runtime's. -->
     <NoWarn>$(NoWarn);NU5128</NoWarn>
@@ -24,6 +25,7 @@
     <!-- NuGet imports build\<PackageId>.targets, so it's packed under the package's ID. -->
     <None Include="build\Piper.Build.targets" Pack="true" PackagePath="build\PiperLang.Build.targets" />
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\assets\package-icon.png" Pack="true" PackagePath="\" />
   </ItemGroup>
 
   <Target Name="IncludePiperCompiler">

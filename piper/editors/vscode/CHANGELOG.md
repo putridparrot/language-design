@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.1.1
+
+No changes; released with Piper 0.1.1.
+
+## 0.1.0
+
 - Highlighting for `const`.
 - In a workspace holding Piper's own source (this repository), the language server is the piper built there, not the
   installed tool, so new keywords and types aren't errors until the tool is updated. It runs from a copy in the
@@ -16,9 +22,9 @@
   such as `<br>`, a self-closing tag, or one already closed). Turn it off with `piper.autoClosingTags`.
 - Hover on HTML's elements and attributes in markup, and htmx's: what each is for, with a link to MDN or htmx.
 
-## 0.1.0
+### The first version
 
-The first version, for Piper 0.1:
+For Piper 0.1:
 
 - Syntax highlighting for `.piper` files.
 - The Piper language server's features:

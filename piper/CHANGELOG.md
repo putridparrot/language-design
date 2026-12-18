@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.1.1
+
+- **Package icon:** the PiperLang packages on nuget.org show the pipe operator, `|>`, in amber on teal
+  ([assets/package-icon.svg](assets/package-icon.svg)).
+
+## 0.1.0
+
 - **Renumbered to 0.1.0:** Piper is experimental, so it's at 0.x and makes no compatibility promise yet (it said 1.0.0,
   with a promise that 1.x programs would keep compiling). Nothing had been published under 1.0.0. An installed piper
   from a 1.0.0 pack isn't replaced by `dotnet tool update`, which won't go down a version: uninstall it, then install.
@@ -1305,9 +1312,9 @@
   `concurrency { }`, which is awaited in async code) and `samples/plugins`. `SyntaxWalker` moved from the language
   server to `Piper.Syntax`, so plugins can use it.
 
-## 0.1.0
+### The first version
 
-The first version. Piper is experimental: at 0.x, any release may change the language (see
+Piper is experimental: at 0.x, any release may change the language (see
 [Compatibility](README.md#compatibility)), and this file lists each such change.
 
 ### The language

@@ -107,7 +107,7 @@ For a self-contained or single-file build, AOT, or mixing with C#, use a project
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="PiperLang.Build" Version="0.1.0" />
+  <PackageReference Include="PiperLang.Build" Version="0.1.1" />
 </ItemGroup>
 ```
 
