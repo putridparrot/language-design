@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Piper: a small, expression-oriented language for .NET</title>
+<meta name="claude:search" content="Documentation website for Piper, a small C-style, expression-oriented programming language that compiles to C# and runs on .NET. Pages cover installing the piper tool, getting started, a language guide with code examples, and compiler plugins. Deep teal header and bands with an amber pipe mark, dark syntax-highlighted code blocks and an on-page contents list.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;700&amp;display=swap">
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+
+<header class="site-header">
+  <div class="inner">
+    <a class="brand" href="index.html"><span class="mark">|&gt;</span>Piper</a>
+    <nav class="site-nav">
+      <a href="index.html">Overview</a>
+      <a href="install.html">Install</a>
+      <a href="getting-started.html">Getting started</a>
+      <a href="language.html">Language guide</a>
+      <a href="plugins.html">Plugins</a>
+      <a class="ext" href="https://github.com/putridparrot/language-design/tree/main/piper">Source on GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="wrap">
+    <div>
+      <h1><span class="mark">|&gt;</span>Piper</h1>
+      <p>A small, C-style, <strong>expression-oriented</strong> language that compiles to C# and runs on .NET.
+        Records, sum types and exhaustive <code>match</code>; no null references; errors as values; and all of .NET
+        underneath.</p>
+      <div class="quick">
+        <p class="code-label">Once installed:</p>
+        <pre><code class="lang-shell">
+piper new hello
+piper run hello
+</code></pre>
+      </div>
+      <div class="hero-links">
+        <a class="primary" href="install.html">Install</a>
+        <a href="getting-started.html">Getting started</a>
+        <a href="language.html">Language guide</a>
+      </div>
+    </div>
+
+    <div class="window">
+      <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="name">shapes.piper</span></div>
+      <pre><code class="lang-piper no-copy">
+using System;
+
+record Point(x: double, y: double);
+
+enum Shape {
+    Circle(center: Point, radius: double),
+    Rect(corner: Point, width: double, height: double),
+    Empty,
+}
+
+fn Area(shape: Shape) => double = match shape {
+    Circle(_, r) => Math.PI * r * r,
+    Rect(_, w, h) => w * h,
+    Empty => 0.0,
+};
+
+fn Main() {
+    let shapes = [
+        Shape.Circle(Point(0.0, 0.0), 1.0),
+        Shape.Rect(Point(1.0, 1.0), 2.0, 3.0),
+        Shape.Empty,
+    ];
+    for shape in shapes {
+        Print($"{shape.Name}: {Area(shape):F2}");
+    }
+}
+</code></pre>
+      <div class="output"><span class="label">piper run shapes.piper</span>Circle: 3.14<br>Rect: 6.00<br>Empty: 0.00</div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap">
+    <h2>What it's like</h2>
+    <p class="lede">Wherever Piper and C# could differ in meaning (overflow, conversions, precedence, formatting), Piper
+      does what C# does. What changes is the shape of the code.</p>
+
+    <div class="features">
+      <div class="feature">
+        <h3>Everything is an expression</h3>
+        <p>Blocks, <code>if</code> and <code>match</code> have values, so a function's last expression is its result.</p>
+        <pre><code class="lang-piper">
+let kind = if n &lt; 0 { "negative" } else { "positive" };
+</code></pre>
+      </div>
+      <div class="feature">
+        <h3>Immutable by default</h3>
+        <p><code>let</code> can't be reassigned; <code>mut</code> can. Records are values, copied with a spread.</p>
+        <pre><code class="lang-piper">
+let moved = { ...point, y: 5.0 };
+</code></pre>
+      </div>
+      <div class="feature">
+        <h3>No null references</h3>
+        <p>A value that may be missing is a <code>T?</code>, an <code>Option</code>, and the compiler makes you handle it.</p>
+        <pre><code class="lang-piper">
+let name = FindUser(id)?.name ?? "nobody";
+</code></pre>
+      </div>
+      <div class="feature">
+        <h3>Errors as values</h3>
+        <p><code>Result</code> is <code>Ok</code> or <code>Err</code>, and <code>?</code> hands an error straight back.</p>
+        <pre><code class="lang-piper">
+let port = ParsePort(text)?;
+</code></pre>
+      </div>
+      <div class="feature">
+        <h3>Traits and extend</h3>
+        <p>Add methods and trait implementations to any type, including <code>int</code> and .NET's own.</p>
+        <pre><code class="lang-piper">
+extend int { fn IsEven() => bool = this % 2 == 0; }
+</code></pre>
+      </div>
+      <div class="feature">
+        <h3>Tests in the language</h3>
+        <p><code>test</code> blocks sit beside the code, including property tests that shrink failures.</p>
+        <pre><code class="lang-piper">
+test "adds" { AssertEqual(4, Add(2, 2)); }
+</code></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section band-light">
+  <div class="wrap">
+    <h2>Using this site</h2>
+    <ul class="links">
+      <li><a href="install.html">Install</a>
+        <span>Requirements, installing the <code>piper</code> tool from source, and setting up VS Code.</span></li>
+      <li><a href="getting-started.html">Getting started</a>
+        <span>Your first program, running and testing it, building executables and libraries, and <code>piper.json</code>.</span></li>
+      <li><a href="language.html">Language guide</a>
+        <span>The syntax and semantics, section by section, with examples.</span></li>
+      <li><a href="plugins.html">Plugins</a>
+        <span>Trailing closures, the plugins that come with Piper (web APIs, actors, state machines and more), and how to use them.</span></li>
+    </ul>
+    <p>The complete reference, including the grammar and exactly how each construct maps to C#, lives with the source:
+      <a href="https://github.com/putridparrot/language-design/blob/main/piper/docs/language.md">docs/language.md</a>.</p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap">
+    <h2>Status</h2>
+    <p>Piper isn't published on nuget.org or the VS Code Marketplace yet, so the compiler and editor extension are
+      built from the repository; the <a href="install.html">install page</a> walks through it. It needs the .NET 10
+      SDK.</p>
+    <p>From 1.0, a program that compiles with one 1.x release compiles with every later 1.x release and means the same
+      thing. Later releases may add features, warnings and better error messages.</p>
+  </div>
+</section>
+
+<footer class="site-footer">
+  <div class="inner"><span class="mark">|&gt;</span>Piper · <a href="https://github.com/putridparrot/language-design/tree/main/piper">github.com/putridparrot/language-design</a></div>
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Language guide · Piper</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;700&amp;display=swap">
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+
+<header class="site-header">
+  <div class="inner">
+    <a class="brand" href="index.html"><span class="mark">|&gt;</span>Piper</a>
+    <nav class="site-nav">
+      <a href="index.html">Overview</a>
+      <a href="install.html">Install</a>
+      <a href="getting-started.html">Getting started</a>
+      <a href="language.html">Language guide</a>
+      <a href="plugins.html">Plugins</a>
+      <a class="ext" href="https://github.com/putridparrot/language-design/tree/main/piper">Source on GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="page-head">
+  <div class="wrap">
+<h1>Language guide</h1>
+<p class="lede">Piper's syntax and semantics, one area at a time. Piper compiles to C#, and wherever the two could
+differ in meaning it does what C# does, so this guide concentrates on what Piper adds or writes differently.</p>
+  </div>
+</div>
+
+<div class="layout">
+<aside class="toc"><h2>On this page</h2><ol></ol></aside>
+<main>
+
+
+<p>For the full grammar, every rule, and exactly what each construct becomes in C#, see the
+<a href="https://github.com/putridparrot/language-design/blob/main/piper/docs/language.md">language reference</a>.</p>
+
+<h2>Program structure</h2>
+
+<p>A Piper file is a list of declarations: <code>using</code> directives, then functions, records, enums, traits,
+classes and so on, in any order. A program has exactly one <code>Main</code>.</p>
+
+<pre><code class="lang-piper">
+using System;
+using System.Collections.Generic;
+
+/// Documentation comments start with three slashes; the editor shows them on hover.
+fn Square(x: int) => int = x * x;
+
+fn Main() {
+    // A line comment.
+    /* A block comment. /* They nest. */ */
+    Print(Square(7));
+}
+</code></pre>
+
+<ul>
+  <li><code>using</code> imports a .NET or Piper namespace, as in C#.</li>
+  <li><code>Print(value)</code> writes a value and a newline, using its <code>ToString</code>.</li>
+  <li>Statements end with <code>;</code>. Constructs that end in a block (<code>if</code>, <code>match</code>,
+    <code>for</code>, <code>while</code>, a trailing closure) don't need one.</li>
+  <li><code>Main</code> may take <code>args: string[]</code>, and may be <code>async fn Main()</code>.</li>
+</ul>
+
+<h2>Values: let, mut and const</h2>
+
+<pre><code class="lang-piper">
+let name = "Ada";          // immutable: like C#'s var, but it can't be reassigned
+mut count = 0;             // mutable
+count += 1;
+
+let ratio: double = 1;     // a type can be given after the name; here the int widens
+const MaxRetries = 5;      // a compile-time constant, usable in patterns and attributes
+</code></pre>
+
+<p>Variables are typed by what they're given unless you write a type. Bindings can't be reassigned unless
+they're <code>mut</code>, and <code>let</code> is the default to reach for.</p>
+
+<h2>Literals and strings</h2>
+
+<table>
+  <tr><th>Kind</th><th>Examples</th></tr>
+  <tr><td>Integers</td><td><code>42</code>, <code>1_000_000</code>, <code>0xFF</code>, <code>0b1010</code>, <code>3_000_000_000L</code>, <code>7U</code></td></tr>
+  <tr><td>Floating point</td><td><code>1.5</code>, <code>2e3</code>, <code>1.5f</code> (float), <code>19.99m</code> (decimal)</td></tr>
+  <tr><td>Durations (<code>TimeSpan</code>)</td><td><code>500ms</code>, <code>30s</code>, <code>5min</code>, <code>2h</code>, <code>1day</code>, <code>7days</code></td></tr>
+  <tr><td>Characters</td><td><code>'a'</code>, <code>'\n'</code></td></tr>
+  <tr><td>Booleans</td><td><code>true</code>, <code>false</code></td></tr>
+  <tr><td>Strings</td><td><code>"text"</code>, with escapes <code>\n \t \" \\ \u{1F99C}</code></td></tr>
+  <tr><td>Interpolated strings</td><td><code>$"sum = {a + b}"</code>, <code>$"{price:C}"</code>, <code>$"{name,-10}"</code></td></tr>
+  <tr><td>Raw strings</td><td><code>"""{"json": true}"""</code>, and <code>$$"""{"name": "{{name}}"}"""</code> to interpolate</td></tr>
+</table>
+
+<p>As in C#, only a <code>$"…"</code> string interpolates. In a plain string, braces are just text, so
+<code>"/users/{id}"</code> means what it says. Interpolation takes C#'s alignment and format specifiers.</p>
+
+<p>Durations are ordinary <code>TimeSpan</code>s with their own operators: <code>1h + 30min</code>,
+<code>await Task.Delay(500ms)</code>. Because <code>5m</code> is already C#'s decimal suffix, minutes are
+<code>min</code>.</p>
+
+<h2>Functions</h2>
+
+<pre><code class="lang-piper">
+fn Square(x: int) => int = x * x;                 // one expression
+
+fn Greet(name: string, times: int = 1) => string {  // a block: its last expression is the result
+    let greeting = $"Hello, {name}";
+    if times > 1 { $"{greeting} x{times}" } else { greeting }
+}
+
+fn Log(message: string) {                          // no "=> Type": returns nothing
+    Print($"[log] {message}");
+}
+
+Greet("Ada");
+Greet("Ada", times: 3);                            // named arguments, as in C#
+</code></pre>
+
+<ul>
+  <li>Parameters are <code>name: Type</code>, and <code>=&gt; Type</code> gives the return type.</li>
+  <li>A block's value is its last expression, written without a <code>;</code>. <code>return</code> still works for
+    leaving early.</li>
+  <li>Parameters can have default values, and calls can name arguments. A <code>params</code> parameter takes any
+    number of arguments, as in C#.</li>
+  <li>Functions can be declared inside other functions (local functions).</li>
+  <li>Piper has no <code>out</code> parameters of its own; return several values as a <a href="#tuples">tuple</a>.
+    (Calling .NET methods that have them works, as shown in <a href="#calling-net">Calling .NET</a>.)</li>
+</ul>
+
+<h2>Control flow</h2>
+
+<h3>Blocks and if are expressions</h3>
+
+<pre><code class="lang-piper">
+let kind = if n &lt; 0 { "negative" } else if n == 0 { "zero" } else { "positive" };
+
+let grade = {
+    let score = 82;
+    if score >= 90 { 'A' } else if score >= 75 { 'B' } else { 'C' }
+};
+</code></pre>
+
+<p>Conditions don't need parentheses, and bodies always need braces. C#'s <code>cond ? a : b</code> also works.</p>
+
+<h3>Loops</h3>
+
+<pre><code class="lang-piper">
+for i in 1..5 { Print(i); }              // 1 to 5, including 5
+for i in 0..&lt;items.Count { … }           // 0 up to, but not including, Count
+for name in names { Print(name); }        // anything enumerable
+for (key, value) in ages { … }            // deconstructing each item
+
+while n != 1 {
+    n = if n % 2 == 0 { n / 2 } else { 3 * n + 1 };
+}
+
+outer: for row in grid {
+    for cell in row {
+        if cell == 0 { break outer; }     // labels name an outer loop
+    }
+}
+</code></pre>
+
+<p><code>..</code> includes its end and <code>..&lt;</code> stops before it. <code>break</code> and
+<code>continue</code> work as in C#.</p>
+
+<h3>match</h3>
+
+<p><code>match</code> is an expression that picks the first arm whose pattern matches, and it must cover every possible
+value. It's covered fully in <a href="#pattern-matching">Pattern matching</a>.</p>
+
+<pre><code class="lang-piper">
+fn FizzBuzz(n: int) => string = match (n % 3, n % 5) {
+    (0, 0) => "FizzBuzz",
+    (0, _) => "Fizz",
+    (_, 0) => "Buzz",
+    _ => n.ToString(),
+};
+</code></pre>
+
+<h2>Types</h2>
+
+<p>The built-in types are C#'s, with C#'s names: <code>int</code>, <code>long</code>, <code>double</code>,
+<code>float</code>, <code>decimal</code>, <code>bool</code>, <code>char</code>, <code>string</code>,
+<code>byte</code>, <code>object</code> and the rest. Conversions, overflow and casts follow C#'s rules exactly:</p>
+
+<ul>
+  <li>Widening conversions are implicit (<code>int</code> → <code>long</code> → <code>double</code>); narrowing needs a
+    cast: <code>(int)3.9</code> is 3.</li>
+  <li>Integer division truncates and overflow wraps, as in C#'s default unchecked context. Constant expressions are
+    checked at compile time.</li>
+  <li><code>unit</code> is the type of expressions evaluated only for their effect (C#'s <code>void</code>).</li>
+</ul>
+
+<table>
+  <tr><th>Written</th><th>Means</th></tr>
+  <tr><td><code>string?</code></td><td><code>Option&lt;string&gt;</code>: a string that may be missing (see <a href="#optional-values">Optional values</a>)</td></tr>
+  <tr><td><code>int[]</code>, <code>int[,]</code></td><td>An array, a two-dimensional array</td></tr>
+  <tr><td><code>List&lt;int&gt;</code></td><td>Any .NET generic type</td></tr>
+  <tr><td><code>(int, string)</code>, <code>(x: int, y: int)</code></td><td>A tuple, with or without names</td></tr>
+  <tr><td><code>(int, int) =&gt; bool</code></td><td>A function type: the .NET delegate <code>Func&lt;int, int, bool&gt;</code></td></tr>
+</table>
+
+<h3>Type aliases</h3>
+
+<pre><code class="lang-piper">
+type Lookup = Dictionary&lt;string, List&lt;Point&gt;&gt;;
+type Handler = (int) => string;
+</code></pre>
+
+<p>An alias is just another name; it's interchangeable with its type.</p>
+
+<h3>Newtypes</h3>
+
+<p>A newtype is a distinct type over a value, so an <code>IssueId</code> can't be passed where a
+<code>ProjectId</code> or a plain <code>int</code> is expected. It costs nothing at run time.</p>
+
+<pre><code class="lang-piper">
+newtype IssueId = int;
+newtype ProjectId = int;
+newtype Email = string requires value.Contains("@");
+
+fn FindIssue(id: IssueId) => Issue? { … }
+
+FindIssue(IssueId(5));        // fine
+FindIssue(ProjectId(5));      // error: Cannot convert type 'ProjectId' to 'IssueId'
+FindIssue(5);                 // error: Cannot convert type 'int' to 'IssueId'
+let raw: int = IssueId(5).value;
+</code></pre>
+
+<p>A newtype prints, serializes to JSON and binds from web routes as its value, and has <code>Parse</code>.</p>
+
+<h2>Records</h2>
+
+<p>A record is an immutable value with value equality, as in C#. Construct one by calling the type; there's no
+<code>new</code>.</p>
+
+<pre><code class="lang-piper">
+record Point(x: double, y: double);
+
+let p = Point(1.0, 2.0);
+Print(p.x);
+Print(p == Point(1.0, 2.0));       // true: compared by value
+let q = { ...p, y: 5.0 };          // a copy with y changed
+Print(q);                          // Point { x = 1, y = 5 }
+
+record struct Vec(x: double, y: double);   // a value type: copied, and allocates nothing
+record Pair&lt;A, B&gt;(first: A, second: B);    // generic
+</code></pre>
+
+<p>Add methods to a record with <a href="#traits-and-extend"><code>extend</code></a>. Records can also have
+<a href="#preconditions">invariants</a> that are checked whenever one is made or copied.</p>
+
+<h2>Enums</h2>
+
+<p>An enum is a sum type: a value is exactly one of its variants, and each variant can carry fields. (This is
+different from a C# enum; .NET enums are still available and work as in C#.)</p>
+
+<pre><code class="lang-piper">
+enum Shape {
+    Circle(radius: double),
+    Rect(width: double, height: double),
+    Empty,
+}
+
+let c = Shape.Circle(2.0);
+let e = Shape.Empty;
+Print(c.Name);                     // "Circle"
+
+enum Expr {                        // enums can be recursive
+    Num(value: int),
+    Add(left: Expr, right: Expr),
+}
+
+enum Light { Red, Amber, Green }
+Light.Values                       // [Red, Amber, Green]
+Light.Parse("Amber")               // Some(Amber)
+</code></pre>
+
+<p>The only way to look inside an enum value is <code>match</code>, which makes sure every variant is handled.</p>
+
+<h2>Pattern matching</h2>
+
+<pre><code class="lang-piper">
+fn Area(s: Shape) => double = match s {
+    Circle(r) => Math.PI * r * r,
+    Rect(w, h) if w == h => w * w,       // a guard
+    Rect(w, h) => w * h,
+    Empty => 0.0,
+};
+
+fn Eval(e: Expr) => int = match e {
+    Num(n) => n,
+    Add(Num(0), right) => Eval(right),   // patterns nest
+    Add(left, right) => Eval(left) + Eval(right),
+};
+</code></pre>
+
+<p>A <code>match</code> that doesn't cover every case doesn't compile; the error names the missing case
+(<code>'Shape.Empty' is not covered</code>), and the editor's quick fix adds the missing arms. An arm that can never be
+reached is a warning.</p>
+
+<table>
+  <tr><th>Pattern</th><th>Matches</th></tr>
+  <tr><td><code>_</code></td><td>Anything</td></tr>
+  <tr><td><code>name</code></td><td>Anything, binding it to <code>name</code></td></tr>
+  <tr><td><code>Circle(r)</code>, <code>Point(x, 0)</code></td><td>A variant or record, matching its fields positionally</td></tr>
+  <tr><td><code>Point { x: 0 }</code>, <code>{ Length: &gt; 5 }</code></td><td>A record, variant or .NET object by its fields or properties</td></tr>
+  <tr><td><code>42</code>, <code>"text"</code>, <code>'c'</code>, <code>true</code></td><td>A literal (or a <code>const</code>'s name)</td></tr>
+  <tr><td><code>1..9</code>, <code>0..&lt;10</code>, <code>'a'..'z'</code></td><td>A range of numbers or characters</td></tr>
+  <tr><td><code>&lt; 0</code>, <code>&gt;= 90.0</code></td><td>A comparison with a constant</td></tr>
+  <tr><td><code>[]</code>, <code>[first, ...rest]</code>, <code>[_, ..., last]</code></td><td>A list, array or string by its elements</td></tr>
+  <tr><td><code>(0, _)</code></td><td>A tuple</td></tr>
+  <tr><td><code>c: Circle</code></td><td>A type test, binding the value as that type</td></tr>
+  <tr><td><code>null</code>, <code>Some(x)</code></td><td>An optional with no value, or with one</td></tr>
+  <tr><td><code>a | b</code>, <code>a and b</code>, <code>not a</code></td><td>Either, both, or anything but</td></tr>
+</table>
+
+<p>Patterns also work with <code>is</code>, outside a match:</p>
+
+<pre><code class="lang-piper">
+if shape is Circle(r) &amp;&amp; r > 10.0 { Print($"big circle, radius {r}"); }
+let digit = c is >= '0' and &lt;= '9';
+</code></pre>
+
+<h2>Optional values</h2>
+
+<p>Piper has no null references. A <code>string</code> is always a string. A value that might be missing has type
+<code>string?</code>, which is <code>Option&lt;string&gt;</code>: either <code>Some(value)</code> or
+<code>None</code> (also written <code>null</code>). The compiler won't let you use it as a plain string until you've
+dealt with the missing case.</p>
+
+<pre><code class="lang-piper">
+fn Find(names: List&lt;string&gt;, prefix: string) => string? {
+    for name in names {
+        if name.StartsWith(prefix) {
+            return name;                     // a string converts to string? implicitly
+        }
+    }
+    null
+}
+
+let found = Find(names, "Gr");
+Print(found ?? "nobody");                    // the value, or a fallback
+Print(found?.Length ?? 0);                   // ?. skips the rest when there's no value
+if found is Some(name) { Print($"found {name}"); }
+
+mut cache: string? = null;
+cache ??= Load();                            // only calls Load when cache is empty
+</code></pre>
+
+<p>.NET members annotated as possibly returning null give you a <code>T?</code>, so
+<code>Environment.GetEnvironmentVariable("HOME")</code> is a <code>string?</code> and you can't forget to check it.
+Where .NET accepts null, you can pass a <code>T?</code>.</p>
+
+<h3>let … else</h3>
+
+<p><code>let … else</code> unwraps a value or leaves, which keeps "look it up or give up" code flat:</p>
+
+<pre><code class="lang-piper">
+fn ManagerName(id: int) => string {
+    let Some(user) = FindUser(id) else { return "nobody"; };
+    let Some(manager) = FindUser(user.managerId ?? -1) else { return $"{user.name} has no manager"; };
+    manager.name
+}
+</code></pre>
+
+<h2>Errors</h2>
+
+<h3>Result</h3>
+
+<p>Errors a caller should handle are values: <code>Result&lt;T, E&gt;</code> is <code>Ok(value)</code> or
+<code>Err(error)</code>. A <code>?</code> after an expression unwraps an <code>Ok</code>, or returns the
+<code>Err</code> from the current function straight away. On an optional, <code>?</code> returns <code>None</code>
+the same way.</p>
+
+<pre><code class="lang-piper">
+fn ParsePort(text: string) => Result&lt;int, string&gt; {
+    if !int.TryParse(text, out let port) {
+        return Err($"'{text}' is not a number");
+    }
+    if port &lt; 1 || port > 65535 { Err($"{port} is out of range") } else { Ok(port) }
+}
+
+fn Connect(host: string, portText: string) => Result&lt;string, string&gt; {
+    let port = ParsePort(portText)?;          // returns the Err early, or unwraps the Ok
+    Ok($"{host}:{port}")
+}
+
+match Connect("example.com", "80") {
+    Ok(address) => Print($"connecting to {address}"),
+    Err(message) => Print($"can't connect: {message}"),
+}
+</code></pre>
+
+<h3>Exceptions</h3>
+
+<p>Exceptions are still there, for crossing into .NET and for bugs. <code>throw</code>, <code>try</code>,
+<code>catch</code> and <code>finally</code> work as in C#; a catch names its exception with
+<code>(name: Type)</code>.</p>
+
+<pre><code class="lang-piper">
+try {
+    Print(File.ReadAllText(path));
+} catch (e: FileNotFoundException) {
+    Print($"missing: {e.Message}");
+} finally {
+    Print("done");
+}
+</code></pre>
+
+<h3>Cleaning up: using and defer</h3>
+
+<pre><code class="lang-piper">
+using let reader = File.OpenText("notes.txt");   // disposed when the block ends
+defer Print("leaving");                           // runs when the block ends, however it ends
+</code></pre>
+
+<h2>Traits and extend</h2>
+
+<p>A trait is an interface: a set of methods, which may have default bodies. <code>extend</code> adds methods and trait
+implementations to any type, including ones you didn't write.</p>
+
+<pre><code class="lang-piper">
+trait Describe {
+    fn Describe() => string;
+    fn Shout() => string = this.Describe().ToUpper();    // a default method
+}
+
+record Point(x: double, y: double);
+
+extend Point: Describe {
+    fn Describe() => string = $"({this.x}, {this.y})";
+}
+
+extend int {
+    fn IsEven() => bool = this % 2 == 0;
+    prop Squared => int = this * this;                    // a read-only property
+}
+
+extend Point {
+    override fn ToString() => string = $"({this.x}, {this.y})";   // how it prints
+}
+
+Print(Point(1.0, 2.0).Shout());
+Print(4.IsEven());
+</code></pre>
+
+<ul>
+  <li>A trait is also a type: a <code>Point</code> converts to <code>Describe</code>, and calls through it dispatch
+    dynamically.</li>
+  <li>Traits can inherit from other traits (<code>trait Person: Named, Aged { … }</code>) and declare static methods.</li>
+  <li><code>extend</code> can implement .NET interfaces too. Implementing <code>IComparable&lt;T&gt;</code> gives a
+    type <code>&lt;</code> and <code>&gt;</code> as well as sorting; implementing <code>IEnumerable&lt;T&gt;</code>
+    makes it work with <code>for</code> and LINQ.</li>
+  <li><code>extend</code> blocks can be in any file of the program.</li>
+</ul>
+
+<h2>Generics</h2>
+
+<pre><code class="lang-piper">
+record Pair&lt;A, B&gt;(first: A, second: B);
+
+fn Swap&lt;A, B&gt;(p: Pair&lt;A, B&gt;) => Pair&lt;B, A&gt; = Pair(p.second, p.first);
+
+fn DescribeAll&lt;T: Describe&gt;(items: List&lt;T&gt;) => string =      // T must implement Describe
+    string.Join(", ", items.Select(item => item.Describe()));
+
+let pair = Pair(1, "one");                  // Pair&lt;int, string&gt;, inferred
+let empty = Enumerable.Empty&lt;int&gt;();       // explicit type arguments, as in C#
+</code></pre>
+
+<p>Bounds are traits (or .NET interfaces); several are written <code>T: A + B</code>.</p>
+
+<h2>Operators</h2>
+
+<p>Arithmetic, comparison, logical and bitwise operators are C#'s, with C#'s precedence and numeric rules. Piper
+adds two pipes:</p>
+
+<pre><code class="lang-piper">
+let total = numbers |> Enumerable.Sum();      // x |> F(a) is F(x, a)
+
+// ?> passes a value along only when there is one (or only when a Result is Ok)
+let port = Environment.GetEnvironmentVariable("PORT") ?> int.Parse ?> Clamp(1024, 65535) ?? 8080;
+</code></pre>
+
+<p>Records and enums can declare arithmetic operators in an <code>extend</code> block, with <code>this</code> as the left
+operand:</p>
+
+<pre><code class="lang-piper">
+extend Point {
+    operator +(other: Point) => Point = Point(this.x + other.x, this.y + other.y);
+    operator -() => Point = Point(-this.x, -this.y);
+}
+
+let moved = Point(1.0, 2.0) + Point(0.5, 0.5);
+</code></pre>
+
+<p><code>==</code> compares records by value already, so it can't be redeclared.</p>
+
+<h2>Classes</h2>
+
+<p>Records are values. For an object with identity and state that changes, write a class: a C# class with a primary
+constructor, and its fields, properties and methods in the body.</p>
+
+<pre><code class="lang-piper">
+class Account(owner: string, opening: decimal) {
+    mut balance = opening;                           // fields are private unless marked public
+    public let name = owner;
+
+    prop Balance => decimal = balance;               // a computed property
+    prop Deposits: int { get; private set; } = 0;    // settable only inside Account
+
+    fn Deposit(amount: decimal) {                    // methods are public unless marked private
+        balance += amount;
+        Deposits += 1;
+    }
+
+    Account(owner: string): this(owner, 0m) { }      // another constructor
+}
+
+let account = Account("Ada", 100m);
+account.Deposit(25m);
+Print(account.Balance);
+</code></pre>
+
+<pre><code class="lang-piper">
+abstract class Shape {
+    abstract fn Area() => double;
+    virtual fn Describe() => string = $"area {Area()}";
+}
+
+class Square(side: double): Shape {
+    override fn Area() => double = side * side;
+}
+
+class NotFound(id: int): Exception($"No item {id}") { }
+
+let label = match shape {
+    s: Square => $"a square of area {s.Area()}",
+    _ => "something else",
+};
+</code></pre>
+
+<ul>
+  <li>A class derives from one class (Piper or .NET), then lists traits and interfaces after the <code>:</code>.</li>
+  <li><code>virtual</code>, <code>abstract</code>, <code>override</code> and <code>sealed</code> mean what they do in C#.
+    Hiding an inherited method without <code>override</code> is an error, not a warning.</li>
+  <li><code>static let</code> and <code>static mut</code> fields belong to the class.</li>
+  <li>Object initializers work after any constructor call: <code>StringBuilder("abc") { Capacity: 64 }</code>.</li>
+  <li>An indexer is <code>prop this[i: int] =&gt; T { get = …; set { … } }</code>.</li>
+</ul>
+
+<h2>Collections</h2>
+
+<pre><code class="lang-piper">
+let numbers = [5, 3, 8, 1];                  // a List&lt;int&gt;
+let squares: int[] = [1, 4, 9];              // an array, where one is expected
+let more = [0, ...numbers, ...squares];      // spreads, as C#'s [0, ..numbers]
+let ages = ["Ada": 36, "Alan": 41];          // a Dictionary&lt;string, int&gt;
+ages["Grace"] = 85;
+let grid = double[3, 3];                     // C#'s new double[3, 3]
+
+numbers[^1]                                  // the last element
+numbers[1..2]                                // a slice, including index 2
+"Piper language"[..4]                        // "Piper"
+</code></pre>
+
+<p>LINQ works as in C#, since extension methods from imported namespaces apply:</p>
+
+<pre><code class="lang-piper">
+using System.Linq;
+
+let evens = numbers.Where(n => n % 2 == 0).Select(n => n * 10).ToList();
+let byLength = words.GroupBy(w => w.Length).OrderBy(g => g.Key);
+</code></pre>
+
+<h2>Lambdas and trailing closures</h2>
+
+<pre><code class="lang-piper">
+let add = (a: int, b: int) => a + b;         // a Func&lt;int, int, int&gt;
+let isBig: (int) => bool = n => n > 100;     // parameter types from the expected type
+let shout = async (url: string) => {
+    let text = await client.GetStringAsync(url);
+    text.ToUpper()
+};
+</code></pre>
+
+<p>Function types are .NET delegates, so lambdas go straight into LINQ and any other .NET API.</p>
+
+<p>A block after a call is a <em>trailing closure</em>: it becomes the call's last argument, so a function taking a
+lambda reads like a statement:</p>
+
+<pre><code class="lang-piper">
+Retry(3) { attempt =>              // Retry(3, attempt => { … })
+    Download(url)
+}
+
+Guarded {                          // Guarded(() => { … })
+    RiskyWork();
+}
+</code></pre>
+
+<h2>Tuples</h2>
+
+<pre><code class="lang-piper">
+fn Divide(a: int, b: int) => (quotient: int, remainder: int) = (a / b, a % b);
+
+let (q, r) = Divide(17, 5);                  // deconstruction
+let result = Divide(9, 2);
+Print(result.quotient);
+let (_, remainder) = Divide(9, 2);           // _ discards
+</code></pre>
+
+<h2>Async and iterators</h2>
+
+<p>As in C#: an <code>async fn</code> returns a <code>Task&lt;T&gt;</code> (or <code>Task</code>), and
+<code>await</code> waits for anything awaitable.</p>
+
+<pre><code class="lang-piper">
+using System.Net.Http;
+using System.Threading.Tasks;
+
+async fn PageLength(client: HttpClient, url: string) => Task&lt;int&gt; {
+    let body = await client.GetStringAsync(url);
+    body.Length
+}
+
+async fn Main() {
+    using let client = HttpClient();
+    Print(await PageLength(client, "https://example.com"));
+}
+</code></pre>
+
+<p>A function that <code>yield return</code>s is an iterator, producing its values lazily as an
+<code>IEnumerable&lt;T&gt;</code>:</p>
+
+<pre><code class="lang-piper">
+fn Evens() => IEnumerable&lt;int&gt; {
+    mut n = 0;
+    while true {
+        yield return n;
+        n += 2;
+    }
+}
+
+Print(string.Join(", ", Evens().Take(5)));   // 0, 2, 4, 6, 8
+</code></pre>
+
+<p><code>await for</code> loops over an <code>IAsyncEnumerable</code>, and <code>await using</code> disposes
+asynchronously. <code>lock</code> works as in C#.</p>
+
+<h2>Calling .NET</h2>
+
+<p>All of .NET is available: the base libraries, NuGet packages listed in <code>piper.json</code>, and shared frameworks
+like ASP.NET Core. Import namespaces with <code>using</code> and call types as you would in C#, without
+<code>new</code>:</p>
+
+<pre><code class="lang-piper">
+using System;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+let builder = StringBuilder();
+builder.Append("lines: ");
+using let reader = File.OpenText("notes.txt");
+while reader.ReadLine() is Some(line) {          // ReadLine may return null, so it's a string?
+    builder.Append(line.Length).Append(' ');
+}
+
+if int.TryParse(text, out let n) { Print(n * 2); }   // out parameters, as in C#
+Interlocked.Increment(ref counter);                  // ref parameters too
+
+record Person([JsonPropertyName("first_name")] first: string, age: int);   // attributes, as in C#
+Print(JsonSerializer.Serialize(Person("Ada", 36)));  // {"first_name":"Ada","age":36}
+</code></pre>
+
+<p>Going the other way, Piper functions are static methods of a class named after their file, and records, enums and
+traits are ordinary C# types, so C# code can call Piper directly.</p>
+
+<h2>Preconditions</h2>
+
+<p><code>requires</code> states what a function's arguments, a record's fields or a class's constructor arguments must
+satisfy. Piper checks it on every call, and at compile time when the argument is a constant.</p>
+
+<pre><code class="lang-piper">
+fn Sqrt(x: double) => double requires x >= 0.0 = Math.Sqrt(x);
+
+record Percentage(value: int) requires value >= 0 &amp;&amp; value &lt;= 100;
+
+class Account(owner: string, opening: decimal) requires opening >= 0m {
+    mut balance = opening;
+}
+</code></pre>
+
+<p><code>Sqrt(-1.0)</code> doesn't compile. <code>Sqrt(n)</code> with a negative <code>n</code> throws an
+<code>ArgumentException</code> naming the condition and the value. A <code>Percentage</code> of 150 can't be made, not
+even by copying one with <code>{ ...p, value: 150 }</code>.</p>
+
+<h2>Testing</h2>
+
+<p>Tests are part of the language. Write them next to the code as <code>test</code> blocks and run them with
+<code>piper test</code>; other builds type-check them but leave them out.</p>
+
+<pre><code class="lang-piper">
+fn Divide(a: int, b: int) => (quotient: int, remainder: int) = (a / b, a % b);
+
+test "divides with a remainder" {
+    let (q, r) = Divide(17, 5);
+    AssertEqual(3, q);
+    Assert(r == 2);
+}
+
+// A property test: Piper generates inputs, and shrinks any failure to the smallest case.
+test "the quotient and remainder rebuild the dividend" for (a: int, b: int in 1..1000) {
+    let (q, r) = Divide(a, b);
+    AssertEqual(a, q * b + r);
+}
+</code></pre>
+
+<ul>
+  <li><code>Assert(condition)</code> reports the condition's source text when it fails.</li>
+  <li><code>AssertEqual(expected, actual)</code> reports both values.</li>
+  <li>A property test's inputs come from a range (<code>in 1..1000</code>), a collection, or their type. Add
+    <code>runs 1000</code> for more cases, and <code>requires</code> to filter them.</li>
+  <li><code>async test</code> can <code>await</code>.</li>
+</ul>
+
+<h2>Namespaces and visibility</h2>
+
+<pre><code class="lang-piper">
+namespace Geometry;              // everything in this file is in Geometry
+
+using System.Text;
+
+public record Point(x: double, y: double);      // part of a library's API
+fn Normalize(p: Point) => Point = …;             // visible anywhere in the program
+private fn Square(x: double) => double = x * x;  // visible only in this file
+</code></pre>
+
+<ul>
+  <li>A program is all its <code>.piper</code> files together. Several files can share a namespace.</li>
+  <li>Unmarked declarations are visible throughout the program (C#'s <code>internal</code>). In an executable, that's
+    all you need.</li>
+  <li><code>public</code> marks what a library exposes to code using it.</li>
+  <li><code>private</code> keeps a declaration to its file.</li>
+  <li>In a class, fields are private and methods and properties public, unless marked otherwise.</li>
+</ul>
+
+<h2>Piper for C# developers</h2>
+
+<table>
+  <tr><th>C#</th><th>Piper</th></tr>
+  <tr><td><code>var x = 1;</code> / <code>readonly</code></td><td><code>mut x = 1;</code> / <code>let x = 1;</code></td></tr>
+  <tr><td><code>int Add(int a, int b) =&gt; a + b;</code></td><td><code>fn Add(a: int, b: int) =&gt; int = a + b;</code></td></tr>
+  <tr><td><code>new Point(1, 2)</code></td><td><code>Point(1, 2)</code></td></tr>
+  <tr><td><code>p with { Y = 5 }</code></td><td><code>{ ...p, y: 5 }</code></td></tr>
+  <tr><td><code>c ? a : b</code></td><td><code>if c { a } else { b }</code> (or <code>c ? a : b</code>)</td></tr>
+  <tr><td><code>switch</code> expression</td><td><code>match</code>, checked for exhaustiveness</td></tr>
+  <tr><td><code>string?</code> (a nullable reference)</td><td><code>string?</code> (an <code>Option&lt;string&gt;</code>: checked)</td></tr>
+  <tr><td><code>interface</code> + extension methods</td><td><code>trait</code> + <code>extend</code></td></tr>
+  <tr><td><code>for (int i = 0; i &lt; n; i++)</code></td><td><code>for i in 0..&lt;n</code></td></tr>
+  <tr><td><code>[0, ..xs]</code>, <code>xs[1..3]</code></td><td><code>[0, ...xs]</code>, <code>xs[1..&lt;3]</code></td></tr>
+  <tr><td><code>new Dictionary&lt;string, int&gt; { ["a"] = 1 }</code></td><td><code>["a": 1]</code></td></tr>
+  <tr><td><code>catch (IOException e)</code></td><td><code>catch (e: IOException)</code></td></tr>
+  <tr><td><code>obj is Circle c</code></td><td><code>obj is c: Circle</code></td></tr>
+  <tr><td><code>TimeSpan.FromSeconds(30)</code></td><td><code>30s</code></td></tr>
+  <tr><td>A separate test project</td><td><code>test "…" { … }</code> beside the code</td></tr>
+</table>
+
+<h2>Further reading</h2>
+
+<ul>
+  <li><a href="https://github.com/putridparrot/language-design/blob/main/piper/docs/tour.md">A tour of Piper for C# developers</a>:
+    a fifteen-minute walk through the language.</li>
+  <li><a href="https://github.com/putridparrot/language-design/blob/main/piper/docs/language.md">The language reference</a>:
+    the grammar, every rule, and how each construct maps to C#.</li>
+  <li><a href="https://github.com/putridparrot/language-design/tree/main/piper/samples">Samples</a>: runnable programs
+    for each area of the language.</li>
+  <li><a href="plugins.html">Plugins</a>: the constructs that come as compiler plugins.</li>
+</ul>
+
+<nav class="page-nav">
+  <a class="prev" href="getting-started.html"><small>Previous</small>Getting started</a>
+  <a class="next" href="plugins.html"><small>Next</small>Plugins</a>
+</nav>
+
+</main>
+</div>
+
+<footer class="site-footer">
+  <div class="inner"><span class="mark">|&gt;</span>Piper · <a href="https://github.com/putridparrot/language-design/tree/main/piper">github.com/putridparrot/language-design</a></div>
+</footer>
+
+</body>
+</html>

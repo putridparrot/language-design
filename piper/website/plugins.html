@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plugins · Piper</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;700&amp;display=swap">
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+
+<header class="site-header">
+  <div class="inner">
+    <a class="brand" href="index.html"><span class="mark">|&gt;</span>Piper</a>
+    <nav class="site-nav">
+      <a href="index.html">Overview</a>
+      <a href="install.html">Install</a>
+      <a href="getting-started.html">Getting started</a>
+      <a href="language.html">Language guide</a>
+      <a href="plugins.html">Plugins</a>
+      <a class="ext" href="https://github.com/putridparrot/language-design/tree/main/piper">Source on GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="page-head">
+  <div class="wrap">
+<h1>Plugins</h1>
+<p class="lede">Piper's core stays small. Larger features (web APIs, actors, state machines, databases, parallel loops)
+come as compiler plugins that add keywords, without changing the compiler.</p>
+  </div>
+</div>
+
+<div class="layout">
+<aside class="toc"><h2>On this page</h2><ol></ol></aside>
+<main>
+
+
+<h2>Two ways to extend Piper</h2>
+
+<table>
+  <tr><th></th><th>Trailing closures (a library)</th><th>Plugins (a compiler add-on)</th></tr>
+  <tr><td>What you write</td><td>An ordinary Piper or .NET function</td><td>A .NET assembly implementing <code>IPiperPlugin</code></td></tr>
+  <tr><td>What it looks like</td><td><code>Retry(3) { … }</code></td><td><code>parallel for x in items { … }</code></td></tr>
+  <tr><td>Use it when</td><td>The feature is "run this code, somehow"</td><td>The feature has a shape of its own: declarations, clauses, words</td></tr>
+</table>
+
+<p>Start with a function and a trailing closure. Reach for a plugin when the construct can't be written as a call.</p>
+
+<h2>Trailing closures</h2>
+
+<p>A block after a call is the call's last argument, as a lambda, as in Kotlin and Swift:</p>
+
+<pre><code class="lang-piper">
+Repeat(3) { i =>              // Repeat(3, i => { … })
+    Print($"tick {i}");
+}
+
+Guarded {                     // Guarded(() => { … }): no parentheses when it's the only argument
+    RiskyWork();
+}
+
+let total = Measure("sum") {  // the block's last expression is the closure's value
+    numbers.Sum()
+};
+</code></pre>
+
+<p>It's purely syntax: the parser turns it into an ordinary call with a lambda. A closure that awaits is async, so
+<code>await Retry(3) { await Download(url) }</code> passes an async lambda.</p>
+
+<h2>How plugins work</h2>
+
+<p>A plugin adds keywords. When the parser meets one at the start of a statement or declaration, it hands the
+construct to the plugin, which reads it and returns <strong>ordinary Piper code</strong>. That code is then checked and
+compiled like anything you wrote, so:</p>
+
+<ul>
+  <li>The type checker checks everything; a plugin can't produce code Piper wouldn't accept.</li>
+  <li>Errors point at your code.</li>
+  <li>The editor (hover, completion, go to definition) works inside plugin constructs, because they're plain Piper.</li>
+  <li><code>piper emit</code> shows exactly what a construct became.</li>
+</ul>
+
+<p>A plugin keyword is only a keyword where its construct can start, so <code>let parallel = 4;</code> still works.</p>
+
+<h2>Using a plugin</h2>
+
+<p>List plugins in the program folder's <code>piper.json</code>, by name for those that come with Piper, or by the
+path of their assembly:</p>
+
+<pre><code class="lang-json">
+{
+  "plugins": ["services", "web", "../my-plugin/bin/My.Plugin.dll"]
+}
+</code></pre>
+
+<p><code>piper run</code>, <code>piper test</code>, <code>piper build</code>, <code>piper emit</code> and the editor all
+load them. To use your own plugin by name, register it once:</p>
+
+<pre><code class="lang-shell">
+piper plugin add ../my-plugin            # a plugin project's folder, a folder, or a .dll
+piper plugin list                        # those that come with piper, and those added
+piper plugin remove my-plugin
+</code></pre>
+
+<div class="note"><p>Loading a plugin runs its code. In a folder VS Code doesn't trust, plugins given by path (and
+packages and assemblies) aren't loaded until you trust the workspace. Bundled plugins always load.</p></div>
+
+<h2>Plugins that come with Piper</h2>
+
+<table>
+  <tr><th>Name</th><th>Adds</th></tr>
+  <tr><td><code>parallel</code></td><td><code>parallel for</code> and <code>concurrency { }</code></td></tr>
+  <tr><td><code>aspects</code></td><td>Decorators rewritten at compile time: <code>[Trace]</code>, <code>[Timed]</code>, <code>[Retry]</code>, <code>[Timeout]</code>, <code>[CircuitBreaker]</code>, <code>[Bulkhead]</code>, <code>[Notify]</code></td></tr>
+  <tr><td><code>services</code></td><td><code>services { }</code>: dependency injection, in any program</td></tr>
+  <tr><td><code>web</code></td><td><code>endpoints { }</code> and <code>policies { }</code>: ASP.NET Core minimal APIs, authorization and rate limits</td></tr>
+  <tr><td><code>api</code></td><td>An API's shape, and a typed client for it</td></tr>
+  <tr><td><code>openapi</code></td><td>OpenAPI documents generated from endpoint handlers' types</td></tr>
+  <tr><td><code>config</code></td><td>Typed configuration</td></tr>
+  <tr><td><code>hosting</code></td><td>Long-running programs without a web server</td></tr>
+  <tr><td><code>telemetry</code></td><td>OpenTelemetry tracing and metrics</td></tr>
+  <tr><td><code>data</code></td><td><code>database</code>: EF Core databases, queried with LINQ</td></tr>
+  <tr><td><code>args</code></td><td>Command-line options</td></tr>
+  <tr><td><code>actors</code></td><td><code>actor</code>: private state, one message at a time, tells and asks, optionally persisted as events</td></tr>
+  <tr><td><code>remote-actors</code></td><td>The same <code>actor</code> syntax across processes and machines</td></tr>
+  <tr><td><code>messaging</code></td><td>Commands and events between services, with an in-memory transport and an outbox</td></tr>
+  <tr><td><code>rabbitmq</code></td><td>A RabbitMQ transport for messaging</td></tr>
+  <tr><td><code>workflows</code></td><td><code>workflow</code>, <code>activity</code> and <code>timer</code>: durable workflows replayed from their history</td></tr>
+  <tr><td><code>state-machines</code></td><td><code>statemachine</code>: objects that move between named states as events happen</td></tr>
+  <tr><td><code>deploy</code></td><td><code>deploy</code>: a Kubernetes manifest written by each build</td></tr>
+</table>
+
+<p>Features that talk to infrastructure (message brokers, event stores and so on) are written against an interface,
+with the provider chosen by configuration at startup, and each has a local, in-memory implementation for development
+and tests.</p>
+
+<h2>Examples</h2>
+
+<h3>Parallel loops</h3>
+
+<pre><code class="lang-piper">
+using System.Threading;
+
+parallel for n in [1, 2, 3, 4, 5] {     // Parallel.ForEach([1, 2, 3, 4, 5], n => { … });
+    Interlocked.Add(ref total, Square(n));
+}
+
+concurrency {                            // runs each statement as a task, and waits for all of them
+    first = Square(6);
+    second = Square(7);
+}
+</code></pre>
+
+<h3>A web API</h3>
+
+<p>With <code>"plugins": ["services", "web"]</code> in <code>piper.json</code>. Routes are written as ASP.NET Core
+documents them; handler parameters come from the route, the query string or the registered services.
+<code>piper new api --template web</code> starts a program like this.</p>
+
+<pre><code class="lang-piper">
+using Microsoft.AspNetCore.Builder;
+
+// Clock and Greeter are traits; FixedClock and FriendlyGreeter are records implementing them.
+services AppServices {
+    singleton Clock = FixedClock("noon");   // made by this expression, when first needed
+    scoped Greeter => FriendlyGreeter;      // a trait, and the type implementing it
+}
+
+endpoints Api "/api" {
+    get "/hello/{name}" (name: string, greeter: Greeter) => greeter.Greet(name);
+    get "/time" (clock: Clock) => $"It's {clock.Now()}";
+    get "/add" (a: int, b: int) => a + b;
+}
+
+fn Main() {
+    let builder = WebApplication.CreateBuilder();
+    AppServices(builder.Services);
+    let app = builder.Build();
+    Api(app);
+    app.Run();
+}
+</code></pre>
+
+<h3>Actors</h3>
+
+<p>With <code>"plugins": ["actors"]</code>. Each actor handles one message at a time, so its state needs no locks.</p>
+
+<pre><code class="lang-piper">
+using System;
+
+actor Account(owner: string, opening: decimal) {
+    mut balance = opening;
+
+    on Deposit(amount: decimal) {                    // a tell: returns at once
+        balance += amount;
+    }
+
+    on Withdraw(amount: decimal) => decimal {        // an ask: the caller awaits the reply
+        if amount > balance {
+            throw InvalidOperationException($"{owner} can't withdraw {amount}");
+        }
+        balance -= amount;
+        balance
+    }
+}
+
+async fn Main() {
+    await using let account = Account.Spawn("Ada", 100m);
+    account.Deposit(10m);
+    Print(await account.Withdraw(50m));
+}
+</code></pre>
+
+<h3>State machines</h3>
+
+<p>With <code>"plugins": ["state-machines"]</code>. Each event is a method; an event the current state has no
+transition for throws.</p>
+
+<pre><code class="lang-piper">
+statemachine Turnstile {
+    public mut coins = 0;
+
+    state Locked {
+        on Coin() => Unlocked { coins += 1; }
+        on Push() => Locked;
+    }
+    state Unlocked {
+        on Coin() => Unlocked { coins += 1; }
+        on Push() => Locked;
+    }
+}
+
+fn Main() {
+    let gate = Turnstile();
+    gate.Coin();
+    Print($"{gate.State}; can push: {gate.CanPush()}");   // Unlocked; can push: True
+}
+</code></pre>
+
+<h2>Writing your own</h2>
+
+<p><code>piper plugin new &lt;folder&gt;</code> makes a plugin project adding a small statement, with an example program
+that uses it. A plugin is a .NET assembly implementing <code>IPiperPlugin</code>; it reads its construct with Piper's
+own parser and returns Piper syntax. The
+<a href="https://github.com/putridparrot/language-design/blob/main/piper/docs/plugins.md">plugins guide</a> covers the
+API in full, along with the details of every bundled plugin, and the repository's
+<a href="https://github.com/putridparrot/language-design/tree/main/piper/plugins">plugins</a> folder has their source
+to learn from.</p>
+
+<nav class="page-nav">
+  <a class="prev" href="language.html"><small>Previous</small>Language guide</a>
+</nav>
+
+</main>
+</div>
+
+<footer class="site-footer">
+  <div class="inner"><span class="mark">|&gt;</span>Piper · <a href="https://github.com/putridparrot/language-design/tree/main/piper">github.com/putridparrot/language-design</a></div>
+</footer>
+
+</body>
+</html>

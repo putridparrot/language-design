@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Getting started · Piper</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;700&amp;display=swap">
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+
+<header class="site-header">
+  <div class="inner">
+    <a class="brand" href="index.html"><span class="mark">|&gt;</span>Piper</a>
+    <nav class="site-nav">
+      <a href="index.html">Overview</a>
+      <a href="install.html">Install</a>
+      <a href="getting-started.html">Getting started</a>
+      <a href="language.html">Language guide</a>
+      <a href="plugins.html">Plugins</a>
+      <a class="ext" href="https://github.com/putridparrot/language-design/tree/main/piper">Source on GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="page-head">
+  <div class="wrap">
+<h1>Getting started</h1>
+<p class="lede">Make a program, run it, test it and build it. This assumes you've <a href="install.html">installed</a>
+the <code>piper</code> tool.</p>
+  </div>
+</div>
+
+<div class="layout">
+<aside class="toc"><h2>On this page</h2><ol></ol></aside>
+<main>
+
+
+<h2>Your first program</h2>
+
+<pre><code class="lang-shell">
+piper new hello
+piper run hello
+</code></pre>
+
+<p><code>piper new</code> makes a folder with two files (and a <code>.gitignore</code>). <code>piper.json</code> says
+what the program is:</p>
+
+<pre><code class="lang-json">
+{
+  "name": "hello",
+  "output": "exe"
+}
+</code></pre>
+
+<p>and <code>main.piper</code> is the code, with a test:</p>
+
+<pre><code class="lang-piper">
+fn Greeting(name: string) => string = $"Hello, {name}!";
+
+fn Main(args: string[]) {
+    let name = args.Length > 0 ? args[0] : "world";
+    Print(Greeting(name));
+}
+
+test "greets by name" {
+    AssertEqual("Hello, Ada!", Greeting("Ada"));
+}
+</code></pre>
+
+<p>A few things to notice:</p>
+<ul>
+  <li>Functions are declared with <code>fn</code>. Types come after names (<code>name: string</code>), and
+    <code>=&gt; string</code> gives the return type.</li>
+  <li><code>= expression;</code> is a one-expression body. A body in braces returns its last expression.</li>
+  <li><code>let</code> declares a value that can't be reassigned (<code>mut</code> declares one that can).</li>
+  <li><code>$"…"</code> interpolates, as in C#. A plain <code>"…"</code> string keeps braces as text.</li>
+  <li><code>Print</code> writes a value and a newline.</li>
+  <li><code>Main</code> is the entry point. It can take <code>args: string[]</code>, and can be <code>async</code>.</li>
+</ul>
+
+<p>Pass arguments to the program after <code>--</code>:</p>
+
+<pre><code class="lang-shell">
+piper run hello -- Ada
+</code></pre>
+
+<h3>A single file</h3>
+
+<p>A program doesn't need a folder. Any <code>.piper</code> file with a <code>Main</code> runs on its own:</p>
+
+<pre><code class="lang-shell">
+piper run scratch.piper
+</code></pre>
+
+<h3>Re-running on save</h3>
+
+<p><code>--watch</code> runs the program again whenever a <code>.piper</code> file or <code>piper.json</code> changes. For
+a web program, open browser pages reload too.</p>
+
+<pre><code class="lang-shell">
+piper run hello --watch
+</code></pre>
+
+<h2>Seeing the C#</h2>
+
+<p>Piper compiles to readable C#. <code>piper emit</code> prints it, which is a good way to understand exactly what a
+construct does:</p>
+
+<pre><code class="lang-shell">
+piper emit hello/main.piper
+</code></pre>
+
+<h2>Testing</h2>
+
+<p>Tests are <code>test</code> blocks next to the code they test. <code>piper test</code> runs them; other builds check
+them but leave them out.</p>
+
+<pre><code class="lang-shell">
+piper test hello
+piper test hello --filter greets
+</code></pre>
+
+<pre><code class="no-copy">
+PASS greets by name
+
+1 passed, 0 failed
+</code></pre>
+
+<p><code>Assert(condition)</code> reports the condition that failed and its line;
+<code>AssertEqual(expected, actual)</code> reports both values. A test written <code>for</code> some inputs is a
+property test: Piper generates a hundred sets of values and, if one fails, shrinks it to the smallest that still
+fails:</p>
+
+<pre><code class="lang-piper">
+fn Divide(a: int, b: int) => (quotient: int, remainder: int) = (a / b, a % b);
+
+test "the remainder is never negative" for (a: int, b: int in 1..1000) {
+    let (_, r) = Divide(a, b);
+    Assert(r >= 0);
+}
+</code></pre>
+
+<pre><code class="no-copy">
+FAIL the remainder is never negative
+     Falsified after 7 cases, shrunk 428 times (seed 1135932948):
+       a = -1
+       b = 2
+     Assertion failed: r >= 0
+        at src/divide.piper:line 4
+</code></pre>
+
+<p>(The property is wrong: as in C#, a negative <code>a</code> gives a negative remainder.) Re-run the same cases with
+<code>--seed 1135932948</code>. See <a href="language.html#testing">Testing</a> in the language guide for more.</p>
+
+<h2>Building</h2>
+
+<table>
+  <tr><th>Command</th><th>Produces</th></tr>
+  <tr><td><code>piper build app</code></td><td>What <code>piper.json</code>'s <code>"output"</code> says: an executable in <code>bin/</code> for <code>"exe"</code></td></tr>
+  <tr><td><code>piper build app --exe</code></td><td><code>bin/app.exe</code> (plus <code>app.dll</code>, its <code>.pdb</code> and <code>Piper.Runtime.dll</code>)</td></tr>
+  <tr><td><code>piper build src --library</code></td><td><code>bin/src.dll</code>; <code>--name</code> and <code>-o</code> choose the name and folder</td></tr>
+  <tr><td><code>piper build api --publish</code></td><td><code>bin/publish</code>, ready for a container, with a <code>Dockerfile</code>; then <code>docker build bin/publish</code></td></tr>
+  <tr><td><code>piper build src -o out</code></td><td>The generated C#, one <code>.cs</code> per <code>.piper</code> file (when there's no <code>piper.json</code> saying otherwise)</td></tr>
+</table>
+
+<p><code>--exe</code> makes a native launcher, as <code>dotnet build</code> does. With only a .NET runtime installed (no
+SDK), you get the DLL, which runs with <code>dotnet app.dll</code>.</p>
+
+<p>For self-contained or single-file builds, AOT, or mixing Piper with C#, compile Piper as part of a .NET project
+instead: see <a href="install.html#using-piper-inside-a-net-project">Using Piper inside a .NET project</a>.</p>
+
+<h2>Programs with several files</h2>
+
+<p>A program is all the <code>.piper</code> files in a folder (and its subfolders) compiled together. Each file can
+declare a <code>namespace</code>; <code>private</code> keeps a declaration to its own file:</p>
+
+<pre><code class="lang-piper">
+// geometry/shapes.piper
+namespace Geometry;
+
+using System;
+
+public record Point(x: double, y: double);
+
+public fn Distance(a: Point, b: Point) => double = Math.Sqrt(Square(b.x - a.x) + Square(b.y - a.y));
+
+private fn Square(x: double) => double = x * x;
+</code></pre>
+
+<pre><code class="lang-piper">
+// main.piper
+using Geometry;
+
+fn Main() {
+    Print(Distance(Point(0.0, 0.0), Point(3.0, 4.0)));    // 5
+}
+</code></pre>
+
+<p>Unmarked declarations are visible throughout the program. <code>public</code> only matters for a library: it's what
+code using the library can see.</p>
+
+<h2>piper.json</h2>
+
+<p>A <code>piper.json</code> makes a folder one program and says what it builds into and what it uses. Every key is
+optional, and an empty file is fine. Comments are allowed.</p>
+
+<pre><code class="lang-json">
+{
+  "name": "app",
+  "output": "exe",
+  "packages": { "Humanizer.Core": "2.14.1" },
+  "frameworks": ["Microsoft.AspNetCore.App"],
+  "references": ["lib/My.Library.dll"],
+  "projects": ["../shared"],
+  "plugins": ["web", "../plugins/My.Plugin.dll"]
+}
+</code></pre>
+
+<table>
+  <tr><th>Key</th><th>Meaning</th></tr>
+  <tr><td><code>name</code></td><td>The program's (and assembly's) name.</td></tr>
+  <tr><td><code>output</code></td><td><code>"exe"</code>, <code>"library"</code>, or <code>"winexe"</code> for a windowed program (WPF, Windows Forms, Avalonia) that opens no console.</td></tr>
+  <tr><td><code>packages</code></td><td>NuGet packages and their versions, restored with the .NET SDK using your NuGet configuration.</td></tr>
+  <tr><td><code>frameworks</code></td><td>Shared frameworks that come with .NET, such as ASP.NET Core (<code>Microsoft.AspNetCore.App</code>) or WPF (<code>Microsoft.WindowsDesktop.App</code>).</td></tr>
+  <tr><td><code>references</code></td><td>.NET assemblies, relative to the folder.</td></tr>
+  <tr><td><code>projects</code></td><td>Other program folders whose source this one compiles in, such as a server and its clients sharing records.</td></tr>
+  <tr><td><code>plugins</code></td><td>Compiler plugins that add keywords: a bundled plugin's name, or an assembly's path. See <a href="plugins.html">Plugins</a>.</td></tr>
+</table>
+
+<h3>Adding packages</h3>
+
+<p><code>piper package add</code> finds a package's newest stable version and adds it to <code>piper.json</code>,
+leaving the file's comments and layout alone:</p>
+
+<pre><code class="lang-shell">
+piper package add Dapper
+piper package add Serilog --version 4.0.0
+piper package remove Dapper
+</code></pre>
+
+<p>Then use the package's namespaces with <code>using</code>, as you would in C#.</p>
+
+<h2>Formatting</h2>
+
+<pre><code class="lang-shell">
+piper fmt src/           # lay out .piper files the standard way
+piper fmt src/ --check   # list files that would change, and fail if any would (for CI)
+</code></pre>
+
+<h2>Command reference</h2>
+
+<table>
+  <tr><th>Command</th><th>What it does</th></tr>
+  <tr><td><code>piper new &lt;folder&gt;</code></td><td>Make a program folder. <code>--template web</code> makes a web API.</td></tr>
+  <tr><td><code>piper run &lt;path&gt;</code></td><td>Compile and run a folder's program or a file. <code>--watch</code> re-runs on change; arguments after <code>--</code> go to the program.</td></tr>
+  <tr><td><code>piper test &lt;path&gt;</code></td><td>Run the program's <code>test</code> blocks. <code>--filter</code> picks by name, <code>--seed</code> repeats a property test run.</td></tr>
+  <tr><td><code>piper build &lt;path&gt;</code></td><td>Compile: <code>--exe</code>, <code>--library</code>, <code>--publish</code>, or C# source with <code>-o</code>.</td></tr>
+  <tr><td><code>piper emit &lt;file&gt;</code></td><td>Print the generated C#.</td></tr>
+  <tr><td><code>piper fmt &lt;path&gt;</code></td><td>Format <code>.piper</code> files; <code>--check</code> only reports.</td></tr>
+  <tr><td><code>piper check &lt;path&gt; --since &lt;tag&gt;</code></td><td>Report what a release changes in its APIs, messages, workflows and databases, failing on a breaking change.</td></tr>
+  <tr><td><code>piper package add|remove &lt;id&gt;</code></td><td>Add or remove a NuGet package in <code>piper.json</code>.</td></tr>
+  <tr><td><code>piper plugin add|list|remove</code></td><td>Manage plugins that <code>piper.json</code> files can name. <code>piper plugin new</code> starts a new one.</td></tr>
+  <tr><td><code>piper lsp</code></td><td>Run the language server, for editors.</td></tr>
+  <tr><td><code>piper --version</code></td><td>Show the installed version.</td></tr>
+</table>
+
+<h2>Examples to read</h2>
+
+<p>The repository's <a href="https://github.com/putridparrot/language-design/tree/main/piper/samples">samples</a>
+folder has a small runnable program for each area of the language. Each runs with
+<code>piper run samples/&lt;name&gt;</code>:</p>
+
+<table>
+  <tr><th>Sample</th><th>Shows</th></tr>
+  <tr><td><code>basics.piper</code></td><td>Bindings, functions, <code>if</code> and <code>match</code> as expressions, ranges, loops, tuples</td></tr>
+  <tr><td><code>shapes.piper</code></td><td>Records, enums, exhaustive <code>match</code>, list and property patterns, spreads</td></tr>
+  <tr><td><code>option_result.piper</code></td><td><code>T?</code>, <code>?.</code>, <code>??</code>, <code>let … else</code>, <code>Result</code> and <code>?</code></td></tr>
+  <tr><td><code>traits.piper</code></td><td>Traits, default methods, <code>extend</code>, generics with bounds</td></tr>
+  <tr><td><code>classes.piper</code></td><td>Classes, properties, inheritance, type patterns and casts</td></tr>
+  <tr><td><code>collections.piper</code></td><td>Collection literals, slices, lambdas, LINQ, the pipe operator, dictionaries</td></tr>
+  <tr><td><code>async.piper</code></td><td><code>async</code>/<code>await</code>, iterators, <code>await for</code>, <code>using</code> and <code>defer</code></td></tr>
+  <tr><td><code>interop.piper</code></td><td>Calling .NET: nullable APIs, <code>out</code> parameters, events, JSON, exceptions</td></tr>
+  <tr><td><code>testing.piper</code></td><td>Tests and property tests</td></tr>
+  <tr><td><code>library/</code></td><td>A program of several files: namespaces, visibility, tests</td></tr>
+  <tr><td><code>todo-api/</code></td><td>A REST API with OpenAPI, health checks and in-memory tests</td></tr>
+</table>
+
+<nav class="page-nav">
+  <a class="prev" href="install.html"><small>Previous</small>Install</a>
+  <a class="next" href="language.html"><small>Next</small>Language guide</a>
+</nav>
+
+</main>
+</div>
+
+<footer class="site-footer">
+  <div class="inner"><span class="mark">|&gt;</span>Piper · <a href="https://github.com/putridparrot/language-design/tree/main/piper">github.com/putridparrot/language-design</a></div>
+</footer>
+
+</body>
+</html>

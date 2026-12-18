@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install · Piper</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;700&amp;display=swap">
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+
+<header class="site-header">
+  <div class="inner">
+    <a class="brand" href="index.html"><span class="mark">|&gt;</span>Piper</a>
+    <nav class="site-nav">
+      <a href="index.html">Overview</a>
+      <a href="install.html">Install</a>
+      <a href="getting-started.html">Getting started</a>
+      <a href="language.html">Language guide</a>
+      <a href="plugins.html">Plugins</a>
+      <a class="ext" href="https://github.com/putridparrot/language-design/tree/main/piper">Source on GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="page-head">
+  <div class="wrap">
+<h1>Install</h1>
+<p class="lede">Piper is a .NET tool called <code>piper</code>. Until it's published to nuget.org you build it from the
+repository, which takes a couple of commands.</p>
+  </div>
+</div>
+
+<div class="layout">
+<aside class="toc"><h2>On this page</h2><ol></ol></aside>
+<main>
+
+
+<h2>Requirements</h2>
+
+<ul>
+  <li><strong>The .NET 10 SDK.</strong> Piper compiles to C# 14, so it needs the .NET 10 SDK, not just a runtime.
+    Check with <code>dotnet --version</code>.</li>
+  <li><strong>Git</strong>, to get the source.</li>
+  <li>For the VS Code extension: <strong>VS Code</strong> and <strong>Node.js</strong> (for <code>npm</code>), and
+    Microsoft's <strong>C# extension</strong> if you want to debug Piper programs.</li>
+</ul>
+
+<p>Piper runs on Windows, Linux and macOS: anywhere the .NET 10 SDK does.</p>
+
+<h2>Get the source</h2>
+
+<pre><code class="lang-shell">
+git clone https://github.com/putridparrot/language-design.git
+cd language-design/piper
+</code></pre>
+
+<p>Every command below is run from this <code>piper</code> folder.</p>
+
+<h2>Install the piper tool</h2>
+
+<p>Pack the command-line tool and install it globally from the folder it was packed into:</p>
+
+<pre><code class="lang-shell">
+dotnet pack src/Piper.Cli -c Release -o artifacts
+dotnet tool install -g Piper --add-source artifacts
+</code></pre>
+
+<p>Global .NET tools go into <code>~/.dotnet/tools</code> (<code>%USERPROFILE%\.dotnet\tools</code> on Windows), which
+the SDK adds to your <code>PATH</code>. Open a new terminal and check it's there:</p>
+
+<pre><code class="lang-shell">
+piper --version
+</code></pre>
+
+<p>The plugins that come with Piper (web, actors, state machines and the rest) are packed with the tool, so there's
+nothing else to install for them.</p>
+
+<h3>Updating</h3>
+
+<p>The installed tool is a copy of the compiler as it was when you packed it. After pulling new changes, pack again
+and update. Each local pack is numbered newer than the last (for example <code>1.0.0.463511</code>), so the update
+always takes it:</p>
+
+<pre><code class="lang-shell">
+git pull
+dotnet pack src/Piper.Cli -c Release -o artifacts
+dotnet tool update -g Piper --add-source artifacts
+</code></pre>
+
+<div class="note"><p>Close VS Code before updating. Its language server is the installed tool, and while it runs, the
+tool's files are locked.</p></div>
+
+<h3>Uninstalling</h3>
+
+<pre><code class="lang-shell">
+dotnet tool uninstall -g Piper
+</code></pre>
+
+<h2>Set up VS Code</h2>
+
+<p>The extension adds syntax highlighting, and starts the Piper language server for errors as you type, hover,
+completion, go to definition, rename, quick fixes and an outline. It also runs, tests and debugs programs.</p>
+
+<p><strong>1. Package and install the extension:</strong></p>
+
+<pre><code class="lang-shell">
+cd editors/vscode
+npm install
+npx @vscode/vsce package
+code --install-extension piper-language-1.0.0.vsix
+cd ../..
+</code></pre>
+
+<p>(Or use <strong>Extensions: Install from VSIX…</strong> in VS Code.)</p>
+
+<p><strong>2. Make sure <code>piper</code> is installed</strong>, as above. The extension runs <code>piper lsp</code> from
+your <code>PATH</code>.</p>
+
+<p><strong>3. Restart VS Code</strong>, closing every window rather than reloading one, so it picks up both the
+extension and the new <code>PATH</code>. Open a <code>.piper</code> file: it's highlighted, errors show as you type, and
+the ▶ button in the title bar runs it.</p>
+
+<h3>What you get</h3>
+
+<table>
+  <tr><th>Action</th><th>How</th></tr>
+  <tr><td>Run the current program</td><td>▶ in the editor title bar, <strong>Piper: Run</strong>, or Ctrl+Shift+F5</td></tr>
+  <tr><td>Run its tests</td><td><strong>Piper: Run Tests</strong>, from the same menu as ▶</td></tr>
+  <tr><td>Debug</td><td>F5: breakpoints, stepping and variables in <code>.piper</code> source (needs the C# extension)</td></tr>
+  <tr><td>Fix a non-exhaustive match</td><td>The quick fix (Ctrl+.) adds the missing arms</td></tr>
+  <tr><td>Import a namespace</td><td>The quick fix adds the <code>using</code> a name needs</td></tr>
+  <tr><td>Restart the language server</td><td><strong>Piper: Restart Language Server</strong>, after updating the tool</td></tr>
+</table>
+
+<p>A file is analyzed together with every <code>.piper</code> file under the nearest folder above it that has a
+<code>piper.json</code>. A file outside any such folder is a program on its own.</p>
+
+<h3>Debugging with arguments</h3>
+
+<p>F5 debugs the program the current file belongs to. To debug a different one, or pass arguments, add a configuration
+with <strong>Run: Add Configuration… → Piper: Debug</strong>:</p>
+
+<pre><code class="lang-json">
+{
+  "type": "piper",
+  "request": "launch",
+  "name": "Debug Piper program",
+  "program": "${workspaceFolder}/src",
+  "args": ["--verbose"],
+  "console": "integratedTerminal"
+}
+</code></pre>
+
+<p>Use <code>"integratedTerminal"</code> for a program that reads input; the default is the Debug Console.</p>
+
+<h2>Other editors</h2>
+
+<p><code>piper lsp</code> is a standard Language Server Protocol server over stdin and stdout. Point any LSP-capable
+editor (Neovim, Helix, Emacs, Sublime Text, …) at that command for <code>.piper</code> files and you get the same
+diagnostics, hover, completion, go to definition, references, rename, signature help, inlay hints, semantic
+highlighting and quick fixes as VS Code.</p>
+
+<h2>Using Piper inside a .NET project</h2>
+
+<p>You don't need the <code>piper</code> tool to mix Piper into an existing C# project. The <code>Piper.Build</code>
+package compiles every <code>.piper</code> file in a project along with its C#. Until it's on nuget.org, pack it and
+the runtime library into a folder and add that folder as a package source:</p>
+
+<pre><code class="lang-shell">
+dotnet pack src/Piper.Runtime -c Release -o packages
+dotnet pack src/Piper.Build -c Release -o packages
+dotnet nuget add source "$(pwd)/packages" --name piper-local
+</code></pre>
+
+<p>Then reference it from the project:</p>
+
+<pre><code class="lang-xml">
+&lt;ItemGroup&gt;
+  &lt;PackageReference Include="Piper.Build" Version="1.0.0" /&gt;
+&lt;/ItemGroup&gt;
+</code></pre>
+
+<p>The project's <code>.piper</code> files become one Piper program that the C# can call: functions are static methods
+of a class named after their file (<code>geometry.piper</code> → <code>Geometry</code>), and records, enums and traits
+are ordinary C# types. Errors are reported against <code>.piper</code> lines, and stack traces and the debugger show
+Piper source. This is also the route to self-contained, single-file and AOT builds.</p>
+
+<h2>Building from source</h2>
+
+<p>If you're working on Piper itself, you can run the compiler straight from the build output without installing it:</p>
+
+<pre><code class="lang-shell">
+dotnet build
+dotnet test
+dotnet run --project src/Piper.Cli -- run samples/hello.piper
+</code></pre>
+
+<nav class="page-nav">
+  <a class="prev" href="index.html"><small>Previous</small>Overview</a>
+  <a class="next" href="getting-started.html"><small>Next</small>Getting started</a>
+</nav>
+
+</main>
+</div>
+
+<footer class="site-footer">
+  <div class="inner"><span class="mark">|&gt;</span>Piper · <a href="https://github.com/putridparrot/language-design/tree/main/piper">github.com/putridparrot/language-design</a></div>
+</footer>
+
+</body>
+</html>
