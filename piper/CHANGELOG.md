@@ -6,6 +6,15 @@ What an existing program may notice:
 
 - New warnings (PIP0333): subscribing to an obsolete .NET event, and using a .NET property whose getter or setter
   alone is obsolete in the way that is (setting it, reading it, or `+=` both), as C# reports them.
+- New warning (PIP0415): a method implementing a trait's with a `requires` condition the trait's method doesn't have.
+  Move the condition to the trait's method, which can now have one.
+- `int[]` written as a value (`int[](3)`) is an error (PIP0217) rather than a crash of the compiler.
+
+What's new:
+
+- **`requires` on trait methods**, required ones or ones with a default: `fn Scale(k: double) => Shape requires
+  k > 0.0;`. Every implementation checks the trait's conditions, under its own parameter names, however it's called;
+  a constant call breaking one is an error (PIP0340) through the trait, a bound or the implementing type.
 
 ## 0.1.2
 

@@ -55,8 +55,10 @@ them too.
 - ~~**Explicit attribute targets** (`[return: …]`), and `[Obsolete]` warnings for using an obsolete enum variant.~~,
   done: `method:`, `return:`, `type:`, `property:`, `field:` and `param:` where the declaration has them. Uses of an
   obsolete variant were already reported; the enum's generated `Name`, `Values` and `Parse` no longer are.
-- **More contracts:** `requires` on trait methods (implementations must not demand more than the trait does), invariants on
-  enum variants, and postconditions (`ensures result >= 0`).
+- **More contracts:** ~~`requires` on trait methods (implementations must not demand more than the trait does)~~,
+  done (see [Preconditions and invariants](language.md#preconditions-and-invariants)): every implementation checks
+  the trait's, and one of its own is PIP0415. Still to come: invariants on enum variants, and postconditions
+  (`ensures result >= 0`).
 - ~~**Obsolete warnings for setting obsolete .NET properties and subscribing to obsolete events**~~, done: and a
   getter or setter obsolete on its own is reported where it's used. Still to come: attributes on Piper's own events
   (PIP0109 today), so they can be obsolete too.

@@ -742,6 +742,19 @@ class Account(owner: string, opening: decimal) requires opening >= 0m {
 <code>ArgumentException</code> naming the condition and the value. A <code>Percentage</code> of 150 can't be made, not
 even by copying one with <code>{ ...p, value: 150 }</code>.</p>
 
+<p>A trait's method can have one too, and every implementation checks it, however it's called. An implementation that
+asks for more than its trait does is a warning, since code calling it through the trait couldn't know.</p>
+
+<pre><code class="lang-piper">
+trait Shape {
+    fn Scale(k: double) => Shape requires k > 0.0;
+}
+
+extend Circle: Shape {
+    fn Scale(factor: double) => Shape = Circle(this.r * factor);   // checks factor > 0.0
+}
+</code></pre>
+
 <h2>Testing</h2>
 
 <p>Tests are part of the language. Write them next to the code as <code>test</code> blocks and run them with

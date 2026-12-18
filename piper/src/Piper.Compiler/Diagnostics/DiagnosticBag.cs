@@ -704,6 +704,12 @@ public sealed class DiagnosticBag : IEnumerable<Diagnostic>
     public void ReportInvalidRequires(TextSpan span, string problem) =>
         Error("PIP0341", span, problem);
 
+    public void ReportRequiresMoreThanTrait(TextSpan span, string method, TypeSymbol trait, IReadOnlyList<string> traitConditions) =>
+        Warning("PIP0415", span, $"'{method}' implements {trait}'s, so code calling it through {trait} may not know to meet this condition, " +
+                                 (traitConditions.Count == 0
+                                     ? $"which {trait}'s doesn't have. Put it on {trait}'s method, which all its implementations then check."
+                                     : $"which isn't one of {trait}'s ({string.Join(", ", traitConditions.Select(c => $"'{c}'"))}). Put it on {trait}'s method, or leave it out: the trait's are checked here already."));
+
     public void ReportInvalidDefault(TextSpan span, string problem) =>
         Error("PIP0345", span, problem);
 

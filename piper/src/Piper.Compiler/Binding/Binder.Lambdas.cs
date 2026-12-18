@@ -772,6 +772,12 @@ public sealed partial class Binder
             .ToImmutableArray();
         if (element == TypeSymbol.Error)
             return new BoundErrorExpression();
+        // `int[]` with no size names the array type; an array is made with its size, `int[3]`.
+        if (sizes.IsEmpty)
+        {
+            _diagnostics.ReportNotAValue(syntax.Span, $"{element}[]", "type (an array is made with its size, as '" + element + "[3]')");
+            return new BoundErrorExpression();
+        }
         if (!element.IsValueType || element is ClrTypeSymbol { IsGenericDefinition: true } || element is NamedTypeDefinition { IsGeneric: true })
         {
             _diagnostics.ReportNotAValue(syntax.Target.Span, element.Name, "type");

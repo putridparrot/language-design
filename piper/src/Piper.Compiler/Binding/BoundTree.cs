@@ -1090,6 +1090,12 @@ public sealed record BoundContract(BoundExpression Condition, string Text, Immut
 
     /// <summary>Every parameter or field it mentions, by name, in declaration order.</summary>
     public ImmutableArray<string> Uses { get; init; } = [];
+
+    /// <summary>
+    /// What <see cref="Text"/> calls each of <see cref="Mentioned"/>, to show their values by: their own names, except
+    /// for a trait method's condition checked by an implementation, whose parameters may be named differently.
+    /// </summary>
+    public ImmutableArray<string> MentionedNames { get => field.IsDefault ? [.. Mentioned.Select(v => v.Name)] : field; init; }
 }
 
 /// <summary>A hole of an interpolated string with C#'s alignment and format: <c>{price,10:C}</c>.</summary>

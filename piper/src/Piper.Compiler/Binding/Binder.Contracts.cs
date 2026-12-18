@@ -14,22 +14,26 @@ public sealed partial class Binder
     /// </summary>
     private void BindContracts(IEnumerable<TypeSymbol> types, IEnumerable<FunctionInfo> functions)
     {
-        foreach (var info in functions)
+        // Required trait methods have no body, so they aren't among the functions; they're bound once, with the program's.
+        var infos = functions.Concat(_requiredTraitMethods).ToList();
+        _requiredTraitMethods.Clear();
+        foreach (var info in infos)
         {
             if (info.Syntax.Requires.IsEmpty)
                 continue;
             InFile(info.File);
-            if (info.Symbol is MethodSymbol { Trait: not null })
-            {
-                _diagnostics.ReportInvalidRequires(info.Syntax.Requires[0].Span, "Trait methods can't have 'requires' clauses yet; put the check in the implementations.");
-                continue;
-            }
-            var scope = new Scope(info.SignatureScope);
-            if (info.Symbol is MethodSymbol { This: { } @this })
-                scope.TryDeclare(@this);
-            foreach (var parameter in info.Symbol.Parameters)
-                scope.TryDeclare(parameter);
-            info.Symbol.Preconditions = BindConditions(info.Syntax.Requires, scope, info.Symbol.Parameters);
+            info.Symbol.Preconditions = BindConditions(info.Syntax.Requires, ContractScope(info, info.Symbol.Parameters.Select(p => p.Name)), info.Symbol.Parameters);
+            foreach (var contract in info.Symbol.Preconditions)
+                _contractOrigins[contract] = info;
+        }
+
+        // A trait method's conditions hold for every implementation, which checks them when it's called, however it's called.
+        var byMethod = infos.Where(i => i.Symbol is MethodSymbol).ToDictionary(i => (MethodSymbol)i.Symbol);
+        var inherited = new HashSet<MethodSymbol>();
+        foreach (var info in infos)
+        {
+            if (info.Symbol is MethodSymbol method)
+                InheritPreconditions(method, byMethod, inherited);
         }
 
         foreach (var record in types.OfType<RecordSymbol>().Where(r => !r.Declaration.Requires.IsEmpty))
@@ -65,17 +69,102 @@ public sealed partial class Binder
             _currentClass = outerClass;
         }
 
-        // Required trait methods have no body, so they aren't among the functions above.
-        foreach (var trait in types.OfType<TraitSymbol>())
-        {
-            InFile(FileOf(trait));
-            foreach (var method in trait.Declaration.Methods.Where(m => !m.HasBody && !m.Requires.IsEmpty))
-                _diagnostics.ReportInvalidRequires(method.Requires[0].Span, "Trait methods can't have 'requires' clauses yet; put the check in the implementations.");
-        }
         _scope = _file.Scope;
     }
 
-    private ImmutableArray<BoundContract> BindConditions(ImmutableArray<ExpressionSyntax> conditions, Scope scope, ImmutableArray<VariableSymbol> variables)
+    /// <summary>Where each function's or method's own <c>requires</c> clause was written, to bind it again for an implementation.</summary>
+    private readonly Dictionary<BoundContract, FunctionInfo> _contractOrigins = [];
+
+    /// <summary>
+    /// The scope <paramref name="info"/>'s conditions are bound in: its signature's, with its <c>this</c> and its
+    /// parameters under the <paramref name="names"/> the conditions use for them (another method's, for its implementation).
+    /// </summary>
+    private static Scope ContractScope(FunctionInfo info, IEnumerable<string> names, FunctionSymbol? implementation = null)
+    {
+        var function = implementation ?? info.Symbol;
+        var scope = new Scope(info.SignatureScope);
+        if (function is MethodSymbol { This: { } self })
+            scope.TryDeclare(self);
+        foreach (var (name, parameter) in names.Zip(function.Parameters))
+            scope.TryDeclare(name, parameter);
+        return scope;
+    }
+
+    /// <summary>
+    /// Gives <paramref name="method"/>, if it implements a trait's method (or a trait's overrides an inherited one), that
+    /// method's conditions, bound again over its own parameters, ahead of its own. Its own must not demand more than the
+    /// trait's do (Liskov's rule, as Eiffel's): code calling it through the trait can't know to meet them (PIP0415).
+    /// </summary>
+    private void InheritPreconditions(MethodSymbol method, Dictionary<MethodSymbol, FunctionInfo> infos, HashSet<MethodSymbol> done)
+    {
+        if (!done.Add(method) || method.IsAccessor || ImplementedTraitMethod(method) is not { } required ||
+            required.Parameters.Length != method.Parameters.Length || !infos.TryGetValue(method, out var info))
+            return;
+        InheritPreconditions(required, infos, done);
+        var own = method.Preconditions;
+        if (required.Preconditions.IsEmpty && own.IsEmpty)
+            return;
+
+        // The trait's, each bound where it was written, with the implementation's parameters under the trait's names.
+        var fromTrait = ImmutableArray.CreateBuilder<BoundContract>();
+        foreach (var contract in required.Preconditions)
+        {
+            var origin = _contractOrigins[contract];
+            InFile(origin.File);
+            var names = origin.Symbol.Parameters.Select(p => p.Name).ToList();
+            var syntax = origin.Syntax.Requires.First(r => (r is ContractMessageSyntax withMessage ? withMessage.Condition : r).Span == contract.Span);
+            var rebound = BindConditions([syntax], ContractScope(origin, names, method), method.Parameters, names)[0];
+            _contractOrigins[rebound] = origin;
+            fromTrait.Add(rebound);
+        }
+
+        InFile(info.File);
+        var traitTexts = required.Preconditions.Select(c => Normalized(c.Text, _contractOrigins[c].Symbol.Parameters)).ToHashSet();
+        var added = new List<BoundContract>();
+        foreach (var contract in own)
+        {
+            if (traitTexts.Contains(Normalized(contract.Text, method.Parameters)))
+                continue;
+            _diagnostics.ReportRequiresMoreThanTrait(contract.Span, method.Name, required.ContainingType, [.. required.Preconditions.Select(c => c.Text)]);
+            added.Add(contract);
+        }
+        method.Preconditions = [.. fromTrait, .. added];
+    }
+
+    /// <summary>A condition's text with its parameters' names replaced by their positions, to compare conditions on methods whose parameters are named differently.</summary>
+    private static string Normalized(string text, ImmutableArray<VariableSymbol> parameters)
+    {
+        text = Regex.Replace(text, @"\s+", "");
+        for (int i = 0; i < parameters.Length; i++)
+        {
+            var position = $"#{i}#";
+            text = Regex.Replace(text, $@"(?<![\w.]){Regex.Escape(parameters[i].Name)}\b", _ => position);
+        }
+        return text;
+    }
+
+    /// <summary>
+    /// The trait method <paramref name="method"/> implements: for a trait's override, the one it overrides; for a
+    /// type's method, the most specific of its traits' methods of that name.
+    /// </summary>
+    private MethodSymbol? ImplementedTraitMethod(MethodSymbol method)
+    {
+        if (method.Trait is not null)
+            return method.Overrides?.Method;
+        var candidates = TraitsOf(method.ContainingType)
+            .Select(t => t.TraitDefinition).OfType<TraitSymbol>().Distinct()
+            .SelectMany(t => t.Methods.Concat(t.Overrides))
+            .Where(m => m.Name == method.Name && !m.IsAccessor && m.IsStatic == method.IsStatic)
+            .ToList();
+        return candidates.FirstOrDefault(c => !candidates.Any(other => other.Overrides?.Method == c));
+    }
+
+    /// <summary>
+    /// Binds <paramref name="conditions"/> over <paramref name="variables"/>, which the text calls by their own names,
+    /// or by <paramref name="names"/> (a trait method's condition bound for an implementation).
+    /// </summary>
+    private ImmutableArray<BoundContract> BindConditions(
+        ImmutableArray<ExpressionSyntax> conditions, Scope scope, ImmutableArray<VariableSymbol> variables, IReadOnlyList<string>? names = null)
     {
         var outer = _scope;
         _scope = scope;
@@ -87,7 +176,8 @@ public sealed partial class Binder
             _scope = new Scope(scope);
             var condition = BindCondition(syntax, allowPatternBindings: true);
             var text = _file.Source.ToString(syntax.Span);
-            bool Mentions(VariableSymbol v) => Regex.IsMatch(text, $@"(?<![\w.]){Regex.Escape(v.Name)}\b");
+            string NameOf(VariableSymbol v) => names is not null && variables.IndexOf(v) is >= 0 and var at && at < names.Count ? names[at] : v.Name;
+            bool Mentions(VariableSymbol v) => Regex.IsMatch(text, $@"(?<![\w.]){Regex.Escape(NameOf(v))}\b");
             // The values worth showing when it fails: those of the variables it mentions that print as their value.
             var mentioned = variables.Where(v => PrintsValue(v.Type) && Mentions(v)).ToImmutableArray();
             // `else "…"`: a string, in the condition's scope (it can name the fields or parameters, as in $"… {price}").
@@ -97,6 +187,7 @@ public sealed partial class Binder
                 Message = message,
                 Subject = variables.Where(Mentions).ToList() is [var only] ? only.Name : null,
                 Uses = [.. variables.Where(Mentions).Select(v => v.Name)],
+                MentionedNames = [.. mentioned.Select(NameOf)],
             });
         }
         _scope = outer;
@@ -155,9 +246,9 @@ public sealed partial class Binder
     internal static BoundExpression ContractValues(BoundContract contract)
     {
         var parts = new List<BoundExpression>();
-        foreach (var variable in contract.Mentioned)
+        foreach (var (variable, name) in contract.Mentioned.Zip(contract.MentionedNames))
         {
-            parts.Add(new BoundLiteralExpression((parts.Count == 0 ? "" : ", ") + variable.Name + " = ", TypeSymbol.String));
+            parts.Add(new BoundLiteralExpression((parts.Count == 0 ? "" : ", ") + name + " = ", TypeSymbol.String));
             parts.Add(new BoundVariableExpression(variable));
         }
         return parts.Count == 0 ? new BoundLiteralExpression("", TypeSymbol.String) : new BoundInterpolatedStringExpression([.. parts]);

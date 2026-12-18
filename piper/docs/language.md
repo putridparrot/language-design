@@ -1915,7 +1915,7 @@ Evaluation is strictly left to right, including operands that contain blocks.
 
 ### Preconditions and invariants
 
-A function, method or operator can state what its arguments must satisfy, a record what its fields must, and a class
+A function, method (a trait's too) or operator can state what its arguments must satisfy, a record what its fields must, and a class
 what its constructor's arguments must, with `requires` clauses:
 
 ```piper
@@ -1964,7 +1964,30 @@ class Grid(width: int, height: int) requires width > 0, height > 0 { … }
   reported with it. A condition without `else` fails as described above.
 - **At compile time** a call whose arguments are constants that break a condition is an error (PIP0340), such as
   `Sqrt(-1.0)`, `Percentage(150)` or `Grid(0, 5)`. Calls that can't be decided this way are left to run time.
-- **Not yet:** trait methods (PIP0341), enum variants and lambdas can't have `requires` clauses.
+- **Trait methods** can have them too, required ones or ones with a default, and every implementation checks them,
+  however it's called: through the trait, a bound or its own type.
+
+  ```piper
+  trait Shape {
+      prop Sides => int;
+      fn Scale(k: double) => Shape requires k > 0.0;
+      fn Corner(i: int) => Point requires i >= 0 && i < Sides;
+  }
+
+  extend Square: Shape {
+      prop Sides => int = 4;
+      fn Scale(factor: double) => Shape = Square(this.side * factor);   // checks factor > 0.0
+      …
+  }
+  ```
+
+  The trait's conditions are checked in the implementation, under its own names for the parameters (a failure says
+  `k > 0.0 (k = -1) (Parameter 'factor')`). A bare name in one (`Sides`) is the implementing value's member. A child
+  trait's override of an inherited method checks the parent's conditions in the same way.
+  An implementation can't demand more than its trait does, since code calling it through the trait can't know to: a
+  condition of its own that isn't one of the trait method's is a warning (PIP0415), and is still checked. Repeating one
+  of the trait's, under any parameter names, is fine and is checked once.
+- **Not yet:** enum variants and lambdas can't have `requires` clauses.
 
 ### Tests
 

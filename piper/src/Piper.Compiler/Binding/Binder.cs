@@ -983,6 +983,9 @@ public sealed partial class Binder
             ? external.Select(c => c.Trait)
             : (target as NamedTypeDefinition)?.Traits ?? [];
 
+    /// <summary>Trait methods without a body, which have no body to bind but may have <c>requires</c> clauses.</summary>
+    private readonly List<FunctionInfo> _requiredTraitMethods = [];
+
     private IEnumerable<FunctionInfo> BindTraitMethods(TraitSymbol trait)
     {
         var file = FileOf(trait);
@@ -1015,6 +1018,8 @@ public sealed partial class Binder
             methods.Add(method);
             if (syntax.HasBody)
                 infos.Add(info);
+            else
+                _requiredTraitMethods.Add(info);
         }
         trait.Methods = methods.ToImmutable();
         return infos;
