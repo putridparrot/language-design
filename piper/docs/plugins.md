@@ -751,6 +751,8 @@ A program calls them as `AppServices(builder.Services)` and `Api(app)`.
     `Target`, `TriggerId`, `TriggerName`, `CurrentUrl`), and tells it what to do next with response headers:
     `Redirect(url)`, `PushUrl(url)`, `ReplaceUrl(url)`, `TriggerEvent("bid-placed")` (for other parts of the page to
     react to, with `hx-trigger="bid-placed from:body"`), `Retarget(selector)`, `Reswap("outerHTML")` and `Refresh()`.
+    `Redirect`, `PushUrl` and `ReplaceUrl` take a `Url` too, so `htmx.Redirect(url$"/search?q={text}")` encodes the
+    hole; a plain `$"…"` with text in a hole is a warning (PIP0406) saying so.
 - **Piper's types in requests and responses:**
   - An optional handler parameter, `(name: string?, page: int?)`, is None when the request leaves it out, rather than a
     400. (C# gets it as `Option<string>?`, which ASP.NET Core treats as optional, and parses with `Option`'s `TryParse`.)

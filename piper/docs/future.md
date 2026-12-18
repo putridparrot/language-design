@@ -86,9 +86,8 @@ them too.
   ~~an unclosed quote in a `shell$` literal reported by the compiler~~ (PIP0414) are done, as are ~~an Option or list
   of an enum, and a .NET enum in a `sql$` hole~~ (as its number), and ~~a newtype inside an Option or list in a
   `sql$` hole~~ (as its value), and ~~kinds declared in Piper~~ (a builder whose one `Hole` takes a type, trait or
-  bounded type parameter). Still to come: `Url` overloads for the web plugin's `htmx.Redirect`, `PushUrl` and
-  `ReplaceUrl`, which take strings: adding them beside the string ones would make each `$"…"` given to them a
-  warning (PIP0406), so they'd need to replace them, or the warning to know when a hole can't do harm.
+  bounded type parameter), and ~~`Url` overloads for the web plugin's `htmx.Redirect`, `PushUrl` and
+  `ReplaceUrl`~~ (beside the string ones, with PIP0406 quiet when no hole can do harm).
 - **Typestate from `statemachine`.** A machine's state as part of its type: `Order<Unpaid>`, `Order<Paid>`, where
   `order.Ship()` on an unpaid one is a compile error rather than a refused transition at run time, and each
   transition returns the machine in its next state. Protocols (pay, then pack, then ship; open before send) checked

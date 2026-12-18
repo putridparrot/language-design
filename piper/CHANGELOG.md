@@ -35,6 +35,11 @@
   `Builder()` whose Piper builder has `Text`, one `Hole` and `Build`, makes `ldap$"…"`. The `Hole` parameter says what
   a hole can hold: a type, a trait or a bounded type parameter; anything else is PIP0402 at the hole. The program's
   own kind comes before a library's of the same prefix.
+- **htmx takes a `Url`:** `HtmxRequest`'s `Redirect`, `PushUrl` and `ReplaceUrl` have `Url` overloads, so
+  `htmx.Redirect(url$"/search?q={text}")` encodes its holes.
+- **PIP0406 only where a hole can do harm:** a `$"…"` given to a method's string overload, beside one taking a kind,
+  isn't a warning when every hole is a constant, number, bool, Guid, enum without fields or newtype of one
+  (`$"/lots/{id}"`).
 - **An unclosed quote in a `shell$` literal is a compile error (PIP0414)** at the quote, rather than a
   `FormatException` when the command is made.
 - **Fixed:** the data plugin read a string enum's stored text back as its name, so a variant with a text didn't load.

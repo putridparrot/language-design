@@ -1092,7 +1092,8 @@ query.Parameters  // [1, 2, "ann"]
   parameters suit SQL Server, SQLite, PostgreSQL and MySQL.
 - **Warnings:** an interpolated string given to EF Core's `FromSqlRaw`, `SqlQueryRaw` or `ExecuteSqlRaw` puts its
   holes in the SQL as text (PIP0405). As in C#, a method with overloads taking a string and a `FormattableString`
-  (or an `Sql`) takes a `$"…"` as the string; that's a warning too (PIP0406).
+  (or an `Sql`) takes a `$"…"` as the string; that's a warning too (PIP0406), unless no hole could change what the
+  text means: constants, numbers, bools, Guids, enums without fields and newtypes of them (`$"/lots/{id}"`).
 - **Other kinds:** `sql$` is one kind of string. A library adds another by marking a .NET type
   `[InterpolationKind("ldap")]` (Piper.Runtime) and giving it a static `Builder()`, whose builder has
   `Text(string)`, `Hole` overloads (what a hole can hold), and `Build()`. `ldap$"…"` is then found by a `using` of

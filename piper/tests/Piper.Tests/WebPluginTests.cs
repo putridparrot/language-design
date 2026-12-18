@@ -1331,6 +1331,36 @@ public class WebPluginTests
     }
 
     /// <summary>
+    /// htmx's Redirect, PushUrl and ReplaceUrl take a Url as well as a string: url$"…" encodes its holes. A plain $"…"
+    /// is the string, as in C#, with a warning only when a hole could change what the URL means (text, not a number).
+    /// </summary>
+    [Fact]
+    public void Htmx_takes_urls_and_warns_of_text_in_a_plain_string()
+    {
+        var result = Compile("""
+            using Piper.Web;
+
+            enum Tab { Bids, Photos }
+
+            endpoints Site {
+                post Search "/search" (htmx: HtmxRequest, text: string, page: int) => {
+                    htmx.Redirect(url$"/search?q={text}&page={page}");
+                    htmx.PushUrl($"/search/{page}/{Tab.Bids}");
+                    htmx.ReplaceUrl($"/search?q={text}");
+                    "ok"
+                };
+            }
+
+            fn Main() {}
+            """);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        var warning = Assert.Single(result.Diagnostics);
+        Assert.Equal(("PIP0406", Piper.Diagnostics.DiagnosticSeverity.Warning), (warning.Code, warning.Severity));
+        Assert.Contains("ReplaceUrl", warning.Message);
+        Assert.Contains("global::Piper.Runtime.Url.Builder()", string.Join("\n", result.Files.Select(f => f.Text)));
+    }
+
+    /// <summary>
     /// htmx: the app serves it; a group's layout wraps a page for a browser but not for htmx, which gets the fragment;
     /// HtmxRequest reads what htmx sent and sets its response headers; and an hx-post sends the anti-forgery token as a
     /// header, which Form&lt;T&gt; accepts.

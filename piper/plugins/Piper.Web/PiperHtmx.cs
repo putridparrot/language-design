@@ -120,11 +120,20 @@ public sealed class HtmxRequest
     /// <summary>Go to <paramref name="url"/>, as a full page load.</summary>
     public void Redirect(string url) => _http.Response.Headers["HX-Redirect"] = url;
 
+    /// <summary>Go to <paramref name="url"/> (<c>url$"/lots/{title}"</c>, its holes encoded), as a full page load.</summary>
+    public void Redirect(Url url) => Redirect(url.ToString());
+
     /// <summary>Put <paramref name="url"/> in the address bar and history, as if the page had gone there.</summary>
     public void PushUrl(string url) => _http.Response.Headers["HX-Push-Url"] = url;
 
+    /// <summary>Put <paramref name="url"/> (its holes encoded) in the address bar and history.</summary>
+    public void PushUrl(Url url) => PushUrl(url.ToString());
+
     /// <summary>Put <paramref name="url"/> in the address bar in place of the current one.</summary>
     public void ReplaceUrl(string url) => _http.Response.Headers["HX-Replace-Url"] = url;
+
+    /// <summary>Put <paramref name="url"/> (its holes encoded) in the address bar in place of the current one.</summary>
+    public void ReplaceUrl(Url url) => ReplaceUrl(url.ToString());
 
     /// <summary>Raise an event in the browser (several calls raise several), for other elements to react to (<c>hx-trigger="saved from:body"</c>).</summary>
     public void TriggerEvent(string name) => _http.Response.Headers.Append("HX-Trigger", name);

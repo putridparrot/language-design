@@ -455,6 +455,20 @@ public sealed partial class Binder
             : null;
 
     /// <summary>
+    /// A part of an interpolated string that can't change what the text around it means, wherever it goes: the text
+    /// itself, a constant, or a number, bool, Guid, enum without fields (its name, or a string enum's text, both written
+    /// in the program) or newtype of one. Not a date, which some cultures write with a '/'.
+    /// </summary>
+    private static bool HarmlessHole(BoundExpression part)
+    {
+        var value = part is BoundFormattedExpression formatted ? formatted.Value : part;
+        if (value is BoundLiteralExpression)
+            return true;
+        var type = value.Type.OriginalDefinition is RecordSymbol { IsNewtype: true, Fields: [var field] } ? TypeSubstitution.FieldType(field, value.Type) : value.Type;
+        return type.IsNumeric || type == TypeSymbol.Bool || ClrTypes.ToClr(type) == typeof(Guid) || IsTextEnum(type);
+    }
+
+    /// <summary>
     /// EF Core's methods that take SQL as a string and parameters separately, and the method whose holes are
     /// parameters instead: an interpolated string given to one of these puts its holes in the SQL as text.
     /// </summary>
@@ -484,6 +498,9 @@ public sealed partial class Binder
                 _diagnostics.ReportInterpolatedRawSql(syntax.Span, chosen.Name, safe);
                 continue;
             }
+            // `htmx.Redirect($"/lots/{id}")` with an int: no hole can change what the text means, so the string is as safe.
+            if (interpolated.Parts.All(HarmlessHole))
+                continue;
             var safer = members
                 .Where(m => !ReferenceEquals(m, chosen))
                 .Select(m => m.GetParameters() is var ps && position < ps.Length ? ps[position].ParameterType : null)
