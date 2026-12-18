@@ -39,11 +39,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('piper/**/*.csproj', 'piper/**/piper.json', 'piper/Directory.Build.props') }}
@@ -69,8 +69,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
       - name: Pack, as the tag's version
@@ -84,13 +84,13 @@ jobs:
           for project in src/Piper.Runtime src/Piper.Cli src/Piper.Build; do
             dotnet pack "$project" -c Release -o packages -p:PiperRelease=true -p:VersionPrefix="$prefix" -p:VersionSuffix="$suffix"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: piper-packages
           path: piper/packages/*.nupkg
           if-no-files-found: error
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Package the VS Code extension, as the tag's version
@@ -100,7 +100,7 @@ jobs:
           npm ci
           npm version "${GITHUB_REF_NAME#piper-v}" --no-git-tag-version --allow-same-version
           npx @vscode/vsce package -o ../../packages/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: piper-vscode
           path: piper/packages/*.vsix
@@ -125,15 +125,15 @@ jobs:
       run:
         working-directory: packages
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: piper-packages
           path: packages
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: piper-vscode
           path: packages
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
       - name: NuGet login (trusted publishing)
@@ -143,7 +143,7 @@ jobs:
           user: ${{ secrets.NUGET_USER }}
       - name: NuGet (PiperLang, PiperLang.Build, PiperLang.Runtime)
         run: dotnet nuget push "*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: VS Code Marketplace (trusted publishing)
