@@ -220,7 +220,7 @@
           "match": "\\b(break|continue)\\s+([A-Za-z_][A-Za-z0-9_]*)(?=\\s*[;,}])",
           "captures": { "1": { "name": "keyword.control.piper" }, "2": { "name": "entity.name.label.piper" } }
         },
-        { "name": "keyword.control.piper", "match": "\\b(if|else|while|for|in|return|break|continue|match|try|catch|finally|throw|defer|yield|await)\\b" },
+        { "name": "keyword.control.piper", "match": "\\b(if|else|while|for|in|by|return|break|continue|match|try|catch|finally|throw|defer|yield|await)\\b" },
         { "name": "keyword.operator.expression.piper", "match": "\\b(typeof|nameof)(?=\\s*\\()" },
         { "name": "keyword.control.piper", "match": "^\\s*\\block\\b(?=\\s*[\\w(])" },
         { "name": "keyword.declaration.piper", "match": "^\\s*\\b(type|newtype|event)\\b(?=\\s+\\w)" },

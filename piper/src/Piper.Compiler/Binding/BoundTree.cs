@@ -185,19 +185,25 @@ public sealed class BoundWhileStatement(BoundExpression condition, BoundStatemen
     public bool IsInfinite { get; init; }
 }
 
-/// <summary>A counted loop over <c>Lower..Upper</c>, including <see cref="Upper"/> when <see cref="IsInclusive"/> (<c>Lower..&lt;Upper</c> excludes it).</summary>
+/// <summary>
+/// A counted loop over <c>Lower..Upper</c>, including <see cref="Upper"/> when <see cref="IsInclusive"/>
+/// (<c>Lower..&lt;Upper</c> excludes it), by one, or by <see cref="Step"/> (down when it's negative).
+/// </summary>
 public sealed class BoundForStatement(
     VariableSymbol variable,
     BoundExpression lower,
     BoundExpression upper,
     bool isInclusive,
-    BoundStatement body) : BoundStatement
+    BoundStatement body,
+    BoundExpression? step = null) : BoundStatement
 {
     public VariableSymbol Variable { get; } = variable;
 
     public BoundExpression Lower { get; } = lower;
 
     public BoundExpression Upper { get; } = upper;
+
+    public BoundExpression? Step { get; } = step;
 
     public bool IsInclusive { get; } = isInclusive;
 

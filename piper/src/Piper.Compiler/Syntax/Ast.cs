@@ -505,6 +505,12 @@ public sealed record ForStatementSyntax(TextSpan Span, Token Variable, Expressio
 {
     public ParenthesizedDesignationSyntax? Deconstruction { get; init; }
 
+    /// <summary>`for i in 0..<n by 2`: how far each pass moves along a range, down when it's negative.</summary>
+    public ExpressionSyntax? Step { get; init; }
+
+    /// <summary>The `by` before <see cref="Step"/>, a keyword only there.</summary>
+    public Token? By { get; init; }
+
     /// <summary>`await for x in stream`: iterates an IAsyncEnumerable (C#'s `await foreach`).</summary>
     public Token? Await { get; init; }
 

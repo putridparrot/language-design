@@ -1817,7 +1817,10 @@ public sealed partial class Parser
         return new WhileStatementSyntax(Span(keyword, body), condition, body);
     }
 
-    /// <summary>for = "for" ( IDENT | parenthesizedDesignation ) "in" expression block ;</summary>
+    /// <summary>
+    /// for = "for" ( IDENT | parenthesizedDesignation ) "in" expression [ "by" expression ] block ; `by` is a keyword
+    /// only there, after the range, where a name couldn't follow.
+    /// </summary>
     private ForStatementSyntax ParseFor()
     {
         var keyword = NextToken();
@@ -1834,8 +1837,15 @@ public sealed partial class Parser
         }
         Expect(TokenKind.InKeyword);
         var range = ParseHead(ParseExpression);
+        Token? by = null;
+        ExpressionSyntax? step = null;
+        if (Current.Kind == TokenKind.Identifier && Current.Text == "by")
+        {
+            by = NextToken();
+            step = ParseHead(ParseExpression);
+        }
         var body = ParseBlock();
-        return new ForStatementSyntax(Span(keyword, body), variable, range, body) { Deconstruction = deconstruction };
+        return new ForStatementSyntax(Span(keyword, body), variable, range, body) { Deconstruction = deconstruction, Step = step, By = by };
     }
 
     /// <summary>

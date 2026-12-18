@@ -2255,6 +2255,7 @@ public sealed partial class Binder
     private BoundStatement BindFor(ForStatementSyntax syntax)
     {
         BoundExpression lower, upper;
+        BoundExpression? step = null;
         TypeSymbol type;
         bool inclusive = false;
         if (syntax.Range is RangeExpressionSyntax { Start: null } or RangeExpressionSyntax { End: null })
@@ -2265,6 +2266,8 @@ public sealed partial class Binder
                 BindExpression(open.Start);
             if (open.End is not null)
                 BindExpression(open.End);
+            if (syntax.Step is not null)
+                BindExpression(syntax.Step);
             _diagnostics.ReportForRangeNeedsBothEnds(open.Span);
             BindLoopBody(syntax.Body, syntax.Label, out _);
             return new BoundExpressionStatement(new BoundErrorExpression());
@@ -2277,11 +2280,25 @@ public sealed partial class Binder
             // Characters count as characters ('a'..'z'), but only from one to another: 'a'..122 is an error.
             type = lower.Type == TypeSymbol.Char && upper.Type == TypeSymbol.Char ? TypeSymbol.Char
                  : lower.Type == TypeSymbol.Long || upper.Type == TypeSymbol.Long ? TypeSymbol.Long : TypeSymbol.Int;
+            if (syntax.Step is { } stepSyntax)
+            {
+                // A character range steps by a number of characters; a long step makes a long range.
+                step = BindExpression(stepSyntax);
+                if (type != TypeSymbol.Char && step.Type == TypeSymbol.Long)
+                    type = TypeSymbol.Long;
+                step = BindRangeBound(step, type == TypeSymbol.Char ? TypeSymbol.Int : type, stepSyntax.Span);
+            }
             lower = BindRangeBound(lower, type, start.Span);
             upper = BindRangeBound(upper, type, end.Span);
+            step = CheckRange(syntax, range, lower, upper, step);
         }
         else
         {
+            if (syntax.Step is { } stepSyntax)
+            {
+                BindExpression(stepSyntax);
+                _diagnostics.ReportStepNeedsRange(TextSpan.FromBounds(syntax.By!.Span.Start, stepSyntax.Span.End));
+            }
             return BindForEach(syntax);
         }
 
@@ -2294,8 +2311,50 @@ public sealed partial class Binder
         var body = BindLoopBody(syntax.Body, syntax.Label, out bool breaks);
         _scope = outer;
 
-        return new BoundForStatement(variable, lower, upper, inclusive, new BoundExpressionStatement(body));
+        return new BoundForStatement(variable, lower, upper, inclusive, new BoundExpressionStatement(body), step);
     }
+
+    /// <summary>
+    /// A range's constant mistakes: a step of zero (an error), and a loop that can't run (a warning: `5..1`, which counts
+    /// up from 5, or `0..10 by -1`). The step, or null for a constant step of one, the plain loop's.
+    /// </summary>
+    private BoundExpression? CheckRange(ForStatementSyntax syntax, RangeExpressionSyntax range, BoundExpression lower, BoundExpression upper, BoundExpression? step)
+    {
+        long? stepValue = step is null ? 1 : ConstantInteger(step);
+        if (stepValue == 0)
+        {
+            _diagnostics.ReportZeroStep(syntax.Step!.Span);
+            return step;
+        }
+        if (ConstantInteger(lower) is { } from && ConstantInteger(upper) is { } to && stepValue is { } by)
+        {
+            bool runs = by > 0 ? (range.IsInclusive ? from <= to : from < to) : (range.IsInclusive ? from >= to : from > to);
+            // `0..<0` runs no times too, but says so plainly; only a range that starts past its end is reported.
+            if (!runs && from != to)
+            {
+                var span = syntax.Step is null ? range.Span : TextSpan.FromBounds(range.Span.Start, syntax.Step.Span.End);
+                _diagnostics.ReportRangeNeverRuns(span, by > 0
+                    ? syntax.Step is null
+                        ? "it counts up, and starts past its end. To count down, add 'by -1'."
+                        : "it counts up, by a positive step, and starts past its end."
+                    : "it counts down, by a negative step, and starts below its end.");
+            }
+        }
+        // A constant step as its value (`-2`, not a negation the lowerer would keep in a variable).
+        return stepValue switch
+        {
+            1 => null,
+            { } constant when step!.Type == TypeSymbol.Long => new BoundLiteralExpression(constant, TypeSymbol.Long),
+            { } constant => new BoundLiteralExpression((int)constant, TypeSymbol.Int),
+            null => step,
+        };
+    }
+
+    /// <summary>The value of an integer or character constant: <c>5</c>, <c>-1</c>, <c>'a'</c>, <c>int.MaxValue - 1</c>.</summary>
+    private static long? ConstantInteger(BoundExpression expression) =>
+        ConstantFolding.Constant(expression) is (int or long or char or short or byte or sbyte or ushort or uint) and var value
+            ? System.Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture)
+            : null;
 
     private BoundExpression BindRangeBound(BoundExpression bound, TypeSymbol type, TextSpan span)
     {

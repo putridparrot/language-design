@@ -154,9 +154,10 @@ Weighed against what the apps needed (see each); in rough order of value for the
   [structured concurrency](#structured-concurrency-a-design).
 - ~~**Doc tests** (Rust, Elixir, Python)~~, done: fenced examples in `///` comments are tests, with `// => value`
   for an expected result. Still to come: showing them, with their output, in generated docs (below).
-- **Stepped ranges** (Kotlin's `step` and `downTo`, Swift's `stride`, Rust's `step_by`, Python's `range(a, b, k)`):
-  C#'s `for (var i = 0; i < n; i += 2)` has no Piper form but a `while` loop. Proposed:
-  `for i in 0..<n by 2`, and `for i in 10..0 by -1`. Discussed below: [stepped ranges](#stepped-ranges-a-design).
+- ~~**Stepped ranges**~~ (Kotlin's `step` and `downTo`, Swift's `stride`, Rust's `step_by`, Python's
+  `range(a, b, k)`), done (see [Ranges](language.md#collections)): `for i in 0..<n by 2`, and `for i in 10..0 by -1`.
+  The design and what was decided: [stepped ranges](#stepped-ranges-a-design). Still to come: steps in slices, and
+  dates and times stepped by a duration.
 - **Units of measure** (F#), on hold: `decimal<GBP>`, `int<shares>`, checked at compile time and erased in the C#, so
   `value + holding.shares` is an error. Valuable for money and quantities (apps/grid multiplies shares, prices and
   volatilities), but unit arithmetic in the type checker is a large piece of work.
@@ -173,9 +174,13 @@ Weighed against what the apps needed (see each); in rough order of value for the
 
 ### Stepped ranges: a design
 
-Under discussion; nothing here is built.
+**Status:** done as proposed (option 1, `by`), with the open questions settled: the word is `by`; a range written
+backwards without `by` stays empty, with a warning when both ends are constants (PIP0419); and a step can be any
+integer expression, checked for zero before the loop (PIP0418 when it's a constant). The loop with a step calls
+`PiperRange.Starts` and `PiperRange.Next` in the runtime, which do the sums without overflowing. The rest of this
+section is the design as it was discussed.
 
-**Today.** `for i in a..b` (end included) and `for i in a..<b` (end excluded) count up by one, over `int`, `long`
+**Before.** `for i in a..b` (end included) and `for i in a..<b` (end excluded) count up by one, over `int`, `long`
 or `char`. Each compiles to a C# `for` loop, with the start and end evaluated once: `for (int i = a; i <= end; i++)`.
 To count by two, or to count down, there's only a `while` loop:
 

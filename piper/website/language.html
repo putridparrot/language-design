@@ -156,6 +156,9 @@ let grade = {
 <pre><code class="lang-piper">
 for i in 1..5 { PrintLine(i); }          // 1 to 5, including 5
 for i in 0..&lt;items.Count { … }           // 0 up to, but not including, Count
+for i in 0..&lt;n by 2 { … }                // 0, 2, 4, … below n
+for i in 10..0 by -1 { … }                // counting down: 10 to 0
+for c in 'a'..'z' { … }                   // characters too
 for name in names { PrintLine(name); }    // anything enumerable
 for (key, value) in ages { … }            // deconstructing each item
 
@@ -170,7 +173,8 @@ outer: for row in grid {
 }
 </code></pre>
 
-<p><code>..</code> includes its end and <code>..&lt;</code> stops before it. <code>break</code> and
+<p><code>..</code> includes its end and <code>..&lt;</code> stops before it. <code>by</code> sets the step, and the
+loop never passes its end: <code>0..10 by 3</code> is 0, 3, 6, 9. <code>break</code> and
 <code>continue</code> work as in C#.</p>
 
 <h3>match</h3>

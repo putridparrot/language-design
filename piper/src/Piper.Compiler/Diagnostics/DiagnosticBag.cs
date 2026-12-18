@@ -330,6 +330,15 @@ public sealed class DiagnosticBag : IEnumerable<Diagnostic>
     public void ReportForRangeNeedsBothEnds(TextSpan span) =>
         Error("PIP0379", span, "A 'for' loop's range needs a start and an end, as in 'for i in 0..<n'.");
 
+    public void ReportStepNeedsRange(TextSpan span) =>
+        Error("PIP0417", span, "'by' steps through a range of numbers or characters, as in 'for i in 0..<n by 2'; a collection has no step.");
+
+    public void ReportZeroStep(TextSpan span) =>
+        Error("PIP0418", span, "A range's step can't be zero: it would never reach its end.");
+
+    public void ReportRangeNeverRuns(TextSpan span, string why) =>
+        Warning("PIP0419", span, $"This loop runs no times: {why}");
+
     public void ReportForRequiresRange(TextSpan span) =>
         Error("PIP0216", span, "A 'for' loop must iterate over a range, e.g. 'for i in 0..10'.");
 

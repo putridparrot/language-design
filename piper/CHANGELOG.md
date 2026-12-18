@@ -14,6 +14,8 @@ What an existing program may notice:
 - A `for` over a range ending at its type's largest value (`for i in x..int.MaxValue`) stops there; before, it
   wrapped around and never stopped. A range whose end isn't a constant compiles to a slightly different C# loop.
 - `for c in 'a'..'z'` counts characters; before, it was an error (PIP0202).
+- New warning (PIP0419): a `for` over a range with constant ends that runs no times, such as `for i in 5..1` (which
+  counts up). Add `by -1` to count down.
 - C#'s escapes `\u00e9` and `\U0001F600` work in strings and chars, beside Piper's `\u{1F600}`; before, they were
   errors (PIP0004).
 - The openapi plugin's document no longer fails (500) for a record with a field that's None unless given
@@ -35,6 +37,9 @@ What's new:
   Patch<Issue>, …)`. `changes.ApplyTo(issue)` gives `Ok` with the changed record, its `requires` checked again, or
   `Err` with why not. In JSON only the fields sent are set, and the OpenAPI document calls it `IssuePatch`, with no
   field required. A record that can't be patched (generic, a newtype, from a library) is PIP0416.
+- **Stepped ranges:** `for i in 0..<n by 2`, and `for i in 10..0 by -1` to count down. The loop never passes its end
+  and never wraps around past the type's limits. A constant step of zero is an error (PIP0418), and one worked out at
+  run time throws before the loop; `by` on a collection is PIP0417. `by` is a keyword only there.
 
 ## 0.1.2
 

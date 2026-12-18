@@ -3,7 +3,7 @@
   "use strict";
 
   const KEYWORDS = new Set((
-    "fn let mut const if else while for in return break continue record struct enum match trait extend static " +
+    "fn let mut const if else while for in by return break continue record struct enum match trait extend static " +
     "this base null is namespace using private public protected try catch finally defer throw out ref true false " +
     "async await yield class abstract sealed virtual override operator type newtype prop get set init requires ensures " +
     "test lock event params typeof nameof and not runs " +

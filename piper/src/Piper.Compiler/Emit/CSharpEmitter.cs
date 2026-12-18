@@ -1613,7 +1613,18 @@ public sealed partial class CSharpEmitter
                     : variable;
                 var test = $"{counter} {comparison} {upper}";
                 var step = $"{counter}++";
-                if (Lowering.Lowerer.MayEndAtLargest(loop.IsInclusive, loop.Upper))
+                if (loop.Step is { } by)
+                {
+                    // `by k`: up or down by the step's sign, never past the end and never wrapping around past the type's
+                    // limits; the runtime does the sums, and throws for a step of zero before the loop starts.
+                    var more = Escape(_names.Declare(new VariableSymbol("more", TypeSymbol.Bool, isMutable: true, VariableKind.Temporary)));
+                    var (from, to, size) = (Expr(loop.Lower, AssignmentPrecedence), Expr(loop.Upper, AssignmentPrecedence), Expr(by, AssignmentPrecedence));
+                    var inclusive = loop.IsInclusive ? "true" : "false";
+                    _writer.WriteLine($"bool {more} = global::Piper.Runtime.PiperRange.Starts({from}, {to}, {size}, {inclusive});");
+                    test = more;
+                    step = $"{more} = global::Piper.Runtime.PiperRange.Next(ref {counter}, {to}, {size}, {inclusive})";
+                }
+                else if (Lowering.Lowerer.MayEndAtLargest(loop.IsInclusive, loop.Upper))
                 {
                     // An end that may be the type's largest value: `i <= end; i++` would wrap around past it and never
                     // stop, so the loop stops at the end rather than counting past it.

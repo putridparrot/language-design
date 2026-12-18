@@ -94,7 +94,7 @@ variableDecl    = ( "let" | "mut" ) ( IDENT [ ":" type ] | designation ) "=" exp
                 | "let" pattern "=" expression "else" block [ ";" ] ;   (* let ... else: the pattern starts with "[" or a name followed by "(", "." or "{" *)
 designation     = "(" ( IDENT | designation ) "," ( IDENT | designation ) { "," ( IDENT | designation ) } ")" ;   (* "_" discards *)
 while           = "while" expression block ;
-for             = [ "await" ] "for" ( IDENT | designation ) "in" expression block ;   (* a range, anything enumerable, or with await an IAsyncEnumerable *)
+for             = [ "await" ] "for" ( IDENT | designation ) "in" expression [ "by" expression ] block ;   (* a range, anything enumerable, or with await an IAsyncEnumerable; "by", a range's step, is a keyword only there *)
 try             = "try" block { catch } [ "finally" block ] ;   (* at least one catch or a finally *)
 catch           = "catch" [ "(" IDENT [ ":" type ] ")" ] block ;   (* no type: any exception *)
 defer           = "defer" ( block [ ";" ] | expression ";" ) ;   (* runs when the enclosing block ends *)
@@ -1603,7 +1603,13 @@ keyword is still an ordinary name wherever its construct can't start. See [plugi
 - **Ranges:** `for i in 1..10` counts from 1 to 10, including 10, as in Swift; `for i in 0..<items.Count` stops before the end, for indexes. Ranges only appear in `for` loops, slices and patterns.
   - **What they count:** `int` and `long` (a `long` at either end makes it a `long`), or characters from one to
     another (`for c in 'a'..'z'`; `'a'..122` is an error). The start and end are worked out once, before the loop, and a
-    range whose start is past its end runs no times.
+    range whose start is past its end runs no times: a warning (PIP0419) when both are constants (`for i in 5..1`).
+  - **Steps:** `for i in 0..<n by 2` counts by two, and a negative step counts down: `for i in 10..0 by -1` is 10 to 0.
+    The loop never passes its end (`0..10 by 3` is 0, 3, 6, 9), so `..` includes the end only if a step lands on it.
+    The step is worked out once, after the start and end, and can be any integer expression (a character range steps
+    by an `int`; a `long` step makes the range a `long`). A step of zero is an error when it's a constant (PIP0418),
+    and otherwise throws an `ArgumentOutOfRangeException` before the loop starts. `by` only steps a range: a
+    collection has no step (PIP0417).
   - **The largest value:** a range can end at its type's largest value (`..int.MaxValue`) and stops there, where C#'s
     `i <= end; i++` would wrap around and never stop.
 - **`for x in collection`** works on anything implementing `IEnumerable<T>`: lists, arrays, strings (as `char`s), dictionaries and LINQ results.

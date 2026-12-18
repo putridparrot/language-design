@@ -325,22 +325,28 @@ public sealed class Lowerer
     /// <summary>The upper bound is evaluated once, before the loop (C# would re-evaluate it every iteration).</summary>
     private void LowerFor(BoundForStatement loop, List<BoundStatement> output)
     {
-        var bounds = LowerOperands([loop.Lower, loop.Upper], output);
+        var bounds = LowerOperands(loop.Step is null ? [loop.Lower, loop.Upper] : [loop.Lower, loop.Upper, loop.Step], output);
         var lower = bounds[0];
         var upper = bounds[1];
+        var step = loop.Step is null ? null : bounds[2];
 
-        if (!IsInvariant(upper))
+        if (!IsInvariant(upper) || (step is not null && !IsInvariant(step)))
         {
             if (!IsConstant(lower))
                 lower = Spill(lower, output);
-            upper = Spill(upper, output);
+            if (!IsInvariant(upper))
+                upper = Spill(upper, output);
         }
+        // The step, evaluated once, after the ends.
+        if (step is not null && !IsInvariant(step))
+            step = Spill(step, output);
 
-        // The emitter compares the start with the end before the loop, too, when it can't count past the end.
-        if (MayEndAtLargest(loop.IsInclusive, upper) && !IsInvariant(lower))
+        // The emitter compares the start with the end before the loop, too, when it can't count past the end (and
+        // always with a step).
+        if ((step is not null || MayEndAtLargest(loop.IsInclusive, upper)) && !IsInvariant(lower))
             lower = Spill(lower, output);
 
-        output.Add(new BoundForStatement(loop.Variable, lower, upper, loop.IsInclusive, LowerToStatement(loop.Body)));
+        output.Add(new BoundForStatement(loop.Variable, lower, upper, loop.IsInclusive, LowerToStatement(loop.Body), step));
     }
 
     /// <summary>
