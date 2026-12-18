@@ -149,7 +149,7 @@ public sealed partial class Binder
     private TypeSymbol? OptionOrListOfNewtype(TypeSymbol type)
     {
         var item = type.IsOption ? type.TypeArguments[0] : type == TypeSymbol.String ? null : ElementTypeOf(type);
-        return item?.OriginalDefinition is RecordSymbol { IsNewtype: true, Fields: [_], TypeParameters.IsEmpty: true } ? item : null;
+        return item?.OriginalDefinition is RecordSymbol { IsNewtype: true, Fields: [_] } ? item : null;
     }
 
     /// <summary><c>NewtypeValues.Of(value, n => n.field)</c>: an Option or list of newtypes as one of their values.</summary>
@@ -157,10 +157,11 @@ public sealed partial class Binder
     {
         var field = ((RecordSymbol)newtype.OriginalDefinition).Fields[0];
         var parameter = new VariableSymbol("piperNewtype", newtype, isMutable: false, VariableKind.Parameter);
-        var body = new BoundFieldAccessExpression(new BoundVariableExpression(parameter), field, field.Type);
+        var fieldType = TypeSubstitution.FieldType(field, newtype);
+        var body = new BoundFieldAccessExpression(new BoundVariableExpression(parameter), field, fieldType);
         var unwrap = new BoundLambdaExpression(
-            [parameter], new BoundBlockExpression([], body, field.Type), field.Type, field.Type, isExpressionBodied: true,
-            FunctionType([newtype], field.Type));
+            [parameter], new BoundBlockExpression([], body, fieldType), fieldType, fieldType, isExpressionBodied: true,
+            FunctionType([newtype], fieldType));
         var methods = typeof(Piper.Runtime.NewtypeValues).GetMethods().Where(m => m.Name == nameof(Piper.Runtime.NewtypeValues.Of));
         return BindClrInvocation(null, ClrTypeSymbol.For(typeof(Piper.Runtime.NewtypeValues)), [.. methods], "NewtypeValues.Of", [],
             [value, unwrap], span, new Dictionary<Type, TypeSymbol>());
@@ -228,7 +229,7 @@ public sealed partial class Binder
             }
             // A newtype goes in as its value: `{lot.id}`, a LotId of an int, is the int.
             if (value.Type.OriginalDefinition is RecordSymbol { IsNewtype: true, Fields: [var field] })
-                value = new BoundFieldAccessExpression(value, field, field.Type);
+                value = new BoundFieldAccessExpression(value, field, TypeSubstitution.FieldType(field, value.Type));
             // A Piper enum without fields goes in as its text: the variant's name, or a string enum's text, as JSON and a
             // database column hold it (`{status}` is "Open").
             else if (IsTextEnum(value.Type))
