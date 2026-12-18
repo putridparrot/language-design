@@ -134,6 +134,9 @@ public sealed partial class Binder
         ClassSymbol? Constructor = null);
     private int _loopDepth;
 
+    /// <summary>The types the program declares, for what looks them up by more than name (interpolation kinds).</summary>
+    private IReadOnlyList<TypeSymbol> _programTypes = [];
+
     /// <summary>Everything about the file being bound: its namespace, private declarations and the scope chain its code sees.</summary>
     private sealed class FileContext(CompilationUnitSyntax unit, NamespaceSymbol @namespace)
     {
@@ -262,6 +265,7 @@ public sealed partial class Binder
         var types = new List<TypeSymbol>();
         foreach (var file in _files)
             types.AddRange(DeclareTypes(file));
+        _programTypes = types;
 
         // Type parameters (with their trait constraints) come next: everything below may mention them. All are declared
         // before any bound is bound, since a bound may name any generic type: `trait Comparable<T: Comparable<T>>`.

@@ -1097,6 +1097,30 @@ query.Parameters  // [1, 2, "ann"]
   `[InterpolationKind("ldap")]` (Piper.Runtime) and giving it a static `Builder()`, whose builder has
   `Text(string)`, `Hole` overloads (what a hole can hold), and `Build()`. `ldap$"…"` is then found by a `using` of
   the type's namespace, and its holes are checked against the `Hole` overloads.
+- **Kinds declared in Piper:** a record or class marked the same way is one too, its builder a Piper class. As a
+  Piper method can't be overloaded, the builder has one `Hole`, whose parameter says what a hole can hold: a type,
+  a trait (anything implementing it), or a type parameter with bounds (`fn Hole<T: IFormattable>(value: T)`). A hole
+  that doesn't fit is an error there (PIP0402, saying what the attribute's `Holds` says), and a format or an
+  alignment is PIP0403. It's seen where the file sees its namespace, and comes before a library's kind of the same
+  prefix.
+
+  ```piper
+  trait LdapValue { fn LdapText() => string; }
+  extend string: LdapValue { fn LdapText() => string = this.Replace("*", "\\2a").Replace("(", "\\28").Replace(")", "\\29"); }
+
+  [InterpolationKind("ldap", Holds = "text, escaped")]
+  record Ldap(filter: string);
+  extend Ldap { static fn Builder() => LdapBuilder = LdapBuilder(); }
+
+  class LdapBuilder {
+      let text = StringBuilder();
+      fn Text(part: string) => LdapBuilder { this.text.Append(part); return this; }
+      fn Hole(value: LdapValue) => LdapBuilder { this.text.Append(value.LdapText()); return this; }
+      fn Build() => Ldap = Ldap(this.text.ToString());
+  }
+
+  ldap$"(cn={name})".filter      // (cn=a\2a\29) for "a*)"
+  ```
 
 ### URL strings
 
