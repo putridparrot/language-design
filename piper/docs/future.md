@@ -147,8 +147,8 @@ Weighed against what the apps needed (see each); in rough order of value for the
 - **Structured concurrency** (Swift's `async let` and task groups, Kotlin's coroutine scopes): tasks started in a scope
   are awaited or cancelled when it ends, and their exceptions aren't lost. Designed below:
   [structured concurrency](#structured-concurrency-a-design).
-- **Doc tests** (Rust, Elixir, Python): examples in `///` comments run by `piper test`, so documentation can't drift
-  from the code. Piper has both doc comments and built-in tests, so it's mostly plumbing.
+- ~~**Doc tests** (Rust, Elixir, Python)~~, done: fenced examples in `///` comments are tests, with `// => value`
+  for an expected result. Still to come: showing them, with their output, in generated docs (below).
 - **Units of measure** (F#), on hold: `decimal<GBP>`, `int<shares>`, checked at compile time and erased in the C#, so
   `value + holding.shares` is an error. Valuable for money and quantities (apps/grid multiplies shares, prices and
   volatilities), but unit arithmetic in the type checker is a large piece of work.

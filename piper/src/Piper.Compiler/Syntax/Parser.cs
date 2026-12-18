@@ -184,6 +184,7 @@ public sealed partial class Parser
             if (_position == start)
                 NextToken();
         }
+        declarations.AddRange(DocTests());
         return new CompilationUnitSyntax(
             new TextSpan(0, _source.Length), _source, @namespace, usings.ToImmutable(), declarations.ToImmutable());
     }

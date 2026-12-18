@@ -13,6 +13,9 @@
 - **A disposable never disposed is a warning (PIP0413):** a construction thrown away (`CancellationTokenSource();`),
   or a `let` holding one that's only read from (`let reader = StreamReader(path); … reader.ReadToEnd()`). It's not a
   warning if the value is disposed, deferred, returned, stored, passed on, matched or captured.
+- **Doc tests:** an example in a `///` comment, fenced with ```` ``` ```` or ```` ```piper ````, is a test, checked by
+  every build and run by `piper test` (named `Add example (math.piper:5)`). `Add(2, 3) // => 5` asserts a line's
+  result. Errors and failures point at the example's line in the comment.
 
 ## 0.1.1
 

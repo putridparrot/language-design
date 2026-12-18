@@ -760,6 +760,18 @@ test "the quotient and remainder rebuild the dividend" for (a: int, b: int in 1.
   <li><code>async test</code> can <code>await</code>.</li>
 </ul>
 
+<p>Examples in doc comments are tests too. A fenced example is checked by every build and run by
+<code>piper test</code>, and <code>// =&gt; value</code> states a line's result:</p>
+
+<pre><code class="lang-piper">
+/// Adds two numbers.
+///
+/// ```
+/// Add(2, 3) // => 5
+/// ```
+fn Add(a: int, b: int) => int = a + b;
+</code></pre>
+
 <h2>Namespaces and visibility</h2>
 
 <pre><code class="lang-piper">

@@ -1964,6 +1964,29 @@ async test "waits" {
 - **Running:** `piper test src/` runs every test in order and prints `PASS` or `FAIL` for each, with the reason and the Piper line for a failure, then a count. It exits with 1 if any failed. `--filter text` runs only the tests whose name contains `text`, and `--seed n` repeats a property test's failure. An exception fails a test too.
 - **Names** are plain strings (no interpolation), unique in the program. A test can't be called and returns nothing; `async test` can `await`.
 
+#### Doc tests
+
+An example in a `///` comment, fenced with ```` ``` ```` (or ```` ```piper ````), is a test. Every build checks it, and
+`piper test` runs it, so the documentation can't drift from the code:
+
+````piper
+/// Adds two numbers.
+///
+/// ```
+/// Add(2, 3) // => 5
+/// AssertEqual(0, Add(-1, 1));
+/// ```
+fn Add(a: int, b: int) => int = a + b;
+````
+
+- **`// => value`** at the end of a line is `AssertEqual(value, line)`. The result is written where a reader looks
+  for it.
+- **Names:** the test is named after what the comment documents and where the example is: `Add example (math.piper:5)`.
+  `--filter Add` runs it with Add's other tests.
+- **Errors** in an example, and its failures, point at the example's line in the comment.
+- An example can `await`. It's a test body, so it sees what the file sees: its `using`s and the program's declarations.
+- **Not run:** a fence naming another language (```` ```text ````, ```` ```json ````), and a fence left open.
+
 #### Property tests
 
 A test with `for (…)` checks something for any values: `piper test` runs it 100 times, with values made for its
