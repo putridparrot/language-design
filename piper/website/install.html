@@ -30,8 +30,7 @@
 <div class="page-head">
   <div class="wrap">
 <h1>Install</h1>
-<p class="lede">Piper is a .NET tool called <code>piper</code>. Until it's published to nuget.org you build it from the
-repository, which takes a couple of commands.</p>
+<p class="lede">Piper is a .NET tool called <code>piper</code>, installed from nuget.org with one command.</p>
   </div>
 </div>
 
@@ -45,29 +44,16 @@ repository, which takes a couple of commands.</p>
 <ul>
   <li><strong>The .NET 10 SDK.</strong> Piper compiles to C# 14, so it needs the .NET 10 SDK, not just a runtime.
     Check with <code>dotnet --version</code>.</li>
-  <li><strong>Git</strong>, to get the source.</li>
-  <li>For the VS Code extension: <strong>VS Code</strong> and <strong>Node.js</strong> (for <code>npm</code>), and
-    Microsoft's <strong>C# extension</strong> if you want to debug Piper programs.</li>
+  <li>For the VS Code extension: <strong>VS Code</strong>, <strong>Git</strong> and <strong>Node.js</strong> (for
+    <code>npm</code>), and Microsoft's <strong>C# extension</strong> if you want to debug Piper programs.</li>
 </ul>
 
 <p>Piper runs on Windows, Linux and macOS: anywhere the .NET 10 SDK does.</p>
 
-<h2>Get the source</h2>
-
-<pre><code class="lang-shell">
-git clone https://github.com/putridparrot/language-design.git
-cd language-design/piper
-</code></pre>
-
-<p>Every command below is run from this <code>piper</code> folder.</p>
-
 <h2>Install the piper tool</h2>
 
-<p>Pack the command-line tool and install it globally from the folder it was packed into:</p>
-
 <pre><code class="lang-shell">
-dotnet pack src/Piper.Cli -c Release -o artifacts
-dotnet tool install -g PiperLang --add-source artifacts
+dotnet tool install -g PiperLang
 </code></pre>
 
 <p>Global .NET tools go into <code>~/.dotnet/tools</code> (<code>%USERPROFILE%\.dotnet\tools</code> on Windows), which
@@ -77,17 +63,23 @@ the SDK adds to your <code>PATH</code>. Open a new terminal and check it's there
 piper --version
 </code></pre>
 
-<p>The plugins that come with Piper (web, actors, state machines and the rest) are packed with the tool, so there's
-nothing else to install for them.</p>
+<p>The plugins that come with Piper (web, actors, state machines and the rest) come with the tool, so there's nothing
+else to install for them. A project built with MSBuild uses the <code>PiperLang.Build</code> package instead.</p>
 
 <h3>Updating</h3>
 
-<p>The installed tool is a copy of the compiler as it was when you packed it. After pulling new changes, pack again
-and update. Each local pack is numbered newer than the last (for example <code>0.1.0.463511</code>), so the update
-always takes it:</p>
+<pre><code class="lang-shell">
+dotnet tool update -g PiperLang
+</code></pre>
+
+<h3>The latest, from the repository</h3>
+
+<p>To use what's on <code>main</code> before it's released, pack the tool from the source and install it from the
+folder it was packed into. Each local pack is numbered newer than the last, so an update always takes it:</p>
 
 <pre><code class="lang-shell">
-git pull
+git clone https://github.com/putridparrot/language-design.git
+cd language-design/piper
 dotnet pack src/Piper.Cli -c Release -o artifacts
 dotnet tool update -g PiperLang --add-source artifacts
 </code></pre>
@@ -106,7 +98,8 @@ dotnet tool uninstall -g PiperLang
 <p>The extension adds syntax highlighting, and starts the Piper language server for errors as you type, hover,
 completion, go to definition, rename, quick fixes and an outline. It also runs, tests and debugs programs.</p>
 
-<p><strong>1. Package and install the extension:</strong></p>
+<p><strong>1. Package and install the extension</strong>, from the repository's <code>piper</code> folder (see above
+for getting it):</p>
 
 <pre><code class="lang-shell">
 cd editors/vscode
@@ -167,17 +160,9 @@ highlighting and quick fixes as VS Code.</p>
 
 <h2>Using Piper inside a .NET project</h2>
 
-<p>You don't need the <code>piper</code> tool to mix Piper into an existing C# project. The <code>Piper.Build</code>
-package compiles every <code>.piper</code> file in a project along with its C#. Until it's on nuget.org, pack it and
-the runtime library into a folder and add that folder as a package source:</p>
-
-<pre><code class="lang-shell">
-dotnet pack src/Piper.Runtime -c Release -o packages
-dotnet pack src/Piper.Build -c Release -o packages
-dotnet nuget add source "$(pwd)/packages" --name piper-local
-</code></pre>
-
-<p>Then reference it from the project:</p>
+<p>You don't need the <code>piper</code> tool to mix Piper into an existing C# project. The
+<code>PiperLang.Build</code> package, from nuget.org, compiles every <code>.piper</code> file in a project along with
+its C#. Reference it from the project:</p>
 
 <pre><code class="lang-xml">
 &lt;ItemGroup&gt;

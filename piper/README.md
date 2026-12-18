@@ -13,15 +13,14 @@ C#'s types, numeric rules and the whole of .NET underneath.
 
 ## Installing
 
-Piper needs the .NET 10 SDK. It isn't on nuget.org yet, so install the `piper` tool from this repository (from the
-`piper` folder); the [VS Code extension's README](editors/vscode/README.md#installing-it-locally) covers the editor:
+Piper needs the .NET 10 SDK. The `piper` tool is on nuget.org; the
+[VS Code extension's README](editors/vscode/README.md) covers the editor:
 
 ```
-dotnet pack src/Piper.Cli -c Release -o artifacts
-dotnet tool install -g PiperLang --add-source artifacts
+dotnet tool install -g PiperLang
 ```
 
-The installed tool is a copy of the compiler as it was built. After changing the compiler, pack again and update it:
+To use this repository's compiler instead (from the `piper` folder), pack it and install or update from there:
 each local pack is numbered after the release it builds on (`0.1.0.463511`, the fourth part counting minutes), so it's
 always newer than the one installed. Close the editor first; its language server is the installed tool and holds its
 files. `piper --version` says which you have.
