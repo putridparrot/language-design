@@ -54,8 +54,11 @@ public sealed partial class Binder
         // A variant's are over its fields, as a record's.
         foreach (var @enum in types.OfType<EnumSymbol>().Where(e => e.Declaration is not null))
         {
-            foreach (var (syntax, variant) in @enum.Declaration!.Variants.Zip(@enum.Variants).Where(pair => !pair.First.Requires.IsEmpty))
+            foreach (var syntax in @enum.Declaration!.Variants.Where(v => !v.Requires.IsEmpty))
             {
+                // By name: a variant whose name was missing or repeated has no symbol of its own.
+                if (@enum.Variants.FirstOrDefault(v => v.Name == syntax.Name.Text) is not { } variant)
+                    continue;
                 InFile(FileOf(@enum));
                 if (variant.Fields.IsEmpty)
                 {

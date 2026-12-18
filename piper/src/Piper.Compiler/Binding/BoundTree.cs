@@ -472,6 +472,10 @@ public sealed class BoundVariantCreationExpression(VariantSymbol variant, Immuta
 {
     public VariantSymbol Variant { get; } = variant;
 
+    /// <summary>The names of named arguments (`height: 3.0`), by position; empty when all are positional.</summary>
+    public ImmutableArray<string?> ArgumentNames { get; init; } = [];
+
+    /// <summary>In the order written, which with <see cref="ArgumentNames"/> may not be the fields' order.</summary>
     public ImmutableArray<BoundExpression> Arguments { get; } = arguments;
 
     /// <summary>The enum itself, or its instantiation for a generic enum.</summary>

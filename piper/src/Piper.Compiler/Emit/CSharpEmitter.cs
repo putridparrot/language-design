@@ -1829,7 +1829,7 @@ public sealed partial class CSharpEmitter
             BoundVariantCreationExpression { Variant.Enum.BuiltinKind: not BuiltinEnumKind.None } creation =>
                 ($"{TypeName(creation.Type)}.{creation.Variant.Name}{(creation.Arguments.IsEmpty ? "" : $"({Arguments(creation.Arguments)})")}", PrimaryPrecedence),
             BoundVariantCreationExpression creation =>
-                ($"new {ConstructorName(creation.Variant, creation.Type)}({Arguments(creation.Arguments)})", PrimaryPrecedence),
+                ($"new {ConstructorName(creation.Variant, creation.Type)}({Arguments(creation.Arguments, creation.ArgumentNames)})", PrimaryPrecedence),
             BoundOptionalMemberExpression member =>
                 ($"{Expr(member.Operand, PrimaryPrecedence)}.{member.Member}", PrimaryPrecedence),
             BoundClrInvocationExpression { Member: ConstructorInfo } construction =>

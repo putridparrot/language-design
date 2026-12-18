@@ -51,6 +51,9 @@ What's new:
 - **Invariants on enum variants:** `Circle(radius: double) requires radius > 0.0`, checked whenever one is made, as a
   record's: a constant one breaking it is an error (PIP0340), JSON breaking it a `JsonException`. Each `requires`
   takes one condition, as a comma starts the next variant; a variant without fields can't have one (PIP0341).
+- **Named arguments for enum variants**, as for records: `Shape.Rect(height: 3.0, width: 2.0)`, evaluated in the order
+  written, and a variant's fields with defaults can be left out (`Label(text: string, size: int = 12)`,
+  `Shape.Label("hi")`); before, both were errors (PIP0346, PIP0205).
 
 ## 0.1.2
 

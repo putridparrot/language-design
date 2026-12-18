@@ -813,7 +813,7 @@ public sealed class Lowerer
             }
 
             case BoundVariantCreationExpression creation:
-                return new BoundVariantCreationExpression(creation.Variant, LowerOperands(creation.Arguments, prelude), creation.Type);
+                return new BoundVariantCreationExpression(creation.Variant, LowerOperands(creation.Arguments, prelude), creation.Type) { ArgumentNames = creation.ArgumentNames };
 
             case BoundMatchExpression match:
             {

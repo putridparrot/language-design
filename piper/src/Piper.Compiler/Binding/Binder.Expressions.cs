@@ -1641,13 +1641,14 @@ public sealed partial class Binder
 
         var map = new Dictionary<TypeParameterSymbol, TypeSymbol>();
         Seed(@enum.SelfType, expected, map, @enum.TypeParameters);
-        var boundArguments = BindArguments(span, variant.QualifiedName, variant.Fields.Select(f => f.Type), @enum.TypeParameters, map, arguments ?? []);
-        if (boundArguments is null)
+        // Named and left out as a record's fields are: `Shape.Rect(height: 3.0, width: 2.0)`.
+        var parameters = variant.Fields.Select(f => (f.Name, f.Type, f.Default)).ToList();
+        if (BindNamedArguments(span, variant.QualifiedName, parameters, @enum.TypeParameters, map, arguments ?? []) is not var (bound, names, byField))
             return new BoundErrorExpression();
 
         var type = @enum.Construct(TypeArgumentsFrom(@enum.TypeParameters, map, span));
-        CheckContracts(variant.Invariants, variant.InvariantFields, boundArguments.Value, span, variant.QualifiedName, "invariant");
-        return new BoundVariantCreationExpression(variant, boundArguments.Value, type);
+        CheckContracts(variant.Invariants, variant.InvariantFields, byField, span, variant.QualifiedName, "invariant");
+        return new BoundVariantCreationExpression(variant, bound, type) { ArgumentNames = names };
     }
 
     /// <summary>
@@ -2263,10 +2264,10 @@ public sealed partial class Binder
     }
 
     /// <summary><c>null</c> is the None of the optional type the context expects.</summary>
-    /// <summary>Named arguments work in calls to Piper functions, methods and records; anywhere else they're an error.</summary>
+    /// <summary>Named arguments work in calls to Piper functions, methods, records and enum variants; anywhere else they're an error.</summary>
     private BoundExpression BindMisplacedNamedArgument(NamedArgumentSyntax syntax, TypeSymbol? expected)
     {
-        _diagnostics.ReportNamedArgument(syntax.Name.Span, "Named arguments can only be used in calls to Piper functions and methods, and when making records.");
+        _diagnostics.ReportNamedArgument(syntax.Name.Span, "Named arguments can only be used in calls to Piper functions and methods, and when making records and enum variants.");
         return BindExpression(syntax.Value, expected);
     }
 

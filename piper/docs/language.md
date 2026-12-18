@@ -1359,7 +1359,7 @@ let quiet = Options();
 
 - **Defaults** must be constants (literals, [`const`s](#constants), .NET constants and enum members, operators on those) or `null` for an optional, and come after the parameters without them. Operators can't have them.
 - **Named arguments** come after the positional ones, each naming a parameter once; parameters with defaults can be left out. Arguments are evaluated in the order they're written, whatever order the parameters are in.
-- **They work for** Piper functions, methods and records, and .NET methods and constructors (`Math.Round(x, digits: 2)`, `DateTime(year: 2026, month: 3, day: 14)`). Not for function values (lambdas and delegates) or attributes, whose properties are set with `Name = value`.
+- **They work for** Piper functions, methods, records and enum variants (`Shape.Rect(height: 3.0, width: 2.0)`, `Some(value: 3)`), and .NET methods and constructors (`Math.Round(x, digits: 2)`, `DateTime(year: 2026, month: 3, day: 14)`). Not for function values (lambdas and delegates) or attributes, whose properties are set with `Name = value`.
 - **Through traits:** a trait method's defaults apply when it's called through a generic bound too.
 - **`params`:** a function's or method's last parameter can take any number of arguments as an array, as in C#:
 
