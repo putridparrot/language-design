@@ -11,6 +11,9 @@ What an existing program may notice:
 - `int[]` written as a value (`int[](3)`) is an error (PIP0217) rather than a crash of the compiler.
 - In JSON, an Option of an Option (`string??`) reads `null` as `Some(None)`, and only a missing field as None; before,
   both were None.
+- A `for` over a range ending at its type's largest value (`for i in x..int.MaxValue`) stops there; before, it
+  wrapped around and never stopped. A range whose end isn't a constant compiles to a slightly different C# loop.
+- `for c in 'a'..'z'` counts characters; before, it was an error (PIP0202).
 - The openapi plugin's document no longer fails (500) for a record with a field that's None unless given
   (`tag: string? = None`). Such a record gets a constructor without parameters, private (public for a record struct),
   which JSON makes it through, with each field's default, before setting those sent; it reads as it did.

@@ -1604,19 +1604,33 @@ public sealed partial class CSharpEmitter
                 var lower = Expr(loop.Lower, AssignmentPrecedence);
                 var upper = Expr(loop.Upper, RelationalPrecedence + 1);
                 var comparison = loop.IsInclusive ? "<=" : "<";
-                if (!BoundTreeWalker.IsCapturedIn(loop.Variable, loop.Body))
+                bool captured = BoundTreeWalker.IsCapturedIn(loop.Variable, loop.Body);
+                // A lambda capturing the variable sees that iteration's value, as with foreach, so each iteration
+                // gets its own copy rather than sharing C#'s one `for` variable.
+                var variable = Escape(_names.Declare(loop.Variable));
+                var counter = captured
+                    ? Escape(_names.Declare(new VariableSymbol(loop.Variable.Name, loop.Variable.Type, isMutable: true, VariableKind.Temporary)))
+                    : variable;
+                var test = $"{counter} {comparison} {upper}";
+                var step = $"{counter}++";
+                if (Lowering.Lowerer.MayEndAtLargest(loop.IsInclusive, loop.Upper))
                 {
-                    var name = Escape(_names.Declare(loop.Variable));
-                    _writer.WriteLine($"for ({type} {name} = {lower}; {name} {comparison} {upper}; {name}++)");
+                    // An end that may be the type's largest value: `i <= end; i++` would wrap around past it and never
+                    // stop, so the loop stops at the end rather than counting past it.
+                    var more = Escape(_names.Declare(new VariableSymbol("more", TypeSymbol.Bool, isMutable: true, VariableKind.Temporary)));
+                    var next = loop.Variable.Type == TypeSymbol.Char ? $"(char)({counter} + 1)" : $"{counter} + 1";
+                    _writer.WriteLine($"bool {more} = {Expr(loop.Lower, RelationalPrecedence + 1)} <= {upper};");
+                    test = more;
+                    step = $"{more} = {counter} != {upper}, {counter} = {more} ? {next} : {counter}";
+                }
+                if (!captured)
+                {
+                    _writer.WriteLine($"for ({type} {variable} = {lower}; {test}; {step})");
                     EmitBlock(loop.Body);
                     break;
                 }
 
-                // A lambda capturing the variable sees that iteration's value, as with foreach, so each iteration
-                // gets its own copy rather than sharing C#'s one `for` variable.
-                var variable = Escape(_names.Declare(loop.Variable));
-                var counter = Escape(_names.Declare(new VariableSymbol(loop.Variable.Name, loop.Variable.Type, isMutable: true, VariableKind.Temporary)));
-                _writer.WriteLine($"for ({type} {counter} = {lower}; {counter} {comparison} {upper}; {counter}++)");
+                _writer.WriteLine($"for ({type} {counter} = {lower}; {test}; {step})");
                 _writer.OpenBrace();
                 _writer.WriteLine($"{type} {variable} = {counter};");
                 foreach (var inner in loop.Body is BoundBlockStatement block ? block.Statements : [loop.Body])

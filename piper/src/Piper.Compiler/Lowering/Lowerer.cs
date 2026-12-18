@@ -336,7 +336,33 @@ public sealed class Lowerer
             upper = Spill(upper, output);
         }
 
+        // The emitter compares the start with the end before the loop, too, when it can't count past the end.
+        if (MayEndAtLargest(loop.IsInclusive, upper) && !IsInvariant(lower))
+            lower = Spill(lower, output);
+
         output.Add(new BoundForStatement(loop.Variable, lower, upper, loop.IsInclusive, LowerToStatement(loop.Body)));
+    }
+
+    /// <summary>
+    /// Whether an inclusive range may end at its type's largest value (<c>..int.MaxValue</c>), where C#'s
+    /// <c>i &lt;= end; i++</c> would wrap around and never stop. Only an end that's a constant short of it can't.
+    /// </summary>
+    internal static bool MayEndAtLargest(bool inclusive, BoundExpression upper)
+    {
+        if (!inclusive)
+            return false;
+        var value = upper;
+        while (value is BoundConversionExpression conversion)
+            value = conversion.Expression;
+        if (value is not BoundLiteralExpression { Value: { } constant })
+            return true;
+        return constant switch
+        {
+            int i => upper.Type == TypeSymbol.Long ? false : i == int.MaxValue,
+            long l => l == long.MaxValue,
+            char c => c == char.MaxValue,
+            _ => true,
+        };
     }
 
     private BoundStatement LowerToStatement(BoundStatement statement)

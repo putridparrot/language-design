@@ -175,9 +175,9 @@ Weighed against what the apps needed (see each); in rough order of value for the
 
 Under discussion; nothing here is built.
 
-**Today.** `for i in a..b` (end included) and `for i in a..<b` (end excluded) count up by one, over `int` or `long`.
-Each compiles to a C# `for` loop, with the start and end evaluated once: `for (int i = a; i <= end; i++)`. To count by
-two, or to count down, there's only a `while` loop:
+**Today.** `for i in a..b` (end included) and `for i in a..<b` (end excluded) count up by one, over `int`, `long`
+or `char`. Each compiles to a C# `for` loop, with the start and end evaluated once: `for (int i = a; i <= end; i++)`.
+To count by two, or to count down, there's only a `while` loop:
 
 ```piper
 mut i = 0;
@@ -190,13 +190,14 @@ while i < n {
 The alternatives are counting steps and working out the value (`for k in 0..<(n + 1) / 2 { let i = k * 2; … }`), or
 `Enumerable.Range(…).Select(…)`. Three more things turned up while looking at this:
 
-- **A range ending at the type's largest value never stops.** `for i in (int.MaxValue - 1)..int.MaxValue` wraps
-  around, because `i <= int.MaxValue` is always true. A bug today, to fix whatever is decided here, and a step makes
-  it likelier (`0..int.MaxValue by 2`).
+- ~~**A range ending at the type's largest value never stops.**~~ Fixed: `for i in (int.MaxValue - 1)..int.MaxValue`
+  wrapped around, because `i <= int.MaxValue` is always true; now an inclusive range whose end isn't a constant short
+  of the largest value stops at its end rather than counting past it. A step would need the same care
+  (`0..int.MaxValue by 2`).
 - **A range written backwards is silently empty.** `for i in 5..1` runs no times, with no warning, which is what C#'s
   `for` does but rarely what was meant.
-- **Char ranges work in patterns, not in `for`.** `match c { 'a'..'z' => … }` compiles, but `for c in 'a'..'e'` is
-  PIP0202 (cannot convert `char` to `int`), though language.md lists `'a'..'z'` as a range.
+- ~~**Char ranges work in patterns, not in `for`.**~~ Fixed: `for c in 'a'..'e'` was PIP0202, and now counts
+  characters.
 
 **How other languages write it.**
 
@@ -231,10 +232,10 @@ The alternatives are counting steps and working out the value (`for k in 0..<(n 
 - **A zero step** that's a constant is an error. One worked out at run time throws `ArgumentOutOfRangeException`
   before the loop, rather than looping forever.
 - **Evaluated once:** start, end and step, in that order, before the first pass, as start and end are now.
-- **No wrapping:** the loop stops rather than wrapping past the type's limits (`0..int.MaxValue by 2`), and the same
-  fix stops `..int.MaxValue` looping forever. In C#, that means checking that there's room before the next step:
-  something like `if (end - i < step) break; i += step;`.
-- **Types:** `int` and `long`, and `char` once `for` takes char ranges. Not `double`: `0.0..1.0 by 0.1` adds up
+- **No wrapping:** the loop stops rather than wrapping past the type's limits (`0..int.MaxValue by 2`), as a range
+  ending at `int.MaxValue` now does. In C#, that means checking that there's room before the next step: something
+  like `more = end - i >= step` before `i += step`.
+- **Types:** `int`, `long` and `char`, as ranges count now. Not `double`: `0.0..1.0 by 0.1` adds up
   rounding errors, so Kotlin leaves floating-point steps out while Swift allows them. Later, perhaps dates and times
   stepped by a [duration](language.md#durations): `for t in start..<end by 15min`.
 - **Only in `for`,** at first. A step in a slice (`xs[0..<n by 2]`) and ranges as values (`let evens = 0..<n by 2`)
@@ -243,7 +244,6 @@ The alternatives are counting steps and working out the value (`for k in 0..<(n 
 **Alongside it:**
 - A warning for a backwards range without `by`, when both ends are constants (`for i in 5..1`): probably a mistake.
   When the ends are worked out at run time, staying silently empty is still right (`0..<items.Count` with no items).
-- Fixing `for` over char ranges.
 
 **Open questions.**
 1. Is `by` the word? `step` (Kotlin) is the other candidate; `by` reads as English and is what Swift's `stride` calls

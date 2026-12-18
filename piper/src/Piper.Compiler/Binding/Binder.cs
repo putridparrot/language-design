@@ -2274,7 +2274,9 @@ public sealed partial class Binder
             inclusive = range.IsInclusive;
             lower = BindExpression(start);
             upper = BindExpression(end);
-            type = lower.Type == TypeSymbol.Long || upper.Type == TypeSymbol.Long ? TypeSymbol.Long : TypeSymbol.Int;
+            // Characters count as characters ('a'..'z'), but only from one to another: 'a'..122 is an error.
+            type = lower.Type == TypeSymbol.Char && upper.Type == TypeSymbol.Char ? TypeSymbol.Char
+                 : lower.Type == TypeSymbol.Long || upper.Type == TypeSymbol.Long ? TypeSymbol.Long : TypeSymbol.Int;
             lower = BindRangeBound(lower, type, start.Span);
             upper = BindRangeBound(upper, type, end.Span);
         }
@@ -2297,7 +2299,7 @@ public sealed partial class Binder
 
     private BoundExpression BindRangeBound(BoundExpression bound, TypeSymbol type, TextSpan span)
     {
-        if (bound.Type == TypeSymbol.Error || bound.Type.IsIntegral)
+        if (bound.Type == TypeSymbol.Error || (type == TypeSymbol.Char ? bound.Type == TypeSymbol.Char : bound.Type.IsIntegral && bound.Type != TypeSymbol.Char))
             return Convert(bound, type, span);
         _diagnostics.ReportCannotConvert(span, bound.Type, type);
         return new BoundErrorExpression();

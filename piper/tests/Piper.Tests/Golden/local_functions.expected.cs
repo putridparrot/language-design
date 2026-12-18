@@ -33,7 +33,8 @@ internal static class Local_functions
         global::System.Console.WriteLine(First<string>(new global::System.Collections.Generic.List<string> { "a", "b" }));
         global::System.Collections.Generic.IEnumerable<int> Upto(int n_3)
         {
-            for (int i = 1; i <= n_3; i++)
+            bool more = 1 <= n_3;
+            for (int i = 1; more; more = i != n_3, i = more ? i + 1 : i)
             {
                 yield return i;
             }

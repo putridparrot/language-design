@@ -35,7 +35,8 @@ internal static class Iterators
 
     internal static global::System.Collections.Generic.IEnumerable<int> Countdown(int from)
     {
-        for (int i = 0; i <= from; i++)
+        bool more = 0 <= from;
+        for (int i = 0; more; more = i != from, i = more ? i + 1 : i)
         {
             if (from - i < 0)
             {
@@ -81,7 +82,8 @@ internal static class Iterators
 
     internal static async global::System.Collections.Generic.IAsyncEnumerable<int> Ticks(int count)
     {
-        for (int i = 1; i <= count; i++)
+        bool more = 1 <= count;
+        for (int i = 1; more; more = i != count, i = more ? i + 1 : i)
         {
             await global::System.Threading.Tasks.Task.Yield();
             yield return i * 10;

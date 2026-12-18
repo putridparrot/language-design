@@ -1599,6 +1599,11 @@ keyword is still an ordinary name wherever its construct can't start. See [plugi
   - **Later keys win:** entries are added in order, setting the indexer, so a later key replaces an earlier one; overrides go after the defaults they change. A key written twice as a constant is an error (PIP0395).
   - **Order:** keys and values are evaluated in the order written.
 - **Ranges:** `for i in 1..10` counts from 1 to 10, including 10, as in Swift; `for i in 0..<items.Count` stops before the end, for indexes. Ranges only appear in `for` loops, slices and patterns.
+  - **What they count:** `int` and `long` (a `long` at either end makes it a `long`), or characters from one to
+    another (`for c in 'a'..'z'`; `'a'..122` is an error). The start and end are worked out once, before the loop, and a
+    range whose start is past its end runs no times.
+  - **The largest value:** a range can end at its type's largest value (`..int.MaxValue`) and stops there, where C#'s
+    `i <= end; i++` would wrap around and never stop.
 - **`for x in collection`** works on anything implementing `IEnumerable<T>`: lists, arrays, strings (as `char`s), dictionaries and LINQ results.
 - **Indexing:** `xs[i]` on arrays and on any .NET type with an indexer.
 - **From the end:** `xs[^1]` is the last element and `xs[^2]` the one before, as in C#. It works on arrays, strings and .NET types with an int indexer and a `Length` or `Count`, such as `List<T>`. `^0` is past the end, so `xs[^0]` is an error.
