@@ -373,7 +373,7 @@ public sealed partial class CSharpEmitter
         var value = record.IsNewtype ? new NewtypeValue(record.NewtypeValue.Comparable, record.NewtypeValue.Formattable) : null;
         var bases = BaseList(TraitsFrom(record, file));
         if (value is not null && HomeFile(record) == file)
-            bases = AddBases(bases, value.Interfaces(Escape(record.Name)));
+            bases = AddBases(bases, value.Interfaces(SelfName(record)));
         var header = $"{Visibility(record)} {kind} {Escape(record.Name)}{TypeParameterList(record.TypeParameters)}" +
                      $"({RecordFields(record)}){bases}{Constraints(record.TypeParameters)}";
         var methods = MethodsFrom(record, file).ToList();
@@ -436,6 +436,9 @@ public sealed partial class CSharpEmitter
             [.. Comparable ? new[] { $"global::System.IComparable<{self}>" } : [], .. Formattable ? new[] { "global::System.IFormattable" } : []];
     }
 
+    /// <summary>A type's name as written inside it, with its type parameters: <c>Id&lt;T&gt;</c>.</summary>
+    private static string SelfName(RecordSymbol type) => $"{Escape(type.Name)}{TypeParameterList(type.TypeParameters)}";
+
     /// <summary>
     /// A newtype's members standing for its value: <c>ToString</c> gives the value's (so it prints, and goes into
     /// interpolated strings and URLs, as the value), and <c>CompareTo</c>, formatting and <c>TryParse</c> when the value has
@@ -443,7 +446,7 @@ public sealed partial class CSharpEmitter
     /// </summary>
     private void EmitNewtypeMembers(RecordSymbol record, NewtypeValue value)
     {
-        var self = Escape(record.Name);
+        var self = SelfName(record);
         var field = Escape(record.Fields[0].Name);
         var type = TypeName(record.Fields[0].Type);
         _writer.WriteLine($"public override string ToString() => {field}.ToString() ?? \"\";");
@@ -458,7 +461,7 @@ public sealed partial class CSharpEmitter
         // ASP.NET Core binds route and query values with a static TryParse; this one is Piper's Parse (which the binder
         // gives a newtype whose value can be read from text, unless it declares its own).
         var parse = record.Methods.FirstOrDefault(m => m is { Name: "Parse", IsStatic: true, Parameters: [{ Type: var p }] } &&
-                                                       p == TypeSymbol.String && m.ReturnType.IsOption && m.ReturnType.TypeArguments[0] == record);
+                                                       p == TypeSymbol.String && m.ReturnType.IsOption && m.ReturnType.TypeArguments[0].OriginalDefinition == record);
         if (parse is null)
             return;
         _writer.WriteLine();
@@ -479,7 +482,7 @@ public sealed partial class CSharpEmitter
     private void EmitNewtypeJson(RecordSymbol record)
     {
         const string json = "global::System.Text.Json";
-        var self = Escape(record.Name);
+        var self = SelfName(record);
         var field = Escape(record.Fields[0].Name);
         var type = TypeName(record.Fields[0].Type);
         _writer.WriteLine($"public sealed class {JsonConverterName} : {json}.Serialization.JsonConverter<{self}>");

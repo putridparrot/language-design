@@ -73,8 +73,8 @@ them too.
     And in an `actor`, as local functions where its loop starts, beside its state.
   - ~~**A list literal's `None`s typed by a later `Some`**~~, done: elements with no type of their own take the others'.
   - ~~**`[NotNullIfNotNull]` results**~~, done: given a plain value, the result is one.
-- **Newtypes, later:** a newtype with type parameters, for phantom-typed ids (`newtype Id<T> = Guid;`, so an
-  `Id<Issue>` isn't an `Id<Project>`); and newtypes as JSON dictionary keys (`Dictionary<IssueId, …>` written as an
+- **Newtypes, later:** ~~a newtype with type parameters, for phantom-typed ids~~ (`newtype Id<T> = Guid;`, so an
+  `Id<Issue>` isn't an `Id<Project>`), done; and newtypes as JSON dictionary keys (`Dictionary<IssueId, …>` written as an
   object, which needs the converter's property-name methods).
 - **Interpolation that escapes for where it's going.** Markup escapes its holes by type, so cross-site scripting can't
   be written by accident; the same for the other places text goes would do that for injection generally.

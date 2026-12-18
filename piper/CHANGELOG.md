@@ -25,6 +25,10 @@
 - **Newtypes in an Option or list in a `sql$` hole** go in as their values (`{seller}`, an `Option<UserId>`, is an
   int parameter or NULL), as a newtype on its own did. In `url$` and `shell$` they now work for a newtype of a
   string too.
+- **Generic newtypes:** `newtype Id<T> = Guid;` makes phantom-typed ids, so an `Id<Issue>` isn't an `Id<Project>`.
+  Each instantiation stands for its value as any newtype does: printing, comparing, formatting, JSON, `Parse` and
+  `TryParse`, holes, and database columns (a key of one is numbered). The value can use the parameters
+  (`newtype Tagged<T> = T;`). This was PIP0113, which is gone.
 - **An unclosed quote in a `shell$` literal is a compile error (PIP0414)** at the quote, rather than a
   `FormatException` when the command is made.
 - **Fixed:** the data plugin read a string enum's stored text back as its name, so a variant with a text didn't load.

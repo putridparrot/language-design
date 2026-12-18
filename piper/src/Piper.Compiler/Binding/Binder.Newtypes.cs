@@ -25,7 +25,9 @@ public sealed partial class Binder
         {
             if (record.Methods.Any(m => m.Name == "Parse") || ParseText(record.Fields[0].Type) is not { } parse)
                 continue;
-            var name = record.Name;
+            // A generic one is written with its type parameters, which are in scope in its extend block: a phantom
+            // one's (`Id<T>` of a Guid) can't be inferred from the value.
+            var name = record.TypeParameters.IsEmpty ? record.Name : $"{record.Name}<{string.Join(", ", record.TypeParameters.Select(p => p.Name))}>";
             var make = record.Declaration.Requires.IsEmpty
                 ? $"return Some({name}(parsed));"
                 : $"try {{\nreturn Some({name}(parsed));\n}} catch (_: System.ArgumentException) {{\nreturn None;\n}}";
@@ -33,7 +35,7 @@ public sealed partial class Binder
             InFile(file);
             // Placed at the newtype's name, so an error in it points there.
             var syntax = (ExtendDeclarationSyntax)new SyntaxTemplate(record.Declaration.Name.Span)
-                .Declarations($"extend {name} {{\nstatic fn Parse(text: string) => {name}? {{\n{parse}\n{make}\n}}\n}}")
+                .Declarations($"extend {record.Name} {{\nstatic fn Parse(text: string) => {name}? {{\n{parse}\n{make}\n}}\n}}")
                 .Single();
             methods.AddRange(BindExtendMethods(new ExtendInfo(syntax, file, record, TypeParameterScope(record, file), [])));
         }

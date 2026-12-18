@@ -112,8 +112,8 @@ internal static class DatabaseSchema
         if (type == TypeSymbol.String) return ("string", false, false);
         switch (type)
         {
-            case RecordSymbol { IsNewtype: true, Fields: [var value] }:
-                return Stored(value.Type) is { Optional: false } inner ? inner with { Newtype = true } : null;
+            case var _ when type.OriginalDefinition is RecordSymbol { IsNewtype: true, Fields: [var value] }:
+                return Stored(TypeSubstitution.FieldType(value, type)) is { Optional: false } inner ? inner with { Newtype = true } : null;
             case EnumSymbol { Declaration: not null } @enum when @enum.Variants.All(v => v.Fields.IsEmpty):
                 return ("string", false, false);
             case ClrTypeSymbol { IsArray: true, TypeArguments: [var element] } when element == TypeSymbol.Byte:

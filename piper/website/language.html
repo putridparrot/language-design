@@ -239,6 +239,17 @@ let raw: int = IssueId(5).value;
 
 <p>A newtype prints, serializes to JSON and binds from web routes as its value, and has <code>Parse</code>.</p>
 
+<p>With a type parameter, one declaration gives an id for each type, which can't be mixed up:</p>
+
+<pre><code class="lang-piper">
+newtype Id&lt;T&gt; = Guid;
+
+fn FindIssue(id: Id&lt;Issue&gt;) => Issue? { … }
+
+FindIssue(Id&lt;Issue&gt;(guid));    // fine
+FindIssue(Id&lt;Project&gt;(guid));  // error: Cannot convert type 'Id&lt;Project&gt;' to 'Id&lt;Issue&gt;'
+</code></pre>
+
 <h2>Records</h2>
 
 <p>A record is an immutable value with value equality, as in C#. Construct one by calling the type; there's no

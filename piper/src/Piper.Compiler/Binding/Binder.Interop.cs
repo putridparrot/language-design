@@ -1284,7 +1284,7 @@ public sealed partial class Binder
                 return false;
             if ((attributes & GenericParameterAttributes.ReferenceTypeConstraint) != 0 && !ClrTypes.IsReferenceType(argument))
                 return false;
-            var checkedType = argument.OriginalDefinition is RecordSymbol { IsNewtype: true, Fields: [var value] } ? value.Type : argument;
+            var checkedType = argument.OriginalDefinition is RecordSymbol { IsNewtype: true, Fields: [var value] } ? TypeSubstitution.FieldType(value, argument) : argument;
             foreach (var constraint in parameter.GetGenericParameterConstraints())
             {
                 if (constraint.ContainsGenericParameters || constraint == typeof(ValueType))

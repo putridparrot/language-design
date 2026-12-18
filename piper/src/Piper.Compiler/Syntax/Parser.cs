@@ -706,7 +706,7 @@ public sealed partial class Parser
     private bool IsNewtypeStart() => Current is { Kind: TokenKind.Identifier, Text: "newtype" } && Peek(1).Kind == TokenKind.Identifier;
 
     /// <summary>
-    /// newtype = "newtype" IDENT "=" type [ requires ] ";" ;
+    /// newtype = "newtype" IDENT [ typeParameters ] "=" type [ requires ] ";" ;
     /// A record struct with one field, <c>value</c>: <c>newtype IssueId = int;</c> is <c>record struct IssueId(value: int);</c>,
     /// marked so that it's emitted to stand for its value (see <see cref="RecordDeclarationSyntax.Newtype"/>).
     /// </summary>
@@ -714,20 +714,14 @@ public sealed partial class Parser
     {
         var keyword = NextToken();
         var name = Expect(TokenKind.Identifier);
-        if (Current.Kind == TokenKind.Less)
-        {
-            _diagnostics.ReportGenericNewtype(Current.Span);
-            while (Current.Kind is not (TokenKind.Semicolon or TokenKind.EndOfFile))
-                NextToken();
-            Expect(TokenKind.Semicolon);
-            return null;
-        }
+        // newtype Id<T> = Guid;  An Id<Issue> isn't an Id<Project>, though both hold a Guid.
+        var typeParameters = ParseTypeParameters();
         Expect(TokenKind.Equals);
         var target = ParseType();
         var requires = ParseRequires();
         Expect(TokenKind.Semicolon);
         var field = new ParameterSyntax(target.Span, new Token(TokenKind.Identifier, target.Span, "value"), target);
-        return new RecordDeclarationSyntax(SpanFrom(keyword), name, [], [field]) { Requires = requires, Struct = keyword, Newtype = keyword };
+        return new RecordDeclarationSyntax(SpanFrom(keyword), name, typeParameters, [field]) { Requires = requires, Struct = keyword, Newtype = keyword };
     }
 
     /// <summary>

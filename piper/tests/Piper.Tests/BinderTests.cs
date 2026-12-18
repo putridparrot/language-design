@@ -135,7 +135,6 @@ public class BinderTests
     [InlineData("PIP0379", "fn Main() { for i in ..3 { } }")]
     [InlineData("PIP0380", "fn Main() { let n = nameof(1 + 2); }")]
     [InlineData("PIP0110", "type Pair<T> = (T, T); fn Main() { }")]
-    [InlineData("PIP0113", "newtype Id<T> = int; fn Main() { }")]
     [InlineData("PIP0202", "record R(x: int) requires x > 0 else 5; fn Main() { }")]
     [InlineData("PIP0200", "record R(x: int) requires x > 0 else $\"{y}\"; fn Main() { }")]
     [InlineData("PIP0114", "fn Main() { let h = <div><p>text</div>; }")]

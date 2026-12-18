@@ -220,6 +220,46 @@ public class DataPluginTests
     }
 
     [Fact]
+    public void Generic_newtypes_are_stored_as_their_values_and_keys_of_them_are_numbered()
+    {
+        var output = Run("""
+            using System;
+            using System.Linq;
+            using System.Threading.Tasks;
+            using Microsoft.EntityFrameworkCore;
+
+            newtype Id<T> = int;
+
+            record Project(id: Id<Project>, name: string);
+            record Issue(id: Id<Issue>, project: Id<Project>, parent: Id<Issue>?);
+
+            database Work {
+                table Projects: Project key id;
+                table Issues: Issue key id index project;
+            }
+
+            async fn Main() {
+                using let work = Work(DbContextOptionsBuilder<Work>().UseSqlite("Data Source=:memory:").Options);
+                await work.Database.OpenConnectionAsync();
+                await work.Database.EnsureCreatedAsync();
+                let web = Project(Id<Project>(0), "Website");
+                work.Projects.Add(web);
+                await work.SaveChangesAsync();
+                work.Issues.Add(Issue(Id<Issue>(0), web.id, None));
+                await work.SaveChangesAsync();
+                work.Issues.Add(Issue(Id<Issue>(0), web.id, Some(Id<Issue>(1))));
+                await work.SaveChangesAsync();
+                work.ChangeTracker.Clear();
+
+                let wanted = Id<Project>(1);
+                let found = await work.Issues.Where(i => i.project == wanted).OrderBy(i => i.id).ToListAsync();
+                PrintLine(string.Join(", ", found.Select(i => $"{i.id} {i.parent}")));
+            }
+            """);
+        Assert.Equal("1 None, 2 Some(1)\n", output);
+    }
+
+    [Fact]
     public void Comparing_an_option_column_with_an_option_variable_says_how_to_write_it()
     {
         var result = Compile(Shop + """

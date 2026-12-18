@@ -84,7 +84,7 @@ public static class WireShapes
             {
                 case RecordSymbol { IsNewtype: true } newtype:
                     shape["kind"] = "newtype";
-                    shape["value"] = newtype.Fields.IsEmpty ? "?" : newtype.Fields[0].Type.ToString();
+                    shape["value"] = newtype.Fields.IsEmpty ? "?" : Binding.TypeSubstitution.FieldType(newtype.Fields[0], type).ToString();
                     break;
                 case RecordSymbol record:
                     shape["kind"] = "record";

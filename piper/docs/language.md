@@ -41,7 +41,7 @@ qualifiedName   = IDENT { "." IDENT } ;
 declaration     = function | record | class | enum | trait | extend | typeAlias | newtype | const | test | pluginDeclaration ;
 typeAlias       = "type" IDENT "=" type ";" ;                 (* another name for the type; "type" is a keyword only here *)
 const           = "const" IDENT [ ":" type ] "=" expression ";" ;   (* a value known when compiling *)
-newtype         = "newtype" IDENT "=" type { requires } ";" ; (* a distinct type over the value; a keyword only here *)
+newtype         = "newtype" IDENT [ typeParameters ] "=" type { requires } ";" ; (* a distinct type over the value; a keyword only here *)
 pluginDeclaration = KEYWORD … ;                               (* a plugin's syntax: see plugins.md *)
 test            = [ "async" ] "test" STRING [ "for" "(" property { "," property } ")" [ "runs" INT ] { requires } ]
                   [ "simulate" [ "runs" INT ] ] block ;   (* run by piper test, left out of other builds; "runs" after "simulate" only without "for" *)
@@ -1423,8 +1423,11 @@ let n: int = IssueId(5);      // error: write IssueId(5).value
     optional one nullable), and numbers new rows for a key that's a newtype of `int` or `long`, as for an `int` key.
 - **Defaults:** like any record struct, an array of newtypes can be made empty (`IssueId[3]`) only when the value's
   default is a value: so `Email[3]` is an error, as its strings would be null.
-- **Limits:** a newtype can't have type parameters (PIP0113); for a phantom-typed id (`Id<Issue>`), declare a
-  `record struct Id<T>(value: Guid);`.
+- **Type parameters:** `newtype Id<T> = Guid;` is a phantom-typed id: `T` isn't in the value, only in the type, so
+  an `Id<Issue>` isn't an `Id<Project>` (one can't be passed, or compared, as the other), though both hold a `Guid`.
+  Write the type argument when making one (`Id<Issue>(guid)`, or `Id<Issue>.Parse(text)`), as it can't be inferred
+  from the value. The value can use the parameters too (`newtype Tagged<T> = T;`). Everything above holds for each
+  instantiation: an `Id<Issue>` prints, compares, parses and is stored as its `Guid`.
 
 ### Lambdas and function values
 

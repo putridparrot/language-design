@@ -219,9 +219,6 @@ public sealed class DiagnosticBag : IEnumerable<Diagnostic>
                                  $"but a $\"…\" picks the one taking a string, as in C#. " +
                                  (prefix is null ? $"Make it a {saferType} first to choose it." : $"Write {prefix}$\"…\" to choose it."));
 
-    public void ReportGenericNewtype(TextSpan span) =>
-        Error("PIP0113", span, "A newtype can't have type parameters; for one with them, declare a record struct: 'record struct Id<T>(value: Guid);'.");
-
     public void ReportTypeAliasCycle(TextSpan span, string name) =>
         Error("PIP0381", span, $"The type alias '{name}' refers to itself, through its own type or another alias's.");
 
