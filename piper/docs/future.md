@@ -84,12 +84,11 @@ them too.
   [SQL strings](language.md#sql-strings), [URL strings](language.md#url-strings) and
   [shell strings](language.md#shell-strings)). ~~Enums in holes~~ (a Piper enum without fields, as its text) and
   ~~an unclosed quote in a `shell$` literal reported by the compiler~~ (PIP0414) are done, as are ~~an Option or list
-  of an enum, and a .NET enum in a `sql$` hole~~ (as its number). Still to come: kinds declared in Piper (they're
-  .NET types today), a newtype
-  inside an Option or list in a `sql$` hole (`url$` and `shell$` take them, as formattable values; `sql$` needs the
-  value itself, so the binder would have to unwrap it). And `Url` overloads for the web plugin's `htmx.Redirect`, `PushUrl` and `ReplaceUrl`, which
-  take strings: adding them beside the string ones would make each `$"…"` given to them a warning (PIP0406), so they'd
-  need to replace them, or the warning to know when a hole can't do harm.
+  of an enum, and a .NET enum in a `sql$` hole~~ (as its number), and ~~a newtype inside an Option or list in a
+  `sql$` hole~~ (as its value). Still to come: kinds declared in Piper (they're .NET types today), and a generic
+  newtype inside an Option or list. And `Url` overloads for the web plugin's `htmx.Redirect`, `PushUrl` and
+  `ReplaceUrl`, which take strings: adding them beside the string ones would make each `$"…"` given to them a
+  warning (PIP0406), so they'd need to replace them, or the warning to know when a hole can't do harm.
 - **Typestate from `statemachine`.** A machine's state as part of its type: `Order<Unpaid>`, `Order<Paid>`, where
   `order.Ship()` on an unpaid one is a compile error rather than a refused transition at run time, and each
   transition returns the machine in its next state. Protocols (pay, then pack, then ship; open before send) checked

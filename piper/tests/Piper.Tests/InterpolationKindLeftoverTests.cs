@@ -80,6 +80,49 @@ public class InterpolationKindLeftoverTests
     }
 
     [Fact]
+    public void An_optional_newtype_or_a_list_of_them_goes_in_a_hole_as_its_values()
+    {
+        var result = Compilation.Compile("""
+            using Piper.Runtime;
+
+            newtype UserId = int;
+            newtype Title = string;
+
+            fn Main() {
+                let seller: Option<UserId> = Some(UserId(7));
+                let nobody: Option<UserId> = None;
+                let ids = [UserId(1), UserId(2)];
+                let titles = [Title("lamp"), Title("chair")];
+                let q = sql$"select * from lots where seller = {seller} and buyer = {nobody} and id in ({ids}) and title in ({titles})";
+                PrintLine(q.Text);
+                PrintLine(string.Join(",", q.Parameters));
+                PrintLine(q.Parameters[0].GetType().Name);
+                PrintLine(url$"/lots?seller={seller}&buyer={nobody}&title={titles}");
+                PrintLine(shell$"echo {seller} {nobody} {titles}");
+            }
+            """);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        var run = Runner.Run(result.Files);
+        Assert.True(run.Success, string.Join("\n", run.Errors));
+        Assert.Equal(
+            "select * from lots where seller = @p0 and buyer = @p1 and id in (@p2, @p3) and title in (@p4, @p5)\n7,,1,2,lamp,chair\nInt32\n" +
+            "/lots?seller=7&title=lamp&title=chair\necho 7 lamp chair\n",
+            run.Output.ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public void An_optional_newtype_of_what_cant_go_in_a_hole_is_still_an_error()
+    {
+        var result = Compilation.Compile("""
+            using Piper.Runtime;
+            record Point(x: int, y: int);
+            newtype Place = Point;
+            fn F(p: Option<Place>) => Sql = sql$"select * from t where p = {p}";
+            """);
+        Assert.Equal(["PIP0402"], result.Diagnostics.Select(d => d.Code));
+    }
+
+    [Fact]
     public void An_enum_with_fields_still_cant_go_in_a_hole()
     {
         var result = Compilation.Compile("""

@@ -75,8 +75,8 @@ internal static class Url_strings
         Option<LotId> lot = Option<LotId>.Some(new LotId(9));
         Option<LotId> noLot = Option<LotId>.None;
         Option<decimal> price = Option<decimal>.Some(12.5m);
-        global::System.Console.WriteLine(global::Piper.Runtime.Url.Builder().Text("/bids?lot=").Hole<LotId>(lot).Text("&other=").Hole<LotId>(noLot).Text("&max=").Hole<decimal>(price).Text("&id=").Hole<LotId>(new global::System.Collections.Generic.List<LotId> { new LotId(1), new LotId(2) }).Build());
-        global::System.Console.WriteLine(global::Piper.Runtime.Url.Builder().Text("/lots/").Hole<LotId>(new global::System.Collections.Generic.List<LotId> { new LotId(3), new LotId(4) }).Build());
+        global::System.Console.WriteLine(global::Piper.Runtime.Url.Builder().Text("/bids?lot=").Hole<int>(global::Piper.Runtime.NewtypeValues.Of<LotId, int>(lot, (LotId piperNewtype) => piperNewtype.@value)).Text("&other=").Hole<int>(global::Piper.Runtime.NewtypeValues.Of<LotId, int>(noLot, (LotId piperNewtype) => piperNewtype.@value)).Text("&max=").Hole<decimal>(price).Text("&id=").Hole<int>(global::Piper.Runtime.NewtypeValues.Of<LotId, int>(new global::System.Collections.Generic.List<LotId> { new LotId(1), new LotId(2) }, (LotId piperNewtype) => piperNewtype.@value)).Build());
+        global::System.Console.WriteLine(global::Piper.Runtime.Url.Builder().Text("/lots/").Hole<int>(global::Piper.Runtime.NewtypeValues.Of<LotId, int>(new global::System.Collections.Generic.List<LotId> { new LotId(3), new LotId(4) }, (LotId piperNewtype) => piperNewtype.@value)).Build());
         global::Piper.Runtime.Url typed = global::Piper.Runtime.Url.Builder().Text("/users/").Hole("ann marie").Build();
         global::System.Console.WriteLine(typed);
         global::System.Console.WriteLine(typed.ToUri().IsAbsoluteUri);

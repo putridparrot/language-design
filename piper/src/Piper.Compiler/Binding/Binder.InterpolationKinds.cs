@@ -145,6 +145,27 @@ public sealed partial class Binder
     private static bool IsTextEnum(TypeSymbol type) =>
         type is EnumSymbol { BuiltinKind: BuiltinEnumKind.None, TypeParameters.IsEmpty: true } @enum && @enum.Variants.All(v => v.Fields.IsEmpty);
 
+    /// <summary>The newtype an Option or list holds, if it holds one.</summary>
+    private TypeSymbol? OptionOrListOfNewtype(TypeSymbol type)
+    {
+        var item = type.IsOption ? type.TypeArguments[0] : type == TypeSymbol.String ? null : ElementTypeOf(type);
+        return item?.OriginalDefinition is RecordSymbol { IsNewtype: true, Fields: [_], TypeParameters.IsEmpty: true } ? item : null;
+    }
+
+    /// <summary><c>NewtypeValues.Of(value, n => n.field)</c>: an Option or list of newtypes as one of their values.</summary>
+    private BoundExpression UnwrapNewtypes(BoundExpression value, TypeSymbol newtype, TextSpan span)
+    {
+        var field = ((RecordSymbol)newtype.OriginalDefinition).Fields[0];
+        var parameter = new VariableSymbol("piperNewtype", newtype, isMutable: false, VariableKind.Parameter);
+        var body = new BoundFieldAccessExpression(new BoundVariableExpression(parameter), field, field.Type);
+        var unwrap = new BoundLambdaExpression(
+            [parameter], new BoundBlockExpression([], body, field.Type), field.Type, field.Type, isExpressionBodied: true,
+            FunctionType([newtype], field.Type));
+        var methods = typeof(Piper.Runtime.NewtypeValues).GetMethods().Where(m => m.Name == nameof(Piper.Runtime.NewtypeValues.Of));
+        return BindClrInvocation(null, ClrTypeSymbol.For(typeof(Piper.Runtime.NewtypeValues)), [.. methods], "NewtypeValues.Of", [],
+            [value, unwrap], span, new Dictionary<Type, TypeSymbol>());
+    }
+
     /// <summary>Piper.Runtime's <c>Secret&lt;T&gt;</c>, or an Option of one.</summary>
     private static bool IsSecret(TypeSymbol type) =>
         (type.IsOption ? type.TypeArguments[0] : type) is ClrTypeSymbol { Type: { IsGenericType: true } clr } &&
@@ -219,6 +240,9 @@ public sealed partial class Binder
                 value = BindClrInvocation(null, ClrTypeSymbol.For(typeof(Piper.Runtime.EnumText)),
                     [.. typeof(Piper.Runtime.EnumText).GetMethods().Where(m => m.Name == nameof(Piper.Runtime.EnumText.Of))],
                     "EnumText.Of", [], [value], span, new Dictionary<Type, TypeSymbol>());
+            // An optional newtype, or a list of them, as an Option or list of their values: sql$ needs the value itself.
+            else if (OptionOrListOfNewtype(value.Type) is { } newtype)
+                value = UnwrapNewtypes(value, newtype, span);
             ImmutableArray<BoundExpression> arguments = format is null ? [value] : [value, new BoundLiteralExpression(format, TypeSymbol.String)];
 
             BoundExpression next = null!;
