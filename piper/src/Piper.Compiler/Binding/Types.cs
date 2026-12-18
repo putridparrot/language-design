@@ -361,6 +361,9 @@ public sealed class VariantSymbol(string name, EnumSymbol @enum) : Symbol(name)
 
     public ImmutableArray<FieldSymbol> Fields { get; internal set; } = [];
 
+    /// <summary>A string enum's variant's text (<c>InnerHtml = "innerHTML"</c>): how it prints, parses and is written in JSON.</summary>
+    public string? Text { get; internal set; }
+
     public string QualifiedName => $"{Enum.Name}.{Name}";
 }
 

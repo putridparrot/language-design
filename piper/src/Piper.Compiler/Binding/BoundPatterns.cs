@@ -17,6 +17,7 @@ public abstract class BoundPattern(TypeSymbol type)
         BoundAndPattern both => both.Patterns.Any(p => p.HasBindings),
         BoundListPattern list => list.Elements.Any(e => e.HasBindings) || list.Slice is { HasBindings: true },
         BoundPropertyPattern properties => properties.Properties.Any(p => p.Pattern.HasBindings),
+        BoundRegexPattern regex => !regex.Captures.IsEmpty,
         _ => false,
     };
 }
@@ -115,6 +116,18 @@ public sealed class BoundPropertyPattern(ImmutableArray<BoundPropertySubpattern>
 
 /// <summary>A property or field of a .NET type, and the pattern its value must match.</summary>
 public sealed record BoundPropertySubpattern(MemberInfo Member, BoundPattern Pattern);
+
+/// <summary>
+/// <c>re"(?&lt;y&gt;\d+)"(y)</c>: a string <see cref="Regex"/> matches, each of <see cref="Captures"/> bound to its group's
+/// text. It's always a whole pattern, and the analysis treats it as a test it can't see into, as it does a guard.
+/// </summary>
+public sealed class BoundRegexPattern(string regex, ImmutableArray<(string Group, VariableSymbol Variable)> captures, TypeSymbol type)
+    : BoundPattern(type)
+{
+    public string Regex { get; } = regex;
+
+    public ImmutableArray<(string Group, VariableSymbol Variable)> Captures { get; } = captures;
+}
 
 /// <summary><c>&lt; 0</c>: <see cref="Operator"/> is <c>&lt;</c>, <c>&lt;=</c>, <c>&gt;</c> or <c>&gt;=</c>, and the value is already of the matched type.</summary>
 public sealed class BoundRelationalPattern(string @operator, object value, TypeSymbol type) : BoundPattern(type)

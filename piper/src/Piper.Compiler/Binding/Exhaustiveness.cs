@@ -532,7 +532,8 @@ public static class Exhaustiveness
     private static object? KeyOf(BoundPattern pattern) => pattern switch
     {
         _ when IsWildcard(pattern) => null,
-        BoundRelationalPattern or BoundPropertyPattern or BoundTypePattern or BoundNotPattern or BoundAndPattern or IntervalPattern => pattern,
+        BoundRelationalPattern or BoundPropertyPattern or BoundTypePattern or BoundNotPattern or BoundAndPattern or IntervalPattern
+            or BoundRegexPattern => pattern,
         BoundConstructorPattern constructor => constructor.Constructor,
         BoundTuplePattern tuple => tuple.Type,
         BoundLiteralPattern literal => literal.Value,

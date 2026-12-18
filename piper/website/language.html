@@ -293,6 +293,11 @@ enum Expr {                        // enums can be recursive
 enum Light { Red, Amber, Green }
 Light.Values                       // [Red, Amber, Green]
 Light.Parse("Amber")               // Some(Amber)
+
+// a string enum: each variant stands for its text in JSON, markup and Parse
+enum Swap { InnerHtml = "innerHTML", OuterHtml = "outerHTML", None = "none" }
+$"{Swap.OuterHtml}"                // "outerHTML"
+Swap.Parse("innerHTML")            // Some(InnerHtml)
 </code></pre>
 
 <p>The only way to look inside an enum value is <code>match</code>, which makes sure every variant is handled.</p>
@@ -332,6 +337,7 @@ reached is a warning.</p>
   <tr><td><code>c: Circle</code></td><td>A type test, binding the value as that type</td></tr>
   <tr><td><code>null</code>, <code>Some(x)</code></td><td>An optional with no value, or with one</td></tr>
   <tr><td><code>a | b</code>, <code>a and b</code>, <code>not a</code></td><td>Either, both, or anything but</td></tr>
+  <tr><td><code>re"(?&lt;y&gt;\d{4})"(y)</code></td><td>A string a regex matches, binding its named groups (a whole pattern only)</td></tr>
 </table>
 
 <p>Patterns also work with <code>is</code>, outside a match:</p>
@@ -339,6 +345,10 @@ reached is a warning.</p>
 <pre><code class="lang-piper">
 if shape is Circle(r) &amp;&amp; r > 10.0 { PrintLine($"big circle, radius {r}"); }
 let digit = c is >= '0' and &lt;= '9';
+
+// a regex literal is raw, checked as the program compiles, and made once
+if line is re"^(?&lt;year&gt;\d{4})-(?&lt;month&gt;\d\d)$"(year, month) { PrintLine($"{year}/{month}"); }
+let words = re"\w+".Matches(text).Count;
 </code></pre>
 
 <h2>Optional values</h2>

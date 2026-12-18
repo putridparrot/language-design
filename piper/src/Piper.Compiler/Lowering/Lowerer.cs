@@ -948,6 +948,9 @@ public sealed class Lowerer
             list.ElementType, list.Type),
         BoundPropertyPattern properties => new BoundPropertyPattern(
             [.. properties.Properties.Select(p => p with { Pattern = RenameBindings(p.Pattern, copies) })], properties.Type),
+        BoundRegexPattern regex => new BoundRegexPattern(regex.Regex, [.. regex.Captures.Select(c => (c.Group, copies.TryGetValue(c.Variable, out var copy)
+            ? copy
+            : copies[c.Variable] = new VariableSymbol(c.Variable.Name, c.Variable.Type, isMutable: false, VariableKind.PatternVariable)))], regex.Type),
         _ => pattern,
     };
 

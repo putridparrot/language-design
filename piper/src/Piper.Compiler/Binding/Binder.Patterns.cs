@@ -98,10 +98,26 @@ public sealed partial class Binder
     /// <param name="allowBindings">False inside '|' alternatives, where bindings aren't supported yet.</param>
     private BoundPattern BindPattern(PatternSyntax syntax, TypeSymbol expected, bool allowBindings)
     {
+        _patternDepth++;
+        try
+        {
+            return BindPatternCore(syntax, expected, allowBindings);
+        }
+        finally
+        {
+            _patternDepth--;
+        }
+    }
+
+    private BoundPattern BindPatternCore(PatternSyntax syntax, TypeSymbol expected, bool allowBindings)
+    {
         switch (syntax)
         {
             case WildcardPatternSyntax or ErrorPatternSyntax:
                 return new BoundWildcardPattern(expected);
+
+            case RegexPatternSyntax regex:
+                return BindRegexPattern(regex, expected);
 
             case NullPatternSyntax:
                 if (expected.IsOption)
@@ -283,6 +299,7 @@ public sealed partial class Binder
         BoundListPattern list => list.Elements.SelectMany(Bindings).Concat(list.Slice is { } slice ? Bindings(slice) : []),
         BoundPropertyPattern properties => properties.Properties.SelectMany(p => Bindings(p.Pattern)),
         BoundOrPattern or => or.Alternatives.Take(1).SelectMany(Bindings),
+        BoundRegexPattern regex => regex.Captures.Select(c => c.Variable),
         _ => [],
     };
 

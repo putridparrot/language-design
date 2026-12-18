@@ -24,6 +24,7 @@ public sealed partial class Binder
     private BoundExpression BindExpressionCore(ExpressionSyntax syntax, TypeSymbol? expected) => syntax switch
     {
         LiteralExpressionSyntax s => BindLiteral(s),
+        RegexExpressionSyntax s => BindRegex(s),
         InterpolatedStringExpressionSyntax s => BindInterpolatedString(s, expected),
         NullLiteralExpressionSyntax s => BindNull(s, expected),
         NamedArgumentSyntax s => BindMisplacedNamedArgument(s, expected),

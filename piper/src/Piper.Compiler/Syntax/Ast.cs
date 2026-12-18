@@ -349,6 +349,9 @@ public sealed record VariantSyntax(TextSpan Span, Token Name, ImmutableArray<Par
     /// <summary><c>[Status(404)] NotFound</c>: attributes on the variant's class.</summary>
     public ImmutableArray<AttributeSyntax> Attributes { get; init; } = [];
 
+    /// <summary><c>InnerHtml = "innerHTML"</c>: the variant's text, its string in JSON, printing and parsing.</summary>
+    public Token? Text { get; init; }
+
     /// <summary>The text of the `///` comment lines directly above it, if any.</summary>
     public string? Documentation { get; init; }
 }
@@ -540,6 +543,12 @@ public abstract record ExpressionSyntax(TextSpan Span) : SyntaxNode(Span);
 public sealed record ContractMessageSyntax(TextSpan Span, ExpressionSyntax Condition, ExpressionSyntax Message) : ExpressionSyntax(Span);
 
 public sealed record LiteralExpressionSyntax(TextSpan Span, Token Literal, object? Value) : ExpressionSyntax(Span);
+
+/// <summary><c>re"\d+"</c>: a <c>Regex</c>, its pattern checked as the program is compiled.</summary>
+public sealed record RegexExpressionSyntax(TextSpan Span, Token Literal) : ExpressionSyntax(Span)
+{
+    public string Pattern => Literal.Value as string ?? "";
+}
 
 /// <summary>
 /// <c>$"…"</c>, or with a <see cref="Prefix"/>, <c>sql$"…"</c>: the kind of value it makes (see
@@ -808,6 +817,15 @@ public sealed record ConstructorPatternSyntax(
 
 /// <summary><see cref="Value"/> already includes a leading minus sign, if any.</summary>
 public sealed record LiteralPatternSyntax(TextSpan Span, Token Literal, object? Value) : PatternSyntax(Span);
+
+/// <summary>
+/// <c>re"(?&lt;year&gt;\d{4})"(year)</c>: a string the regex matches, with <see cref="Captures"/> naming the groups whose
+/// text it binds.
+/// </summary>
+public sealed record RegexPatternSyntax(TextSpan Span, Token Literal, ImmutableArray<Token> Captures) : PatternSyntax(Span)
+{
+    public string Pattern => Literal.Value as string ?? "";
+}
 
 /// <summary><c>1..10</c> includes its end, as in Swift; <c>1..&lt;10</c> stops before it.</summary>
 public sealed record RangePatternSyntax(TextSpan Span, PatternSyntax Start, Token Operator, PatternSyntax End)

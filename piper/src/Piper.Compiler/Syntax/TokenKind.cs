@@ -16,6 +16,8 @@ public enum TokenKind
     InterpolatedStringLiteral,
     /// <summary><c>&lt;p&gt;Hello, {name}&lt;/p&gt;</c>: its <see cref="Token.Value"/> is a <see cref="MarkupElement"/>.</summary>
     MarkupLiteral,
+    /// <summary><c>re"\d+"</c>: its <see cref="Token.Value"/> is the pattern, as written between the quotes.</summary>
+    RegexLiteral,
 
     // Keywords
     FnKeyword,

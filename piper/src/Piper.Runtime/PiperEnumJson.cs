@@ -8,7 +8,8 @@ namespace Piper.Runtime;
 /// <summary>
 /// A Piper enum in JSON (the compiler puts this on each enum's C# base record). A variant without fields is its name,
 /// <c>"Open"</c>; one with fields is an object naming it in <c>"kind"</c>, then its fields, <c>{"kind": "Closed",
-/// "reason": "done"}</c>. Reading accepts either form for a fieldless variant.
+/// "reason": "done"}</c>. Reading accepts either form for a fieldless variant. A string enum's variant is its text
+/// (<see cref="PiperEnumTextAttribute"/>), <c>"innerHTML"</c>, rather than its name.
 /// </summary>
 public sealed class PiperEnumJsonConverterFactory : JsonConverterFactory
 {
@@ -99,7 +100,10 @@ public sealed class PiperEnumJsonConverterFactory : JsonConverterFactory
                 .Select(p => p.Name)];
     }
 
-    /// <summary>An enum's variants, by name: its nested records deriving from it (constructed, for a generic enum).</summary>
+    /// <summary>
+    /// An enum's variants, by the name JSON gives them: its nested records deriving from it (constructed, for a generic
+    /// enum), each named by its text in a string enum, otherwise by its own name.
+    /// </summary>
     private static class Variants
     {
         private static readonly ConcurrentDictionary<Type, Dictionary<string, Variant>> Cache = new();
@@ -108,8 +112,9 @@ public sealed class PiperEnumJsonConverterFactory : JsonConverterFactory
             t.GetNestedTypes(BindingFlags.Public)
                 .Select(nested => nested.IsGenericTypeDefinition && t.IsGenericType ? nested.MakeGenericType(t.GetGenericArguments()) : nested)
                 .Where(nested => nested.BaseType == t)
-                .ToDictionary(nested => nested.Name, nested => new Variant(nested.Name, nested,
-                    nested.GetConstructors().Any(c => c.GetParameters().Length > 0))));
+                .Select(nested => new Variant(nested.GetCustomAttribute<PiperEnumTextAttribute>()?.Text ?? nested.Name, nested,
+                    nested.GetConstructors().Any(c => c.GetParameters().Length > 0)))
+                .ToDictionary(variant => variant.Name));
     }
 
     private sealed record Variant(string Name, Type Type, bool HasFields);

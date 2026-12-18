@@ -836,6 +836,15 @@ public sealed class DiagnosticBag : IEnumerable<Diagnostic>
     public void ReportFieldUpdatedTwice(TextSpan span, string field) =>
         Error("PIP0308", span, $"Field '{field}' is set more than once.");
 
+    public void ReportStringEnum(TextSpan span, string problem) =>
+        Error("PIP0517", span, problem);
+
+    public void ReportInvalidRegex(TextSpan span, string problem) =>
+        Error("PIP0518", span, $"This regex isn't valid: {problem}");
+
+    public void ReportRegexPattern(TextSpan span, string problem) =>
+        Error("PIP0519", span, problem);
+
     public void ReportNestedUpdateNeedsValue(TextSpan span, string path) =>
         Error("PIP0515", span, $"'{path}' needs a value: '{path}: …'. Only a field written alone takes the variable of its name.");
 

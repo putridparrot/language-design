@@ -213,6 +213,7 @@ public static class SyntaxFacts
             TokenKind.CharLiteral => "a character literal",
             TokenKind.StringLiteral or TokenKind.InterpolatedStringLiteral => "a string literal",
             TokenKind.MarkupLiteral => "markup",
+            TokenKind.RegexLiteral => "a regex literal",
             _ => "an invalid token",
         };
 }

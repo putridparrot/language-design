@@ -108,9 +108,9 @@ them too.
   nothing new to write: newtypes and their `requires` are the refinements.
 - ~~**Nested updates in a spread:** `{ ...order, address.city: "Leeds" }`~~, done: through records to any depth,
   updates along one path sharing a copy. Still to come: `{ ...board, cells[i].worker: "a" }` for a list's item.
-- **String-literal enums:** `enum Swap { "innerHTML", "outerHTML", "none" }`, which are their strings in JSON, markup
-  attributes and parsing, but checked as any enum (and matched exhaustively). Web APIs are full of such strings
-  (htmx's `hx-swap`, CSS values, statuses); the markup completion's values could come from them.
+- ~~**String-literal enums:**~~ done, as `enum Swap { InnerHtml = "innerHTML", OuterHtml = "outerHTML", None = "none" }`:
+  named variants with a text each, so they can be matched by name. Still to come: the markup completion's values
+  could come from them.
 - **What can cross between threads** (Swift's `Sendable`), the check [weighed in place of `pure`](#ideas-from-other-languages):
   immutable records, newtypes, enums and immutable collections can be shared; a class with `mut` fields can't, unless
   it's an actor or keeps its state behind a `lock`. Inferred, with nothing to write. Then an actor's messages, a
@@ -120,10 +120,9 @@ them too.
   `1day`, as `TimeSpan`s, exact to the tick, in expressions and patterns (exhaustiveness checked, as for integers), and
   taken by `[Timeout]`, `[Retry]` and `[CircuitBreaker]`. Days are `day`/`days`, as `1d` is already C#'s double. Still
   to come: durations in the plugins' clauses that read `shutdown 30 seconds` today (a server's, an actor's).
-- **Regex literals, checked, with typed captures:** `re"(?<year>\d{4})-(?<month>\d\d)"` is a compiled `Regex`, and an
-  invalid pattern is a compile error. As a pattern, its named groups bind variables:
-  `if line is re"(?<year>\d{4})-(?<month>\d\d)"(year, month) { … }`, and in a `match` arm. Alongside `sql$`, `url$`
-  and `shell$`: text whose meaning the compiler knows.
+- ~~**Regex literals, checked, with typed captures:** `re"(?<year>\d{4})-(?<month>\d\d)"`~~, done: a checked `Regex`
+  made once, and as a whole pattern (`is`, a match arm, `let … else`) its named groups bind strings. Still to come:
+  captures of other types (`(year: int)`, parsed as an `is` test would), and regex patterns inside other patterns.
 - **A disposable never disposed is a warning,** as a task nothing waits for is (PIP0409): an `IDisposable` made and
   dropped without `using`, `defer`, being returned or stored, or passed to something that takes ownership. .NET's own
   analyzers miss most of these in generated code; the compiler sees them where they're written.

@@ -68,7 +68,7 @@ constructor     = IDENT "(" [ parameters ] ")" [ ":" "this" "(" [ arguments ] ")
 requires        = "requires" condition { "," condition } ;    (* condition: an expression without assignment, of type bool *)
 condition       = expression [ "else" expression ] ;           (* else: the message when it fails, a string *)
 enum            = "enum" IDENT [ typeParameters ] "{" [ variant { "," variant } [ "," ] ] "}" ;
-variant         = IDENT [ "(" [ parameters ] ")" ] ;
+variant         = IDENT [ "(" [ parameters ] ")" ] [ "=" STRING ] ;
 trait           = "trait" IDENT [ typeParameters ] [ ":" type { "," type } ] "{" { attributes ( function | property ) } "}" ;   (* ": Named" inherits *)
 extend          = "extend" namedType [ ":" type { "," type } ] "{" { attributes [ "private" ] ( function | [ "static" ] property ) } "}" ;
                   (* a trait's or extend block's property has a "get" alone, or a trait's "{ get; set; }" *)
@@ -122,7 +122,7 @@ argument        = [ IDENT ":" ] ( expression | "out" [ "let" | "mut" ] IDENT | "
 primary         = INT | DOUBLE | CHAR | STRING | "true" | "false" | "null" | IDENT [ typeArguments ] | "this"
                 | "(" expression ")" | tuple | block | if | match | lambda | collection | recordSpread | "throw" expression
                 | "typeof" "(" type ")" | "nameof" "(" expression ")"    (* keywords only before "(", as in C# *)
-                | markup ;
+                | markup | REGEX ;                              (* REGEX: re"…", raw; see Regex literals *)
 markup          = [ "<!doctype" TEXT ">" ] element ;             (* where an expression starts; see Markup *)
 element         = "<" NAME { attribute } ( "/>" | ">" { TEXT | element | hole } "</" NAME ">" ) | "<>" { TEXT | element | hole } "</>" ;
 attribute       = NAME [ "=" ( '"' TEXT '"' | "'" TEXT "'" | hole ) ] ;
@@ -156,6 +156,7 @@ primaryPattern  = "_"                                         (* wildcard *)
                 | [ { IDENT "." } IDENT ] properties                      (* property pattern *)
                 | "[" [ listElement { "," listElement } [ "," ] ] "]"     (* list pattern *)
                 | ( "<" | "<=" | ">" | ">=" ) constantPattern              (* relational pattern *)
+                | REGEX [ "(" [ IDENT { "," IDENT } [ "," ] ] ")" ]       (* regex: its named groups; only a whole pattern *)
                 | constantPattern [ ( ".." | "..<" ) constantPattern ] ;
 properties      = "{" [ IDENT ":" pattern { "," IDENT ":" pattern } [ "," ] ] "}" ;
 listElement     = pattern | "..." [ IDENT ] ;
@@ -276,6 +277,21 @@ let e = Shape.Empty;         // fieldless variants are written without parenthes
   They're written for each enum as an `extend` block would be, so an enum's own `extend` can define its own instead.
   They aren't in JSON: a variant is written as its kind and its fields. A variant prints as its fields:
   `Rect { width = 2, height = 3 }`.
+- **String enums:** each variant of a fieldless enum can name the text that stands for it. The text is what `ToString`
+  and markup attributes write, what JSON reads and writes, and what `Parse` looks for. In code, the variants are still
+  checked and matched like any enum's.
+
+  ```piper
+  enum Swap { InnerHtml = "innerHTML", OuterHtml = "outerHTML", None = "none" }
+
+  $"{Swap.OuterHtml}"        // "outerHTML"
+  Swap.OuterHtml.Name        // "OuterHtml"
+  Swap.Parse("innerHTML")    // Some(InnerHtml)
+  Swap.Parse("InnerHtml")    // None
+  ```
+
+  It's every variant or none. Variants with fields and generic enums can't have texts, and two variants can't share
+  one, since JSON and `Parse` couldn't tell them apart (PIP0517).
 
 ### Pattern matching
 
@@ -1128,6 +1144,39 @@ if result.Succeeded { PrintLine(result.output); } else { PrintLine(result.error)
 - **Mistakes:** a quote the literal opens and doesn't close is a `FormatException` when the command is made.
 - **On Windows,** a `.bat` or `.cmd` program is run by `cmd.exe`, which reads its arguments its own way, so for those
   a hole's text can still reach a shell. Run programs, not scripts, with arguments from outside.
+
+### Regex literals
+
+`re"…"` is a .NET `Regex`. The compiler checks the pattern, so a mistake in it is an error where it's written,
+not an exception when the program runs. As a pattern, it matches a string and binds the named groups it lists:
+
+```piper
+let digits = re"\d+";
+PrintLine(digits.Matches(text).Count);
+
+if line is re"^(?<year>\d{4})-(?<month>\d\d)$"(year, month) {
+    PrintLine($"{year}, {month}");     // year and month are strings
+}
+
+fn Kind(token: string) => string = match token {
+    re"^\d+$" => "number",
+    re"^(?<name>[a-z]+)\($"(name) => $"call of {name}",
+    _ => "other",
+};
+
+let re"v(?<major>\d+)"(major) = version else { return; };
+```
+
+- **Raw text:** nothing in the literal is escaped or interpolated, so a backslash and braces are the regex's own
+  (`re"\d{4}"`). `\"` is a quote in the pattern. A literal is one line.
+- **Made once:** each pattern is built the first time it's used, then kept (`PiperRegex.Get`), so a literal in a loop
+  costs only a lookup. It's culture-invariant; the regex's own options work inline: `re"(?i)^yes$"`.
+- **Checked:** a pattern .NET can't read is PIP0518, at the place .NET found the problem.
+- **As a pattern:** the names in parentheses must be the regex's named groups (`(?<year>…)`), up to eight. Each is a
+  `string` with its group's text, or `""` when an optional group didn't take part. Without the parentheses it only
+  tests: `re"^\d+$"`. It matches a `string`, and must be the whole pattern: in a match arm, after `is`, or in
+  `let … else`, not inside a tuple or an alternative (PIP0519). Like a guarded arm it can't make a match exhaustive,
+  so a match on strings still ends with `_`.
 
 ### Secrets
 
@@ -2142,6 +2191,7 @@ As in C#, functions and methods are PascalCase (`PrintLine`, `Main`, `Area()`), 
 | `fn F(a: int, b: int = 2)`, `F(1, b: 5)` | `static int F(int a, int b = 2)`, `F(1, b: 5)` (C#'s named arguments, so the written order is kept) |
 | `/// Adds.` above `fn Add` | `/// <summary>Adds.</summary>` above `Add` |
 | `Print(x)`, `PrintLine(x)` | `global::System.Console.Write(x)`, `global::System.Console.WriteLine(x)` |
+| `re"\d+"`, `s is re"(?<y>\d+)"(y)` | `global::Piper.Runtime.PiperRegex.Get("\\d+")`, `global::Piper.Runtime.PiperRegex.TryMatch(s, "(?<y>\\d+)", "y", out var y)` |
 | `(byte)x`, `1.5f`, `19.99m`, `string('#', 3)` | `(byte)x`, `1.5f`, `19.99m`, `new string('#', 3)` |
 | `using let r = Open();`, `using (let r = Open()) { … }` | `using T r = Open();`, `using (T r = Open()) { … }` |
 | `a == b` on a type parameter or trait | `EqualityComparer<T>.Default.Equals(a, b)` |

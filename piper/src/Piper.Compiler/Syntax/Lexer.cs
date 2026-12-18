@@ -243,6 +243,8 @@ public sealed partial class Lexer
         var span = TextSpan.FromBounds(start, _position);
         var text = _source.ToString(span);
         var keyword = SyntaxFacts.GetKeywordKind(text);
+        if (text == "re" && Current == '"')
+            return ScanRegex(start);
         if (keyword is null && Current == '$' && (Peek(1) == '"' || (Peek(1) == '$' && DollarsThenString())))
             return ScanPrefixedString(start, text);
         return new Token(keyword ?? TokenKind.Identifier, span, text);
@@ -267,6 +269,33 @@ public sealed partial class Lexer
             Prefix = prefix,
             PrefixSpan = prefixSpan,
         };
+    }
+
+    /// <summary>
+    /// regex = "re" '"' { any character but '"' or a line break | "\" any character } '"' ;  with no space between:
+    /// <c>re"(?&lt;year&gt;\d{4})-(?&lt;month&gt;\d\d)"</c>. It's raw: a backslash and braces are the regex's own, so
+    /// nothing is escaped or interpolated, and <c>\"</c> is a quote in the pattern (which .NET reads as one).
+    /// </summary>
+    private Token ScanRegex(int start)
+    {
+        _position++; // the opening quote
+        int contentStart = _position;
+        while (true)
+        {
+            if (IsAtEnd || Current is '\n' or '\r')
+            {
+                _diagnostics.ReportUnterminatedString(TextSpan.FromBounds(start, _position));
+                break;
+            }
+            if (Current == '"')
+                break;
+            _position += Current == '\\' && Peek(1) is not ('\0' or '\n' or '\r') ? 2 : 1;
+        }
+        var pattern = _source.ToString(TextSpan.FromBounds(contentStart, _position));
+        if (!IsAtEnd && Current == '"')
+            _position++;
+        var span = TextSpan.FromBounds(start, _position);
+        return new Token(TokenKind.RegexLiteral, span, _source.ToString(span), pattern);
     }
 
     /// <summary>

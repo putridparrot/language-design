@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **String enums:** a fieldless enum's variants can each name a text,
+  `enum Swap { InnerHtml = "innerHTML", OuterHtml = "outerHTML", None = "none" }`. The text is what the variant prints
+  as and is written as in JSON and markup attributes, and what `Parse` finds it by. If only some variants have a text,
+  or a text is empty, repeated, on a variant with fields or in a generic enum, that's PIP0517.
+- **Regex literals:** `re"\d+"` is a .NET `Regex`, written raw (backslashes and braces are the regex's own), built once
+  and kept. An invalid pattern is a compile error at the place .NET found it (PIP0518). As a pattern it matches a
+  string and binds its named groups: `if line is re"(?<year>\d{4})-(?<month>\d\d)"(year, month) { … }`, also in a
+  match arm and `let … else`. It must be the whole pattern, and the groups must be ones the regex names (PIP0519).
+
 ## 0.1.1
 
 - **Package icon:** the PiperLang packages on nuget.org show the pipe operator, `|>`, in amber on teal

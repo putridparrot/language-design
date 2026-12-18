@@ -1283,7 +1283,14 @@ public sealed partial class Parser
             fields = NoParams(ParseSeparatedList(ParseParameter, TokenKind.CloseParen));
             Expect(TokenKind.CloseParen);
         }
-        return new VariantSyntax(SpanFrom(name), name, fields) { Attributes = NoDecorators(attributes, "an enum variant"), Documentation = documentation };
+        // `InnerHtml = "innerHTML"`: a string enum's variant, with its text.
+        Token? text = null;
+        if (Current.Kind == TokenKind.Equals)
+        {
+            NextToken();
+            text = Expect(TokenKind.StringLiteral);
+        }
+        return new VariantSyntax(SpanFrom(name), name, fields) { Attributes = NoDecorators(attributes, "an enum variant"), Documentation = documentation, Text = text };
     }
 
     /// <summary>Reports `params` where only a function's or method's parameters can have it: fields, constructors and indexers.</summary>
@@ -1655,8 +1662,8 @@ public sealed partial class Parser
         var keyword = NextToken();
 
         // `let Some(x) = value else { … };` or `let Point(x, y) = p;`: a pattern where a name would be (a list, or a name
-        // followed by `(`, `.` or `{`).
-        if (Current.Kind == TokenKind.OpenBracket ||
+        // followed by `(`, `.` or `{`, or a regex: `let re"(?<y>\d+)"(y) = line else { … };`).
+        if (Current.Kind is TokenKind.OpenBracket or TokenKind.RegexLiteral ||
             (Current.Kind == TokenKind.Identifier && Peek(1).Kind is TokenKind.OpenParen or TokenKind.Dot or TokenKind.OpenBrace))
         {
             var pattern = ParsePattern();
@@ -2296,6 +2303,11 @@ public sealed partial class Parser
             }
             case TokenKind.InterpolatedStringLiteral:
                 return ParseInterpolatedString();
+            case TokenKind.RegexLiteral:
+            {
+                var literal = NextToken();
+                return new RegexExpressionSyntax(literal.Span, literal);
+            }
             case TokenKind.MarkupLiteral:
                 return ParseMarkup();
             case TokenKind.NullKeyword:
@@ -2537,8 +2549,8 @@ public sealed partial class Parser
     /// <summary>Tokens that can start an operand, so that `await` before one is the operator rather than a name.</summary>
     private static bool StartsOperand(TokenKind kind) => kind is
         TokenKind.Identifier or TokenKind.PredefinedTypeKeyword or TokenKind.IntegerLiteral or TokenKind.DoubleLiteral or TokenKind.DurationLiteral or
-        TokenKind.CharLiteral or TokenKind.StringLiteral or TokenKind.InterpolatedStringLiteral or TokenKind.MarkupLiteral or TokenKind.OpenParen or
-        TokenKind.OpenBracket or TokenKind.ThisKeyword or TokenKind.TrueKeyword or TokenKind.FalseKeyword or
+        TokenKind.CharLiteral or TokenKind.StringLiteral or TokenKind.InterpolatedStringLiteral or TokenKind.MarkupLiteral or TokenKind.RegexLiteral or
+        TokenKind.OpenParen or TokenKind.OpenBracket or TokenKind.ThisKeyword or TokenKind.TrueKeyword or TokenKind.FalseKeyword or
         TokenKind.NullKeyword or TokenKind.Bang or TokenKind.Tilde or TokenKind.IfKeyword or TokenKind.MatchKeyword;
 
     /// <summary>
@@ -2840,7 +2852,7 @@ public sealed partial class Parser
         var token => token.Kind is TokenKind.Identifier or TokenKind.NullKeyword or TokenKind.OpenParen or TokenKind.OpenBracket
             or TokenKind.Less or TokenKind.LessEquals or TokenKind.Greater or TokenKind.GreaterEquals
             or TokenKind.IntegerLiteral or TokenKind.DoubleLiteral or TokenKind.DurationLiteral or TokenKind.CharLiteral or TokenKind.StringLiteral
-            or TokenKind.TrueKeyword or TokenKind.FalseKeyword,
+            or TokenKind.RegexLiteral or TokenKind.TrueKeyword or TokenKind.FalseKeyword,
     };
 
     /// <summary>
@@ -2856,6 +2868,20 @@ public sealed partial class Parser
     {
         if (Current.Kind == TokenKind.NullKeyword)
             return new NullPatternSyntax(NextToken().Span);
+
+        // regexPattern = REGEX [ "(" [ IDENT { "," IDENT } [ "," ] ] ")" ] ;  the names are the groups it binds.
+        if (Current.Kind == TokenKind.RegexLiteral)
+        {
+            var regex = NextToken();
+            var captures = ImmutableArray<Token>.Empty;
+            if (Current.Kind == TokenKind.OpenParen)
+            {
+                NextToken();
+                captures = ParseSeparatedList(() => Expect(TokenKind.Identifier), TokenKind.CloseParen);
+                Expect(TokenKind.CloseParen);
+            }
+            return new RegexPatternSyntax(SpanFrom(regex), regex, captures);
+        }
 
         if (Current.Kind == TokenKind.OpenBracket)
         {

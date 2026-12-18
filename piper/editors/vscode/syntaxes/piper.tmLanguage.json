@@ -173,6 +173,11 @@
     "strings": {
       "patterns": [
         {
+          "comment": "A regex literal, re\"…\": raw, so braces and backslashes are the regex's own.",
+          "name": "string.regexp.piper",
+          "match": "\\bre\"(\\\\.|[^\"\\\\\\n])*\""
+        },
+        {
           "name": "string.quoted.triple.piper",
           "begin": "\"\"\"+",
           "end": "\"\"\"+"

@@ -911,11 +911,14 @@ public sealed partial class CSharpEmitter
             _writer.WriteLine();
             EmitDocumentation(variant, variant.Fields);
             EmitAttributes(variant);
+            // A string enum's variant is its text in JSON.
+            if (variant.Text is { } text)
+                _writer.WriteLine($"[global::Piper.Runtime.PiperEnumTextAttribute({Literal(text)})]");
             var header = $"public sealed record {Escape(variant.Name)}({Fields(variant.Fields, variantNames)}) : {selfType}";
-            // A fieldless variant prints like a C# enum member (`Food`), not as an empty record (`Food { }`), unless the
-            // enum has its own ToString.
+            // A fieldless variant prints like a C# enum member (`Food`), or as its text in a string enum (`innerHTML`),
+            // not as an empty record (`Food { }`), unless the enum has its own ToString.
             _writer.WriteLine(variant.Fields.IsEmpty && !@enum.Methods.Any(m => m.Name == "ToString")
-                ? $"{header} {{ public override string ToString() => {Literal(variant.Name)}; }}"
+                ? $"{header} {{ public override string ToString() => {Literal(variant.Text ?? variant.Name)}; }}"
                 : $"{header};");
         }
         var methods = MethodsFrom(@enum, file).ToList();
@@ -1770,6 +1773,11 @@ public sealed partial class CSharpEmitter
             BoundClrMemberExpression member =>
                 ($"{ClrReceiver(member.Receiver, member.ContainerType)}.{Escape(member.Member.Name)}", PrimaryPrecedence),
             BoundNullableBoundaryExpression boundary => (NullableBoundary(boundary), PrimaryPrecedence),
+            // A regex isn't a C# pattern: `s is re"(?<y>\d+)"(y)` is `PiperRegex.TryMatch(s, "(?<y>\\d+)", "y", out var y)`.
+            BoundIsPatternExpression { Pattern: BoundRegexPattern regex } test => (
+                $"global::Piper.Runtime.PiperRegex.TryMatch({Expr(test.Expression, AssignmentPrecedence)}, {Literal(regex.Regex)}" +
+                string.Concat(regex.Captures.Select(c => $", {Literal(c.Group)}, out var {Escape(_names.Declare(c.Variable))}")) + ")",
+                PrimaryPrecedence),
             BoundIsPatternExpression test =>
                 ($"{Expr(test.Expression, PrimaryPrecedence)} is {Pattern(test.Pattern)}", RelationalPrecedence),
             BoundFieldAccessExpression access =>

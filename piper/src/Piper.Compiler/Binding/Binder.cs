@@ -827,9 +827,39 @@ public sealed partial class Binder
             else if (ReservedMemberNames.Contains(name.Text))
                 _diagnostics.ReportReservedMemberName(name.Span, name.Text);
             else
-                variants.Add(Declared(new VariantSymbol(name.Text, @enum) { Fields = BindFields(syntax.Fields, name.Text), Documentation = syntax.Documentation }, name));
+                variants.Add(Declared(new VariantSymbol(name.Text, @enum)
+                {
+                    Fields = BindFields(syntax.Fields, name.Text),
+                    Documentation = syntax.Documentation,
+                    Text = syntax.Text?.Value as string,
+                }, name));
         }
         @enum.Variants = variants.ToImmutable();
+        CheckStringEnum(declaration);
+    }
+
+    /// <summary>
+    /// A string enum, <c>enum Swap { InnerHtml = "innerHTML", None = "none" }</c>: every variant has its text, none has
+    /// fields, the enum isn't generic, and no two variants share a text, as each text must name one variant.
+    /// </summary>
+    private void CheckStringEnum(EnumDeclarationSyntax declaration)
+    {
+        var withText = declaration.Variants.Where(v => v.Text is not null).ToList();
+        if (withText.Count == 0)
+            return;
+        foreach (var variant in declaration.Variants.Where(v => !v.Name.IsMissing))
+        {
+            if (variant.Text is null)
+                _diagnostics.ReportStringEnum(variant.Name.Span, $"'{variant.Name.Text}' needs its text, as the enum's other variants have theirs: {variant.Name.Text} = \"…\".");
+            else if (!variant.Fields.IsEmpty)
+                _diagnostics.ReportStringEnum(variant.Text.Span, $"'{variant.Name.Text}' has fields, so it can't be a string; a string enum's variants have none.");
+        }
+        if (!declaration.TypeParameters.IsEmpty)
+            _diagnostics.ReportStringEnum(declaration.Name.Span, $"A string enum can't be generic, as its variants have no fields to use the type parameters.");
+        foreach (var repeat in withText.GroupBy(v => v.Text!.Value as string).Where(g => g.Count() > 1).SelectMany(g => g.Skip(1)))
+            _diagnostics.ReportStringEnum(repeat.Text!.Span, $"Another variant already has the text \"{repeat.Text.Value}\", so it couldn't be told apart in JSON or parsing.");
+        foreach (var empty in withText.Where(v => v.Text!.Value is ""))
+            _diagnostics.ReportStringEnum(empty.Text!.Span, "A variant's text can't be empty.");
     }
 
     // Traits and extend blocks

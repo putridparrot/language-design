@@ -9,7 +9,8 @@ namespace Piper.Syntax;
 /// <list type="bullet">
 /// <item><c>value.Name</c>: the variant's name, <c>"Circle"</c> for <c>Shape.Circle(2.0)</c>.</item>
 /// <item>For an enum whose variants have no fields: <c>E.Values</c>, every variant in order, and <c>E.Parse(text)</c>,
-/// the variant named, or None. So a status can come from a query string, a file or the command line.</item>
+/// the variant named, or None. So a status can come from a query string, a file or the command line. A string
+/// enum's variant is parsed from its text (<c>InnerHtml = "innerHTML"</c> from <c>"innerHTML"</c>).</item>
 /// </list>
 /// A member the enum's own extend blocks in the file declare, or a variant of the same name, is left to them.
 /// </summary>
@@ -51,7 +52,12 @@ public sealed partial class Parser
                     members.Add($"static prop Values => System.Collections.Generic.List<{name}> = [{string.Join(", ", @enum.Variants.Select(v => $"{name}.{v.Name.Text}"))}];");
                 if (!taken.Contains("Parse"))
                 {
-                    var arms = @enum.Variants.Select(v => $"\"{v.Name.Text}\" => Some({name}.{v.Name.Text}),");
+                    // A string enum's variant is parsed from its text, `"innerHTML"`, not its name.
+                    // A repeated text is an error already (PIP0517); only its first variant gets an arm, so no unreachable one.
+                    var arms = @enum.Variants
+                        .Select(v => (Key: v.Text is { } text ? text.Text : $"\"{v.Name.Text}\"", Variant: v.Name.Text))
+                        .DistinctBy(a => a.Key)
+                        .Select(a => $"{a.Key} => Some({name}.{a.Variant}),");
                     members.Add($"static fn Parse(name: string) => {name}? = match name {{ {string.Join(" ", arms)} _ => None }};");
                 }
             }
