@@ -150,6 +150,78 @@ public class WebPluginTests
     }
 
     /// <summary>
+    /// A <c>PATCH</c> endpoint taking a <c>Patch&lt;Issue&gt;</c>: the fields sent change, the others don't, <c>null</c>
+    /// clears an optional field, and a change the record's conditions refuse is a 400 with why.
+    /// </summary>
+    [Fact]
+    public void A_patch_endpoint_changes_only_the_fields_sent()
+    {
+        var result = Compilation.Compile([new SourceText(""""
+            using System.Net;
+            using System.Net.Http;
+            using System.Text;
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.AspNetCore.Hosting;
+            using Microsoft.AspNetCore.Http;
+            using System.Threading.Tasks;
+            using Microsoft.Extensions.DependencyInjection;
+            using Microsoft.Extensions.Logging;
+            using Piper.Web;
+
+            record Issue(title: string, assignee: string?, points: int) requires points >= 0 else "Points can't be negative.";
+
+            class Tracker() {
+                public mut issue = Issue("Fix the login", Some("ada"), 3);
+            }
+
+            fn Change(tracker: Tracker, changes: Patch<Issue>) => IResult = match changes.ApplyTo(tracker.issue) {
+                Ok(changed) => {
+                    tracker.issue = changed;
+                    Results.Ok(changed)
+                },
+                Err(why) => Results.BadRequest(why),
+            };
+
+            endpoints Site {
+                patch Edit "/issue" (changes: Patch<Issue>, tracker: Tracker) => Change(tracker, changes);
+            }
+
+            fn BuildApp() => WebApplication {
+                let builder = WebApplication.CreateBuilder();
+                builder.Logging.ClearProviders();
+                let urls: string[] = ["http://127.0.0.1:1"];
+                builder.WebHost.UseUrls(urls);
+                builder.Services.AddSingleton(Tracker());
+                let app = builder.Build();
+                Site(app);
+                app
+            }
+
+            fn Main() {}
+
+            async test "only the fields sent change" {
+                using let site = await TestClient.Start(() => BuildApp());
+                async fn Patch(json: string) => Task<string> {
+                    let response = await site.PatchAsync("/issue", StringContent(json, Encoding.UTF8, "application/json"));
+                    $"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}"
+                }
+                AssertEqual("""200 {"title":"Fix the login","assignee":"ada","points":5}""", await Patch("""{"points": 5}"""));
+                AssertEqual("""200 {"title":"Fix the login","assignee":null,"points":5}""", await Patch("""{"assignee": null}"""));
+                AssertEqual("""200 {"title":"Log in","assignee":"bo","points":5}""", await Patch("""{"title": "Log in", "assignee": "bo"}"""));
+                let refused = await Patch("""{"points": -1}""");
+                Assert(refused.StartsWith("400 ") && refused.Contains("Points can't be negative."));
+                AssertEqual("""200 {"title":"Log in","assignee":"bo","points":5}""", await Patch("{}"));
+            }
+            """", "main.piper")],
+            new CompilationOptions(LineDirectives: true, IncludeTests: true) { Plugins = Web.Value.Plugins, References = Web.Value.References });
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        var run = Runner.RunTests(result.Files, references: result.References);
+        Assert.Empty(run.Errors);
+        var test = Assert.Single(run.Results);
+        Assert.True(test.Passed, test.Failure);
+    }
+
+    /// <summary>
     /// A <c>server</c> builds its app as one function: its services (a block, and inline ones from its parameters),
     /// middleware in order (problems, the app's own, the policies'), endpoints, health checks, and a hook run as it
     /// stops. TestClient serves it as it would a hand-written build function.

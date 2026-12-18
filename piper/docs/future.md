@@ -131,11 +131,11 @@ them too.
 - ~~**A disposable never disposed is a warning**~~, done (PIP0413): a construction dropped, or kept in a `let` that's
   only read from. Still to come: following values from factory methods (`File.OpenRead`), whose ownership would need
   marking, and fields of a class that owns disposables but isn't disposable itself.
-- **Patch types for `PATCH` endpoints:** `Patch<Issue>`, derived from a record, has each field optional (a field that's
-  already optional, a `T??`: left alone, or set to None), and `patch.ApplyTo(issue)` gives the changed record, checking
-  its `requires` again, or why not. JSON reads only the fields sent, and the OpenAPI schema says so.
-  `patch "/issues/{id:int}" async (id: IssueId, changes: Patch<Issue>, db: TrackerDb) => …` with no hand-written
-  record of optional fields per resource.
+- ~~**Patch types for `PATCH` endpoints**~~, done (see [Patch types](language.md#patch-types-patcht)): `Patch<Issue>`
+  has each of a record's fields optional (one that's already optional a `T??`: left alone, or cleared), and
+  `patch.ApplyTo(issue)` gives the changed record, checking its `requires` again, or why not. JSON reads only the fields
+  sent, and the OpenAPI schema requires none. Still to come: patching a record from a referenced library, and nested
+  patches (a field that's itself a record, patched rather than replaced).
 
 ### Ideas from other languages
 

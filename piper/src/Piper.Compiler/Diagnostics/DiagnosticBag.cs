@@ -704,6 +704,9 @@ public sealed class DiagnosticBag : IEnumerable<Diagnostic>
     public void ReportInvalidRequires(TextSpan span, string problem) =>
         Error("PIP0341", span, problem);
 
+    public void ReportNotPatchable(TextSpan span, TypeSymbol type) =>
+        Error("PIP0416", span, $"Patch<…> takes a record declared in Piper, without type parameters and not a newtype, named as it's declared (not through an alias); '{type}' isn't one.");
+
     public void ReportRequiresMoreThanTrait(TextSpan span, string method, TypeSymbol trait, IReadOnlyList<string> traitConditions) =>
         Warning("PIP0415", span, $"'{method}' implements {trait}'s, so code calling it through {trait} may not know to meet this condition, " +
                                  (traitConditions.Count == 0

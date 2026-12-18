@@ -995,10 +995,39 @@ JsonSerializer.Serialize(Todo(2, Some("x"), Status.Closed("done"))) // {"id":2,"
 ```
 
 - **Records** are objects of their fields.
-- **Options** are their value, or `null` for None. A field missing from the JSON reads as None.
+- **Options** are their value, or `null` for None. A field missing from the JSON reads as None. An Option of an
+  Option (`string??`) keeps the two apart: a missing field is None, and `null` is `Some(None)`.
 - **Enums:** a variant without fields is its name (`"Open"`), and one with fields an object naming it in `"kind"`, then its fields. Generic enums work too (`Tree<int>`). A variant's field that JSON would also call `kind` can't be told apart from the variant's name, so reading or writing such an enum throws an `InvalidOperationException` saying which field; give it another JSON name (`[JsonPropertyName("type")] kind: string`). An enum with a `[JsonConverter(…)]` of its own uses that instead.
 - **Invariants:** JSON that a record's `requires` rejects is a `JsonException` with the invariant's message, as any other bad JSON is, rather than an `ArgumentException`. A web API answers it with 400 rather than 500. Otherwise such a record is JSON as any other: its fields' attributes (`[JsonPropertyName("sku")]`, `[JsonIgnore]`), their defaults and the serializer's options all apply. (C# gets a converter nested in the record, which lets System.Text.Json read a copy of its fields and then makes the record from them.) A record with a `[JsonConverter(…)]` of its own uses that instead.
 - **Text:** `Option<T>` has a static `TryParse`, so a framework reading a value from text (a query string, a route) gets None for no text, and otherwise parses a T: a string, a .NET enum, or anything with a `TryParse` (numbers, `bool`, dates, `Guid`).
+
+### Patch types: `Patch<T>`
+
+A `PATCH` request sends only the fields it changes. `Patch<Issue>`, for any record `Issue` declared in Piper, is a
+record the compiler writes with each of Issue's fields optional and None unless given, and `ApplyTo`:
+
+```piper
+record Issue(title: string, assignee: string?, points: int) requires points >= 0;
+
+let issue = Issue("Fix", Some("ada"), 3);
+Patch<Issue>(title: Some("Fix it")).ApplyTo(issue)        // Ok(Issue { title = Fix it, assignee = Some(ada), points = 3 })
+Patch<Issue>(assignee: Some(None)).ApplyTo(issue)         // Ok(Issue { title = Fix, assignee = None, points = 3 })
+Patch<Issue>(points: Some(-1)).ApplyTo(issue)             // Err(Invariant failed: points >= 0 (points = -1))
+
+patch "/issues/{id:int}" (id: IssueId, changes: Patch<Issue>, db: TrackerDb) => …   // with the web plugin
+```
+
+- **Fields:** a field of type `T` is a `T?` in the patch, and one that's already optional a `T??`: None leaves it alone,
+  `Some(None)` clears it, `Some(Some(x))` sets it. Each field keeps its attributes (`[JsonPropertyName(…)]`).
+- **`patch.ApplyTo(target) => Result<T, string>`** makes the record again, from the patch's fields where it has them
+  and the target's elsewhere, so its `requires` are checked: Ok with the changed record, or Err with the failed
+  invariant's message.
+- **JSON:** a field that isn't sent is None, and one sent as `null` clears an optional field (`Some(None)`); writing
+  one leaves out its None fields. In the OpenAPI document it's `IssuePatch`, with no field required.
+- **Which records:** one declared in Piper, without type parameters and not a newtype, named as it's declared rather
+  than through an alias; anything else is PIP0416. The patch is written beside the record, public where the record
+  is, when the program names it; a record from a referenced library can't be patched.
+- It prints as `Patch<Issue> { title = Some(Fix it), assignee = None, points = None }`, and in C# is `PiperPatch_Issue`.
 
 ### Markup
 

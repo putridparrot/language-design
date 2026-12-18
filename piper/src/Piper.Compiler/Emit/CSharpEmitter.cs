@@ -419,6 +419,29 @@ public sealed partial class CSharpEmitter
         }
         EmitExtendConstants(record);
         EmitMembers(methods);
+        if (record.Declaration.PatchOf is not null && HomeFile(record) == file)
+        {
+            // JSON makes one with no fields, then sets those sent: reading a constructor's parameters, .NET's JSON schema
+            // writer would try to write their defaults (None, a struct's default), which it can't.
+            if (!record.Fields.IsEmpty)
+            {
+                _writer.WriteLine();
+                _writer.WriteLine("[global::System.Text.Json.Serialization.JsonConstructor]");
+                _writer.WriteLine($"public {Escape(record.Name)}() : this({string.Join(", ", record.Fields.Select(_ => "default"))})");
+                _writer.OpenBrace();
+                _writer.CloseBrace();
+            }
+
+            // Printed by its Piper name, `Patch<Issue> { title = Some(…), … }`, not its C# one.
+            _writer.WriteLine();
+            _writer.WriteLine("public override string ToString()");
+            _writer.OpenBrace();
+            _writer.WriteLine("var builder = new global::System.Text.StringBuilder();");
+            _writer.WriteLine($"builder.Append({Literal(record.Name)}).Append(\" {{ \");");
+            _writer.WriteLine("if (PrintMembers(builder)) builder.Append(' ');");
+            _writer.WriteLine("return builder.Append('}').ToString();");
+            _writer.CloseBrace();
+        }
         _writer.CloseBrace();
     }
 
@@ -2454,7 +2477,7 @@ public sealed partial class CSharpEmitter
         return name.ToString();
     }
 
-    private static string Escape(string name) => CSharpKeywords.Contains(name) ? "@" + name : name;
+    private static string Escape(string name) => CSharpKeywords.Contains(name) ? "@" + name : PatchTypes.CSharpName(name);
 
     private static string Literal(object value) => value switch
     {

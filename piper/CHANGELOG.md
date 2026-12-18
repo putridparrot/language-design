@@ -9,6 +9,8 @@ What an existing program may notice:
 - New warning (PIP0415): a method implementing a trait's with a `requires` condition the trait's method doesn't have.
   Move the condition to the trait's method, which can now have one.
 - `int[]` written as a value (`int[](3)`) is an error (PIP0217) rather than a crash of the compiler.
+- In JSON, an Option of an Option (`string??`) reads `null` as `Some(None)`, and only a missing field as None; before,
+  both were None.
 
 What's new:
 
@@ -20,6 +22,11 @@ What's new:
   `?`'s early ones and an async function's), and a broken one throws a `PiperPostconditionException`, an
   `InvalidOperationException`, with the message from `else "…"` if there is one. A trait method's hold for every
   implementation. `ensures` is a keyword only there.
+- **Patch types:** `Patch<Issue>` is Issue with each field optional and None unless given (an optional field becomes
+  a `T??`, so it can be cleared), for a `PATCH` endpoint's body: `patch "/issues/{id:int}" (id: IssueId, changes:
+  Patch<Issue>, …)`. `changes.ApplyTo(issue)` gives `Ok` with the changed record, its `requires` checked again, or
+  `Err` with why not. In JSON only the fields sent are set, and the OpenAPI document calls it `IssuePatch`, with no
+  field required. A record that can't be patched (generic, a newtype, from a library) is PIP0416.
 
 ## 0.1.2
 

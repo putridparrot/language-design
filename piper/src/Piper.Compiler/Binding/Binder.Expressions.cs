@@ -970,7 +970,8 @@ public sealed partial class Binder
         typeArgumentSyntax = typeArgumentSyntax.IsDefault ? [] : typeArgumentSyntax;
 
         // `List<Int>()`, `Pair<Int, String>(1, "a")`: construct the type with the written type arguments.
-        if (!typeArgumentSyntax.IsEmpty && symbol is TypeSymbol or ClrTypeGroupSymbol)
+        // `Patch<Issue>(title: Some("…"))` too, a record the compiler writes (see PatchTypes).
+        if (!typeArgumentSyntax.IsEmpty && (symbol is TypeSymbol or ClrTypeGroupSymbol || (symbol is null && name.Text == PatchTypes.Name)))
         {
             var type = BindNamedType(symbol, name, calleeName, typeArgumentSyntax, syntax.Callee.Span, isQualified: false);
             return type switch

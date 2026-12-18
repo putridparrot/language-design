@@ -140,7 +140,7 @@ public static class PiperText
 
 /// <summary>
 /// An Option in JSON is its value, or <c>null</c> for None; a property that's missing reads as None too, as a
-/// constructor parameter's default.
+/// constructor parameter's default. An Option of an Option reads <c>null</c> as Some(None).
 /// </summary>
 public sealed class OptionJsonConverterFactory : System.Text.Json.Serialization.JsonConverterFactory
 {
@@ -154,8 +154,12 @@ public sealed class OptionJsonConverterFactory : System.Text.Json.Serialization.
         // Null comes to the converter, as None.
         public override bool HandleNull => true;
 
+        // An Option of an Option (a Patch's field for an optional one) reads null as Some(None): sent, as nothing. Only a
+        // property that's missing is None, so "leave it alone" and "clear it" stay apart.
+        private static readonly bool Nested = typeof(T).IsGenericType && typeof(T).GetGenericTypeDefinition() == typeof(Option<>);
+
         public override Option<T> Read(ref System.Text.Json.Utf8JsonReader reader, Type type, System.Text.Json.JsonSerializerOptions options) =>
-            reader.TokenType == System.Text.Json.JsonTokenType.Null
+            reader.TokenType == System.Text.Json.JsonTokenType.Null && !Nested
                 ? Option<T>.None
                 : Option<T>.Some(System.Text.Json.JsonSerializer.Deserialize<T>(ref reader, options)!);
 

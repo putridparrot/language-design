@@ -257,6 +257,7 @@ public sealed partial class Binder
 
     private BoundProgram Bind(ImmutableArray<CompilationUnitSyntax> units)
     {
+        units = PatchTypes.Expand(units);
         foreach (var unit in units)
             _files.Add(CreateFile(unit));
         foreach (var file in _files)
@@ -266,6 +267,11 @@ public sealed partial class Binder
         foreach (var file in _files)
             types.AddRange(DeclareTypes(file));
         _programTypes = types;
+        foreach (var patch in types.OfType<RecordSymbol>().Where(r => r.Declaration.PatchOf is not null))
+        {
+            if (types.OfType<RecordSymbol>().FirstOrDefault(r => r.Declaration == patch.Declaration.PatchOf) is { } target)
+                _patches[target] = patch;
+        }
 
         // Type parameters (with their trait constraints) come next: everything below may mention them. All are declared
         // before any bound is bound, since a bound may name any generic type: `trait Comparable<T: Comparable<T>>`.
@@ -982,6 +988,20 @@ public sealed partial class Binder
         _externalConformances.TryGetValue(target, out var external)
             ? external.Select(c => c.Trait)
             : (target as NamedTypeDefinition)?.Traits ?? [];
+
+    /// <summary>Each record named in a <c>Patch&lt;…&gt;</c>, with the record written for that (see <see cref="PatchTypes"/>).</summary>
+    private readonly Dictionary<RecordSymbol, RecordSymbol> _patches = [];
+
+    /// <summary><c>Patch&lt;Issue&gt;</c>: the record written for Issue's patches.</summary>
+    private TypeSymbol PatchOf(TypeSymbol target, TextSpan span)
+    {
+        if (target == TypeSymbol.Error)
+            return TypeSymbol.Error;
+        if (target is RecordSymbol record && _patches.TryGetValue(record, out var patch))
+            return patch;
+        _diagnostics.ReportNotPatchable(span, target);
+        return TypeSymbol.Error;
+    }
 
     /// <summary>Trait methods without a body, which have no body to bind but may have <c>requires</c> clauses.</summary>
     private readonly List<FunctionInfo> _requiredTraitMethods = [];
@@ -1813,6 +1833,10 @@ public sealed partial class Binder
                     return TypeSymbol.Error;
                 }
                 return type;
+
+            // `Patch<Issue>`: the record generated for it (see PatchTypes), unless the program has a Patch of its own.
+            case null when !isQualified && name.Text == PatchTypes.Name && arguments.Length == 1:
+                return PatchOf(arguments[0], argumentSyntax[0].Span);
 
             case null when !isQualified && ReportIfPrivateElsewhere(name):
                 return TypeSymbol.Error;

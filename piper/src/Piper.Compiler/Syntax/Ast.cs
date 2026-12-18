@@ -311,6 +311,9 @@ public sealed record RecordDeclarationSyntax(
     /// <summary>The conditions of its `requires` clauses: invariants its fields must meet, checked on construction.</summary>
     public ImmutableArray<ExpressionSyntax> Requires { get; init; } = [];
 
+    /// <summary>For the record the compiler writes for <c>Patch&lt;Issue&gt;</c>: Issue's declaration.</summary>
+    public RecordDeclarationSyntax? PatchOf { get; init; }
+
     /// <summary>`record struct Point(…)`: a value type, C#'s <c>readonly record struct</c>, rather than a class.</summary>
     public Token? Struct { get; init; }
 

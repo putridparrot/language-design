@@ -67,6 +67,7 @@ public class OpenApiPluginTests
             get "/placements/{id:int}" (id: BookId) => Place(id);
             get "/errors/last" () => LastError();
             get "/books" (page: int?, shelf: Shelf?, after: BookId, by: string?) => Place(after);
+            patch "/books/{id:int}" (id: BookId, changes: Patch<Book>) => Find(id);
         }
 
         async fn Main() {
@@ -126,6 +127,20 @@ public class OpenApiPluginTests
         var required = book.GetProperty("required").EnumerateArray().Select(r => r.GetString()).ToHashSet();
         Assert.Contains("title", required);
         Assert.DoesNotContain("subtitle", required);
+    }
+
+    [Fact]
+    public void A_patch_requires_no_field_and_takes_null_where_the_record_does()
+    {
+        var body = Generated.Value.GetProperty("paths").GetProperty("/api/books/{id}").GetProperty("patch")
+            .GetProperty("requestBody").GetProperty("content").GetProperty("application/json").GetProperty("schema");
+        Assert.EndsWith("/BookPatch", body.GetProperty("$ref").GetString());
+        var patch = Schema("BookPatch");
+        Assert.False(patch.TryGetProperty("required", out var required) && required.GetArrayLength() > 0);
+        var properties = patch.GetProperty("properties");
+        Assert.Equal("null,string", Types(properties.GetProperty("title")));
+        Assert.Equal("null,string", Types(properties.GetProperty("subtitle")));
+        Assert.Equal("integer,null", Types(properties.GetProperty("id")));
     }
 
     [Fact]

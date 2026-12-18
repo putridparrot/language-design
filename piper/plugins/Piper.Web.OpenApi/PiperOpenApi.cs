@@ -21,8 +21,14 @@ public static class PiperOpenApiExtensions
         services.AddOpenApi(documentName, options => options.AddPiperSchemas());
 
     /// <summary>Piper's schemas, for a document set up some other way: <c>AddOpenApi(o => o.AddPiperSchemas())</c>.</summary>
-    public static OpenApiOptions AddPiperSchemas(this OpenApiOptions options) =>
-        options.AddSchemaTransformer<PiperSchemaTransformer>().AddOperationTransformer<PiperParameterTransformer>();
+    public static OpenApiOptions AddPiperSchemas(this OpenApiOptions options)
+    {
+        // A `Patch<Book>`, which C# knows as PiperPatch_Book, is the BookPatch schema.
+        var named = options.CreateSchemaReferenceId;
+        options.CreateSchemaReferenceId = info =>
+            info.Type.Name.StartsWith("PiperPatch_", StringComparison.Ordinal) ? info.Type.Name["PiperPatch_".Length..] + "Patch" : named(info);
+        return options.AddSchemaTransformer<PiperSchemaTransformer>().AddOperationTransformer<PiperParameterTransformer>();
+    }
 }
 
 /// <summary>

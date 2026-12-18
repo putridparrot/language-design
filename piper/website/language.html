@@ -280,6 +280,20 @@ let moved = { ...order, address.city: "Leeds" };   // { ...order, address: { ...
 <p>Add methods to a record with <a href="#traits-and-extend"><code>extend</code></a>. Records can also have
 <a href="#preconditions">invariants</a> that are checked whenever one is made or copied.</p>
 
+<p><code>Patch&lt;T&gt;</code> is a record with each of T's fields optional, None unless given: the body of an HTTP
+<code>PATCH</code>, which sends only what it changes. <code>ApplyTo</code> makes the record again with those
+changes, checking its invariants, and says why if it can't. In JSON, a field that isn't sent is left alone, and
+<code>null</code> clears an optional one.</p>
+
+<pre><code class="lang-piper">
+record Issue(title: string, assignee: string?, points: int) requires points >= 0;
+
+let issue = Issue("Fix", Some("ada"), 3);
+PrintLine(Patch&lt;Issue&gt;(title: Some("Fix it")).ApplyTo(issue));   // Ok(Issue { title = Fix it, … })
+PrintLine(Patch&lt;Issue&gt;(assignee: Some(None)).ApplyTo(issue));    // Ok(Issue { …, assignee = None, … })
+PrintLine(Patch&lt;Issue&gt;(points: Some(-1)).ApplyTo(issue));        // Err(Invariant failed: points >= 0 …)
+</code></pre>
+
 <h2>Enums</h2>
 
 <p>An enum is a sum type: a value is exactly one of its variants, and each variant can carry fields. (This is
