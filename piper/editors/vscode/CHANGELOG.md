@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.2
 
 - On the VS Code Marketplace, with an icon; the README says how to get the compiler from nuget.org.
 - Regex literals, `re"…"`, are coloured as regexes, with their braces left alone.

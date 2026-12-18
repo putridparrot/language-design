@@ -1,6 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.1.2
+
+What an existing program may notice:
+
+- A `shell$` literal with a quote it doesn't close no longer compiles (PIP0414); before, it threw when the command was
+  made. Close the quote, or put the text in a hole.
+- New warnings: a disposable that's never disposed (PIP0413). Fewer warnings: a `$"…"` whose holes are all numbers,
+  bools, Guids, constants or plain enums is no longer PIP0406.
+- A `///` comment with a fenced example is now a test, checked by every build: an example that doesn't compile is an
+  error. Fence one that isn't meant to run with another language (```` ```text ````).
+- The data plugin stores a string enum as its text, and now reads it back by its text too.
+- The VS Code extension is published to the Marketplace (as `putridparrot.piper-language`).
+
+What's new:
 
 - **String enums:** a fieldless enum's variants can each name a text,
   `enum Swap { InnerHtml = "innerHTML", OuterHtml = "outerHTML", None = "none" }`. The text is what the variant prints
