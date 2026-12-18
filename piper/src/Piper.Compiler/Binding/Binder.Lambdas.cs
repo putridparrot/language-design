@@ -816,7 +816,7 @@ public sealed partial class Binder
                     return null;
                 if (FindClrEvent(receiver.Type, member.Member.Text, System.Reflection.BindingFlags.Instance) is { } instanceEvent)
                     return BindEventAssignment(syntax, receiver, receiver.Type, instanceEvent);
-                target = BindClrInstanceMember(receiver, member.Member);
+                target = BindClrAccessed(syntax, () => BindClrInstanceMember(receiver, member.Member));
                 name = member.Member.Text;
                 break;
             }
@@ -836,7 +836,7 @@ public sealed partial class Binder
                 _ => null,
             } is { } staticContainer && IsClrBacked(staticContainer) &&
                 StaticMembers(ClrContext(staticContainer).Type, member.Member.Text).Length > 0:
-                target = BindExpression(member);
+                target = BindClrAccessed(syntax, () => BindExpression(member));
                 name = member.Member.Text;
                 break;
             default:
@@ -913,6 +913,27 @@ public sealed partial class Binder
         return new BoundClrAssignmentExpression(target, kind, Widen(value, resolution.RightOperandType));
     }
 
+    /// <summary>
+    /// How a .NET property being bound is used: read (the default), set by <c>=</c>, or both by <c>+=</c>. A property's
+    /// getter or setter can be <c>[Obsolete]</c> on its own (C# 8), so which is reported depends on it.
+    /// </summary>
+    private (bool Reads, bool Writes) _clrPropertyUse = (true, false);
+
+    /// <summary>The target of an assignment, bound with <see cref="_clrPropertyUse"/> saying how it's used.</summary>
+    private BoundExpression BindClrAccessed(AssignmentExpressionSyntax syntax, Func<BoundExpression> bind)
+    {
+        var outer = _clrPropertyUse;
+        _clrPropertyUse = (SyntaxFacts.GetCompoundAssignmentOperator(syntax.Operator.Kind) is not null, true);
+        try
+        {
+            return bind();
+        }
+        finally
+        {
+            _clrPropertyUse = outer;
+        }
+    }
+
     /// <summary>Whether a .NET setter is an <c>init</c> (C# marks it with a required <c>IsExternalInit</c> modifier).</summary>
     private static bool IsInitAccessor(System.Reflection.MethodInfo setter) =>
         setter.ReturnParameter.GetRequiredCustomModifiers().Any(m => m.FullName == "System.Runtime.CompilerServices.IsExternalInit");
@@ -942,6 +963,7 @@ public sealed partial class Binder
             _diagnostics.ReportEventMisused(target.Member.Span, @event.Name);
             return new BoundErrorExpression();
         }
+        CheckClrObsolete(target.Member.Span, @event);
 
         var kind = syntax.Operator.Kind == TokenKind.PlusEquals ? BoundBinaryOperatorKind.Add : BoundBinaryOperatorKind.Subtract;
         return new BoundClrAssignmentExpression(

@@ -257,6 +257,13 @@ public sealed partial class Binder
             }
 
             CheckClrObsolete(name.Span, member);
+            if (member is PropertyInfo accessed)
+            {
+                if (_clrPropertyUse.Reads)
+                    CheckClrObsolete(name.Span, accessed.GetMethod);
+                if (_clrPropertyUse.Writes)
+                    CheckClrObsolete(name.Span, accessed.SetMethod);
+            }
             var access = new BoundClrMemberExpression(receiver, container, member, BoundaryInnerType(mapped));
             return FromClrBoundary(access, mapped);
         }

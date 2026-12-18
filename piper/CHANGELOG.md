@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+What an existing program may notice:
+
+- New warnings (PIP0333): subscribing to an obsolete .NET event, and using a .NET property whose getter or setter
+  alone is obsolete in the way that is (setting it, reading it, or `+=` both), as C# reports them.
+
 ## 0.1.2
 
 What an existing program may notice:

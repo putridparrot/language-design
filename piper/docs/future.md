@@ -57,8 +57,9 @@ them too.
   obsolete variant were already reported; the enum's generated `Name`, `Values` and `Parse` no longer are.
 - **More contracts:** `requires` on trait methods (implementations must not demand more than the trait does), invariants on
   enum variants, and postconditions (`ensures result >= 0`).
-- **Obsolete warnings for setting obsolete .NET properties and subscribing to obsolete events** (reading and calling are
-  already reported).
+- ~~**Obsolete warnings for setting obsolete .NET properties and subscribing to obsolete events**~~, done: and a
+  getter or setter obsolete on its own is reported where it's used. Still to come: attributes on Piper's own events
+  (PIP0109 today), so they can be obsolete too.
 - ~~**.NET's `T?` through a Piper type parameter**~~ (found by apps/tracker-desktop), done: in `fn Read<T>(…) => T? =
   JsonSerializer.Deserialize<T>(…)` the result is a `T?`, with null as None, for results, properties, `out` parameters
   and tasks, and a `T?` passes to .NET the other way.

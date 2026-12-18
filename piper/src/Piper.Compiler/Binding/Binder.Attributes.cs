@@ -314,18 +314,22 @@ public sealed partial class Binder
     }
 
     /// <summary>
-    /// The same for a .NET type, method, constructor, property or field. Otherwise C# would report it in the generated
-    /// code: a warning nobody sees, or for an error an internal compiler error.
+    /// The same for a .NET type, method, constructor, property, field or event, or a property's getter or setter (named
+    /// as the property: C# 8 lets one be obsolete on its own). Otherwise C# would report it in the generated code: a
+    /// warning nobody sees, or for an error an internal compiler error.
     /// </summary>
-    private void CheckClrObsolete(Piper.Text.TextSpan span, MemberInfo member)
+    private void CheckClrObsolete(Piper.Text.TextSpan span, MemberInfo? member)
     {
-        if (member.GetCustomAttribute<ObsoleteAttribute>(inherit: false) is not { } obsolete ||
+        if (member?.GetCustomAttribute<ObsoleteAttribute>(inherit: false) is not { } obsolete ||
             RequiredMembers.IsObsoleteOnlyForOlderCompilers(member) || !_obsoleteReported.Add((_file.Source, span.Start)))
             return;
         var name = member switch
         {
             Type type => type.Name.Split('`')[0],
             ConstructorInfo constructor => constructor.DeclaringType!.Name.Split('`')[0],
+            MethodInfo { IsSpecialName: true } accessor when accessor.Name.IndexOf('_') is > 0 and var underscore &&
+                                                             accessor.Name[..underscore] is "get" or "set" =>
+                $"{member.DeclaringType?.Name.Split('`')[0]}.{accessor.Name[(underscore + 1)..]}",
             _ => $"{member.DeclaringType?.Name.Split('`')[0]}.{member.Name}",
         };
         _diagnostics.ReportObsolete(span, name, obsolete.Message, obsolete.IsError);

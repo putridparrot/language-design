@@ -1281,7 +1281,7 @@ fn LegacyParse(text: string) => int = int.Parse(text);
 - **Decorators:** a plugin can handle an attribute itself, such as the `aspects` plugin's `[Trace]` and `[Retry(3)]`,
   rewriting the function it's on at compile time. Such an attribute isn't a .NET attribute and isn't passed on to C#.
   See [Decorators](plugins.md#decorators).
-- **`[Obsolete]`** on a Piper declaration makes each use of it a warning, `'F' is obsolete: message` (an error with `[Obsolete("…", true)]`), as in C#. Uses of obsolete .NET types, methods, constructors and properties are reported the same way (`'WebClient' is obsolete: … Use HttpClient instead.`). On an enum variant, building it or matching it is the use (`Shape.Round(1.0)`, `Shape.Round(r) => …`); the enum's own `Name`, `Values` and `Parse`, which name every variant, aren't.
+- **`[Obsolete]`** on a Piper declaration makes each use of it a warning, `'F' is obsolete: message` (an error with `[Obsolete("…", true)]`), as in C#. Uses of obsolete .NET types, methods, constructors, properties, fields and events are reported the same way (`'WebClient' is obsolete: … Use HttpClient instead.`): reading or setting a property, also in an object initializer, and subscribing to an event or unsubscribing from it. A property whose getter or setter alone is obsolete is reported where that one is used: setting it, reading it, or both for `+=`. On an enum variant, building it or matching it is the use (`Shape.Round(1.0)`, `Shape.Round(r) => …`); the enum's own `Name`, `Values` and `Parse`, which name every variant, aren't.
 
 ### `nameof` and `typeof`
 
