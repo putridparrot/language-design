@@ -892,23 +892,34 @@ public sealed partial class CSharpEmitter
     /// </summary>
     private void EmitInvariants(RecordSymbol record)
     {
+        EmitInvariantProperties(record.Fields, record.InvariantFields, record.Invariants);
+        EmitRequirements(record);
+    }
+
+    /// <summary>
+    /// The properties of a record's or enum variant's <paramref name="fields"/>, redeclared so the first one's initializer
+    /// checks <paramref name="invariants"/>; <paramref name="shadowedNames"/> are type names a variant's would hide.
+    /// </summary>
+    private void EmitInvariantProperties(
+        ImmutableArray<FieldSymbol> fields, ImmutableArray<VariableSymbol> invariantFields, ImmutableArray<BoundContract> invariants,
+        ISet<string>? shadowedNames = null)
+    {
         _names = new NameAllocator([]);
-        foreach (var field in record.InvariantFields)
+        foreach (var field in invariantFields)
             _names.Declare(field);
-        var first = record.Fields[0];
+        var first = fields[0];
         var value = Escape(first.Name);
-        foreach (var contract in record.Invariants)
+        foreach (var contract in invariants)
         {
             var values = Expr(Piper.Binding.Binder.ContractValues(contract), AssignmentPrecedence);
             value = $"global::Piper.Runtime.PiperContract.Invariant({value}, {Expr(contract.Condition, AssignmentPrecedence)}, {Literal(contract.Text)}, {values}{ContractMessage(contract)})";
         }
-        foreach (var field in record.Fields)
+        foreach (var field in fields)
         {
             var attributes = string.Concat(field.Attributes.Where(a => a.Target == "property").Select(a => $"[{Attribute(a with { Target = null })}] "));
             var initializer = field == first ? value : Escape(field.Name);
-            _writer.WriteLine($"{attributes}public {TypeName(field.Type)} {Escape(field.Name)} {{ get; init; }} = {initializer};");
+            _writer.WriteLine($"{attributes}public {TypeName(field.Type, shadowedNames)} {Escape(field.Name)} {{ get; init; }} = {initializer};");
         }
-        EmitRequirements(record);
     }
 
     /// <summary>
@@ -974,6 +985,17 @@ public sealed partial class CSharpEmitter
             // A string enum's variant is its text in JSON.
             if (variant.Text is { } text)
                 _writer.WriteLine($"[global::Piper.Runtime.PiperEnumTextAttribute({Literal(text)})]");
+            if (!variant.Invariants.IsEmpty)
+            {
+                // Checked as a record's are, by its first property's initializer, which also its JSON is made through.
+                var parameters = string.Join(", ", variant.Fields.Select(f =>
+                    $"{string.Concat(f.Attributes.Where(a => a.Target != "property").Select(a => $"[{Attribute(a)}] "))}{TypeName(f.Type, variantNames)} {Escape(f.Name)}{DefaultValue(f.Default)}"));
+                _writer.WriteLine($"public sealed record {Escape(variant.Name)}({parameters}) : {selfType}");
+                _writer.OpenBrace();
+                EmitInvariantProperties(variant.Fields, variant.InvariantFields, variant.Invariants, variantNames);
+                _writer.CloseBrace();
+                continue;
+            }
             var header = $"public sealed record {Escape(variant.Name)}({Fields(variant.Fields, variantNames)}) : {selfType}";
             // A fieldless variant prints like a C# enum member (`Food`), or as its text in a string enum (`innerHTML`),
             // not as an empty record (`Food { }`), unless the enum has its own ToString.

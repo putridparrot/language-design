@@ -48,6 +48,9 @@ What's new:
 - **Attributes on events:** a class's own events take attributes, on the C# event, or on its delegate field with
   `[field: NonSerialized]`; before, they were PIP0109. An `[Obsolete]` event is reported where it's subscribed to or
   raised (PIP0333, or PIP0334 for `[Obsolete("…", true)]`).
+- **Invariants on enum variants:** `Circle(radius: double) requires radius > 0.0`, checked whenever one is made, as a
+  record's: a constant one breaking it is an error (PIP0340), JSON breaking it a `JsonException`. Each `requires`
+  takes one condition, as a comma starts the next variant; a variant without fields can't have one (PIP0341).
 
 ## 0.1.2
 

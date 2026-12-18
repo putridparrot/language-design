@@ -59,7 +59,7 @@ them too.
   done (see [Preconditions and invariants](language.md#preconditions-and-invariants)): every implementation checks
   the trait's, and one of its own is PIP0415. ~~Postconditions (`ensures result >= 0`)~~, done: checked at every
   return, inherited from a trait's method. ~~`old(expression)` in an `ensures`~~, done: the value when the function
-  started (`ensures count == old(count) + n`). Still to come: invariants on enum variants.
+  started (`ensures count == old(count) + n`). ~~Invariants on enum variants~~, done: `Circle(radius: double) requires radius > 0.0`.
 - ~~**Obsolete warnings for setting obsolete .NET properties and subscribing to obsolete events**~~, done: and a
   getter or setter obsolete on its own is reported where it's used. ~~Attributes on Piper's own events~~, done: on
   the event, or `[field: …]` on its delegate field, so they can be obsolete too.

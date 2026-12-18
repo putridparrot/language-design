@@ -69,7 +69,7 @@ requires        = "requires" condition { "," condition } ;    (* condition: an e
 ensures         = "ensures" condition { "," condition } ;     (* "result" is what the function returns, and old(e) e's value when it started; "ensures" is a keyword only here *)
 condition       = expression [ "else" expression ] ;           (* else: the message when it fails, a string *)
 enum            = "enum" IDENT [ typeParameters ] "{" [ variant { "," variant } [ "," ] ] "}" ;
-variant         = IDENT [ "(" [ parameters ] ")" ] [ "=" STRING ] ;
+variant         = IDENT [ "(" [ parameters ] ")" { "requires" condition } ] [ "=" STRING ] ;   (* one condition per requires: a comma starts the next variant *)
 trait           = "trait" IDENT [ typeParameters ] [ ":" type { "," type } ] "{" { attributes ( function | property ) } "}" ;   (* ": Named" inherits *)
 extend          = "extend" namedType [ ":" type { "," type } ] "{" { attributes [ "private" ] ( function | [ "static" ] property | const ) } "}" ;
                   (* a trait's or extend block's property has a "get" alone, or a trait's "{ get; set; }" *)
@@ -1963,7 +1963,7 @@ Evaluation is strictly left to right, including operands that contain blocks.
 ### Preconditions and invariants
 
 A function, method (a trait's too) or operator can state what its arguments must satisfy (and, with `ensures`, what
-it promises in return), a record what its fields must, and a class what its constructor's arguments must, with
+it promises in return), a record or enum variant what its fields must, and a class what its constructor's arguments must, with
 `requires` clauses:
 
 ```piper
@@ -1990,6 +1990,19 @@ class Grid(width: int, height: int) requires width > 0, height > 0 { … }
 - **Records** are checked whenever one is made, including by a copy: `{ ...p, value: 200 }` is checked like
   `Percentage(200)`, and fails with `Invariant failed: value >= 0 && value <= 100 (value = 200)`. So a Percentage outside
   0 to 100 can't exist in Piper code. (C# code using `with` on the record isn't checked.)
+- **Enum variants** with fields take them too, over their fields, checked whenever one is made, as a record's:
+
+  ```piper
+  enum Shape {
+      Circle(radius: double) requires radius > 0.0,
+      Rect(width: double, height: double) requires width > 0.0 requires height > 0.0,
+      Empty,
+  }
+  ```
+
+  As a comma starts the next variant, each `requires` takes one condition; write several, or join them with `&&`.
+  JSON a variant's conditions reject is a `JsonException`, and a variant without fields has nothing to require
+  (PIP0341).
 - **Classes** are checked whenever one is made, before anything else runs: before the field initializers, and before
   the base class's constructor and its arguments. So `class Derived(n: int): Base(10 / n) requires n != 0` fails
   `Invariant failed: n != 0 (n = 0)` rather than dividing by zero. A class's conditions are over the arguments it was

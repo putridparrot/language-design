@@ -65,7 +65,15 @@ public sealed class PiperEnumJsonConverterFactory : JsonConverterFactory
                         throw new JsonException($"A {type.Name} needs a \"{Kind}\" naming its variant.");
                     if (!variants.TryGetValue(kind.GetString()!, out var variant))
                         throw new JsonException($"'{kind.GetString()}' isn't a variant of {type.Name}.");
-                    return (TEnum)document.RootElement.Deserialize(variant.Type, options)!;
+                    try
+                    {
+                        return (TEnum)document.RootElement.Deserialize(variant.Type, options)!;
+                    }
+                    catch (ArgumentException e)
+                    {
+                        // A variant's invariants broken, as for a record: bad JSON (a 400 from ASP.NET Core), not a crash.
+                        throw new JsonException(e.Message, e);
+                    }
                 }
                 default:
                     throw new JsonException($"A {type.Name} is a variant's name or an object with a \"{Kind}\".");

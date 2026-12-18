@@ -747,13 +747,18 @@ traits are ordinary C# types, so C# code can call Piper directly.</p>
 
 <h2>Preconditions</h2>
 
-<p><code>requires</code> states what a function's arguments, a record's fields or a class's constructor arguments must
-satisfy. Piper checks it on every call, and at compile time when the argument is a constant.</p>
+<p><code>requires</code> states what a function's arguments, a record's or enum variant's fields, or a class's
+constructor arguments must satisfy. Piper checks it on every call, and at compile time when the argument is a constant.</p>
 
 <pre><code class="lang-piper">
 fn Sqrt(x: double) => double requires x >= 0.0 = Math.Sqrt(x);
 
 record Percentage(value: int) requires value >= 0 &amp;&amp; value &lt;= 100;
+
+enum Shape {
+    Circle(radius: double) requires radius > 0.0,
+    Empty,
+}
 
 class Account(owner: string, opening: decimal) requires opening >= 0m {
     mut balance = opening;

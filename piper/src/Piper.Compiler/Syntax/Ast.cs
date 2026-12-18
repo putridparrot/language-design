@@ -365,6 +365,9 @@ public sealed record VariantSyntax(TextSpan Span, Token Name, ImmutableArray<Par
     /// <summary><c>InnerHtml = "innerHTML"</c>: the variant's text, its string in JSON, printing and parsing.</summary>
     public Token? Text { get; init; }
 
+    /// <summary><c>Circle(radius: double) requires radius &gt; 0.0</c>: its invariants, over its fields.</summary>
+    public ImmutableArray<ExpressionSyntax> Requires { get; init; } = [];
+
     /// <summary>The text of the `///` comment lines directly above it, if any.</summary>
     public string? Documentation { get; init; }
 }

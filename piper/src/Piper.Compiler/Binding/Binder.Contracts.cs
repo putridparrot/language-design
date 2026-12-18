@@ -51,6 +51,26 @@ public sealed partial class Binder
             record.Invariants = BindConditions(record.Declaration.Requires, scope, fields);
         }
 
+        // A variant's are over its fields, as a record's.
+        foreach (var @enum in types.OfType<EnumSymbol>().Where(e => e.Declaration is not null))
+        {
+            foreach (var (syntax, variant) in @enum.Declaration!.Variants.Zip(@enum.Variants).Where(pair => !pair.First.Requires.IsEmpty))
+            {
+                InFile(FileOf(@enum));
+                if (variant.Fields.IsEmpty)
+                {
+                    _diagnostics.ReportInvalidRequires(syntax.Requires[0].Span, $"'{variant.Name}' has no fields for a 'requires' to check; a variant's conditions are over its fields.");
+                    continue;
+                }
+                var scope = new Scope(TypeParameterScope(@enum, _file));
+                var fields = variant.Fields.Select(f => new VariableSymbol(f.Name, f.Type, isMutable: false, VariableKind.Parameter)).ToImmutableArray();
+                foreach (var field in fields)
+                    scope.TryDeclare(field);
+                variant.InvariantFields = fields;
+                variant.Invariants = BindConditions(syntax.Requires, scope, fields);
+            }
+        }
+
         // A class's are over its constructor's parameters (and its static fields and methods), as they're checked before
         // any field is initialized.
         foreach (var @class in types.OfType<ClassSymbol>().Where(c => !c.Declaration.Requires.IsEmpty))

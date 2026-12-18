@@ -1646,6 +1646,7 @@ public sealed partial class Binder
             return new BoundErrorExpression();
 
         var type = @enum.Construct(TypeArgumentsFrom(@enum.TypeParameters, map, span));
+        CheckContracts(variant.Invariants, variant.InvariantFields, boundArguments.Value, span, variant.QualifiedName, "invariant");
         return new BoundVariantCreationExpression(variant, boundArguments.Value, type);
     }
 

@@ -424,15 +424,16 @@ public sealed partial class Parser
     /// Conditions are expressions without assignment, so a function's `= body` that follows isn't read as one.
     /// `requires` is reserved, so it only means this. A function's `ensures` clauses, after them, are read the same way:
     /// ensures = { "ensures" condition { "," condition } } ; `ensures` is a keyword only there, where no name can be.
+    /// An enum variant's take one condition each (<paramref name="commas"/> false), as a comma starts the next variant.
     /// </summary>
-    private ImmutableArray<ExpressionSyntax> ParseRequires(string keyword = "requires")
+    private ImmutableArray<ExpressionSyntax> ParseRequires(string keyword = "requires", bool commas = true)
     {
         var conditions = ImmutableArray.CreateBuilder<ExpressionSyntax>();
         while (Current.Kind == TokenKind.Identifier && Current.Text == keyword)
         {
             NextToken();
             conditions.Add(ParseCondition());
-            while (Current.Kind == TokenKind.Comma)
+            while (commas && Current.Kind == TokenKind.Comma)
             {
                 NextToken();
                 conditions.Add(ParseCondition());
@@ -1295,6 +1296,8 @@ public sealed partial class Parser
             fields = NoParams(ParseSeparatedList(ParseParameter, TokenKind.CloseParen));
             Expect(TokenKind.CloseParen);
         }
+        // `Circle(radius: double) requires radius > 0.0`: its invariants, checked whenever one is made.
+        var requires = ParseRequires(commas: false);
         // `InnerHtml = "innerHTML"`: a string enum's variant, with its text.
         Token? text = null;
         if (Current.Kind == TokenKind.Equals)
@@ -1302,7 +1305,7 @@ public sealed partial class Parser
             NextToken();
             text = Expect(TokenKind.StringLiteral);
         }
-        return new VariantSyntax(SpanFrom(name), name, fields) { Attributes = NoDecorators(attributes, "an enum variant"), Documentation = documentation, Text = text };
+        return new VariantSyntax(SpanFrom(name), name, fields) { Attributes = NoDecorators(attributes, "an enum variant"), Documentation = documentation, Text = text, Requires = requires };
     }
 
     /// <summary>Reports `params` where only a function's or method's parameters can have it: fields, constructors and indexers.</summary>

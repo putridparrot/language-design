@@ -39,6 +39,8 @@ public sealed class Lowerer
         }
         foreach (var record in program.Types.OfType<RecordSymbol>())
             record.Invariants = lowerer.LowerInvariants(record.Invariants);
+        foreach (var variant in program.Types.OfType<EnumSymbol>().SelectMany(e => e.Variants))
+            variant.Invariants = lowerer.LowerInvariants(variant.Invariants);
         return new BoundProgram(program.Files, program.FileNamespaces, program.Types, program.BuiltinTypes, LowerAll(program.Functions), LowerAll(program.Methods), program.Main)
         {
             Tests = [.. program.Tests.Select(t => t with { Function = LowerAll([t.Function])[0], Generators = LowerAll(t.Generators) })],
