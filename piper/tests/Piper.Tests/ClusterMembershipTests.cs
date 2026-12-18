@@ -65,7 +65,8 @@ public class ClusterMembershipTests
 
             async fn Main() {
                 let options = DbContextOptionsBuilder().UseSqlite("{{connection}}").Options;
-                let lease = TimeSpan.FromMilliseconds(600);
+                // Long enough that a cold start (opening SQLite, EF Core building its model) can't outlast it.
+                let lease = TimeSpan.FromSeconds(3);
                 let first = await DatabaseClusterMembership.OpenAsync(options, lease);
                 await first.JoinAsync("shop", "a");
                 await first.JoinAsync("shop", "b");
@@ -79,7 +80,7 @@ public class ClusterMembershipTests
                 PrintLine(string.Join(", ", await second.MembersAsync("shop")));
 
                 // a stops renewing (its process gone): once its lease runs out, it isn't listed.
-                await Task.Delay(TimeSpan.FromMilliseconds(900));
+                await Task.Delay(TimeSpan.FromSeconds(4));
                 PrintLine(string.Join(", ", await second.MembersAsync("shop")));
             }
             """)));
