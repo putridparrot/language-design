@@ -748,7 +748,16 @@ public sealed record FieldUpdateSyntax(TextSpan Span, Token Name, ExpressionSynt
 {
     /// <summary>In a spread, the fields after <see cref="Name"/> in <c>address.city: "Leeds"</c> (<c>city</c>); empty for a plain update.</summary>
     public ImmutableArray<Token> Path { get; init; } = [];
+
+    /// <summary>
+    /// In a spread, what follows the field path from its first index on: <c>[i].worker</c> in
+    /// <c>cells[i].worker: "a"</c>, an item of the collection in that field and then a field of it. Empty without one.
+    /// </summary>
+    public ImmutableArray<SpreadStepSyntax> Tail { get; init; } = [];
 }
+
+/// <summary>A step of a spread update's path after its first index: <c>[i]</c> (<see cref="Index"/>) or <c>.worker</c> (<see cref="Field"/>).</summary>
+public sealed record SpreadStepSyntax(TextSpan Span, Token? Field, ExpressionSyntax? Index) : SyntaxNode(Span);
 
 /// <summary><c>[1, 2, 3]</c>: a <c>List&lt;T&gt;</c> (or another collection the context expects).</summary>
 public sealed record CollectionExpressionSyntax(TextSpan Span, ImmutableArray<ExpressionSyntax> Elements) : ExpressionSyntax(Span);

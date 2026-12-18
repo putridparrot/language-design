@@ -871,6 +871,10 @@ public sealed class DiagnosticBag : IEnumerable<Diagnostic>
     public void ReportNestedUpdateNeedsValue(TextSpan span, string path) =>
         Error("PIP0515", span, $"'{path}' needs a value: '{path}: …'. Only a field written alone takes the variable of its name.");
 
+    public void ReportCantUpdateItem(TextSpan span, string field, TypeSymbol type) =>
+        Error("PIP0420", span, $"'{field}' is a '{type}', whose items a spread can't update: that needs an immutable collection, " +
+            "which gives a changed copy with SetItem (ImmutableList, ImmutableArray, ImmutableDictionary). Set '" + field + "' itself instead.");
+
     public void ReportNestedUpdateNotRecord(TextSpan span, string field, TypeSymbol type) =>
         Error("PIP0516", span, type.IsOption
             ? $"'{field}' is optional ('{type}'), so its fields can't be updated in a spread; it may hold no record. Set '{field}' itself, from a match or '?.'."

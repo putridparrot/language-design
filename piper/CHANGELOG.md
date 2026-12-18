@@ -38,6 +38,10 @@ What's new:
   Patch<Issue>, …)`. `changes.ApplyTo(issue)` gives `Ok` with the changed record, its `requires` checked again, or
   `Err` with why not. In JSON only the fields sent are set, and the OpenAPI document calls it `IssuePatch`, with no
   field required. A record that can't be patched (generic, a newtype, from a library) is PIP0416.
+- **Spreads that update a collection's item:** `{ ...board, cells[i].worker: "a", workers[name].current: i }`, through
+  an immutable collection's `SetItem` (`ImmutableList`, `ImmutableArray`, `ImmutableDictionary`), each key evaluated
+  once and updates of one item sharing a copy; `grid[r][c]: 0` goes through a collection of collections. A `List` or
+  an array, changed in place, is PIP0420.
 - **Stepped ranges:** `for i in 0..<n by 2`, and `for i in 10..0 by -1` to count down. The loop never passes its end
   and never wraps around past the type's limits. A constant step of zero is an error (PIP0418), and one worked out at
   run time throws before the loop; `by` on a collection is PIP0417. `by` is a keyword only there.

@@ -90,4 +90,71 @@ public class NestedSpreadTests
         var diagnostic = Assert.Single(Compilation.Compile(Records + "fn F(o: Order) => Order = { ...o, previous.city: \"x\" };").Diagnostics);
         Assert.StartsWith("'previous' is optional ('Address?')", diagnostic.Message);
     }
+
+    private const string Board = """
+        record Cell(state: string, worker: string, attempts: int);
+        record View(current: int, done: int);
+        record Board(job: int, cells: System.Collections.Immutable.ImmutableList<Cell>, workers: System.Collections.Immutable.ImmutableDictionary<string, View>,
+            grid: System.Collections.Immutable.ImmutableList<System.Collections.Immutable.ImmutableList<int>>, plain: System.Collections.Generic.List<Cell>);
+        record Site(name: string, board: Board);
+
+        fn Start() => Board = Board(1,
+            System.Collections.Immutable.ImmutableList.Create(Cell("idle", "", 0), Cell("idle", "", 0), Cell("idle", "", 0)),
+            System.Collections.Immutable.ImmutableDictionary.Create<string, View>().Add("a", View(-1, 0)),
+            System.Collections.Immutable.ImmutableList.Create(System.Collections.Immutable.ImmutableList.Create(1, 2), System.Collections.Immutable.ImmutableList.Create(3, 4)),
+            []);
+
+        """;
+
+    [Fact]
+    public void An_item_of_an_immutable_collection_is_changed_in_a_copy()
+    {
+        var (output, csharp) = Run(Board + """
+            fn Key(k: string) => string { PrintLine($"key {k}"); k }
+
+            fn Main() {
+                let board = Start();
+                let next = { ...board,
+                    cells[1].state: "running", cells[1].worker: "a",
+                    cells[2]: Cell("done", "b", 3),
+                    workers[Key("a")].current: 1,
+                    grid[1][0]: 30,
+                    job: 2 };
+                PrintLine(next.cells[1]);
+                PrintLine(next.cells[2]);
+                PrintLine(next.workers["a"]);
+                PrintLine($"{next.grid[1][0]} {next.grid[1][1]} {next.job}");
+                // The original is as it was, and so is an item not named.
+                PrintLine($"{board.cells[1].state} {board.workers["a"].current} {board.grid[1][0]} {next.cells[0].state}");
+                // Through a record, and from a source that isn't a variable.
+                let site = { ...Site("x", board), board.cells[0].attempts: 9 };
+                PrintLine(site.board.cells[0]);
+            }
+            """);
+        Assert.Equal("""
+            key a
+            Cell { state = running, worker = a, attempts = 0 }
+            Cell { state = done, worker = b, attempts = 3 }
+            View { current = 1, done = 0 }
+            30 4 2
+            idle -1 3 idle
+            Cell { state = idle, worker = , attempts = 9 }
+
+            """, output);
+        // Updates of one item share its copy, and of one collection a SetItem each.
+        Assert.Contains(".SetItem(", csharp);
+        Assert.Contains("with { state = \"running\", worker = \"a\" }", csharp);
+    }
+
+    [Theory]
+    [InlineData("{ ...b, plain[0].state: \"x\" }", "PIP0420")]           // a List changes in place, so has no changed copy
+    [InlineData("{ ...b, job[0]: 1 }", "PIP0420")]
+    [InlineData("{ ...b, cells[0]: Cell(\"b\", \"\", 2), cells[0].state: \"c\" }", "PIP0308")]
+    [InlineData("{ ...b, cells: b.cells, cells[0].state: \"c\" }", "PIP0308")]
+    [InlineData("{ ...b, cells[0] }", "PIP0515")]
+    [InlineData("{ ...b, cells[0].nope: 1 }", "PIP0212")]
+    public void An_item_that_cant_be_updated_is_an_error(string spread, string code)
+    {
+        Assert.Contains(code, Codes(Board + $"fn F(b: Board) => Board = {spread};"));
+    }
 }

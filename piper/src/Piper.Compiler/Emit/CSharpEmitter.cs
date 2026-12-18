@@ -2608,9 +2608,11 @@ public sealed partial class CSharpEmitter
 
         public string Declare(Symbol variable)
         {
-            var name = variable.Name;
+            // The compiler's own variables have names no program can write (`spread#0`); in C#, `spread`, made unique.
+            var stem = variable.Name.IndexOf('#') is var hash and > 0 ? variable.Name[..hash] : variable.Name;
+            var name = stem;
             for (int n = 1; !_used.Add(name); n++)
-                name = $"{variable.Name}_{n}";
+                name = $"{stem}_{n}";
             _names[variable] = name;
             return name;
         }

@@ -84,10 +84,9 @@ fn TakeWork(board: Board, worker: string, now: DateTime) => (board: Board, assig
         return (known, Assignment.Wait);
     }
     let cell = known.cells[id];
-    let seen = known.workers[worker];
     let next = { ...known,
-        cells: known.cells.SetItem(id, Cell("running", worker, cell.attempts + 1, now, 0L)),
-        workers: known.workers.SetItem(worker, { ...seen, current: id }),
+        cells[id]: Cell("running", worker, cell.attempts + 1, now, 0L),
+        workers[worker].current: id,
         retried: if again { known.retried + 1 } else { known.retried } };
     (next, Assignment.Work(Chunk(known.job, id, known.spec.scenarios, ChunkSeed(known.spec.seed, id))))
 }

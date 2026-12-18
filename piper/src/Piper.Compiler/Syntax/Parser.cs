@@ -2497,7 +2497,7 @@ public sealed partial class Parser
 
     /// <summary>
     /// recordSpread = "{" "..." expression { "," fieldUpdate } [ "," ] "}" ;
-    /// fieldUpdate  = IDENT { "." IDENT } [ ":" expression ] ;   (* `height` alone is `height: height` *)
+    /// fieldUpdate  = IDENT { "." IDENT | "[" expression "]" } [ ":" expression ] ;   (* `height` alone is `height: height` *)
     /// </summary>
     private RecordSpreadExpressionSyntax ParseRecordSpread()
     {
@@ -2511,12 +2511,28 @@ public sealed partial class Parser
             if (Current.Kind == TokenKind.CloseBrace)
                 break;
             var name = Expect(TokenKind.Identifier);
-            // `address.city: "Leeds"` changes a field of a record within the record.
+            // `address.city: "Leeds"` changes a field of a record within the record, and `cells[i].worker: "a"` an
+            // item of a collection within it.
             var path = ImmutableArray.CreateBuilder<Token>();
-            while (Current.Kind == TokenKind.Dot)
+            var tail = ImmutableArray.CreateBuilder<SpreadStepSyntax>();
+            while (Current.Kind is TokenKind.Dot or TokenKind.OpenBracket)
             {
-                NextToken();
-                path.Add(Expect(TokenKind.Identifier));
+                var start = NextToken();
+                if (start.Kind == TokenKind.OpenBracket)
+                {
+                    var index = ParseExpression();
+                    var close = Expect(TokenKind.CloseBracket);
+                    tail.Add(new SpreadStepSyntax(TextSpan.FromBounds(start.Span.Start, close.Span.End), null, index));
+                }
+                else if (tail.Count == 0)
+                {
+                    path.Add(Expect(TokenKind.Identifier));
+                }
+                else
+                {
+                    var field = Expect(TokenKind.Identifier);
+                    tail.Add(new SpreadStepSyntax(TextSpan.FromBounds(start.Span.Start, field.Span.End), field, null));
+                }
             }
             ExpressionSyntax? value = null;
             if (Current.Kind == TokenKind.Colon)
@@ -2524,7 +2540,7 @@ public sealed partial class Parser
                 NextToken();
                 value = ParseExpression();
             }
-            updates.Add(new FieldUpdateSyntax(SpanFrom(name), name, value) { Path = path.ToImmutable() });
+            updates.Add(new FieldUpdateSyntax(SpanFrom(name), name, value) { Path = path.ToImmutable(), Tail = tail.ToImmutable() });
         }
         Expect(TokenKind.CloseBrace);
         return new RecordSpreadExpressionSyntax(SpanFrom(open), source, updates.ToImmutable());

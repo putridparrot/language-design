@@ -112,7 +112,9 @@ them too.
   fail (and leave the check out), and warn where a `requires` must fail on some path. A light refinement type, with
   nothing new to write: newtypes and their `requires` are the refinements.
 - ~~**Nested updates in a spread:** `{ ...order, address.city: "Leeds" }`~~, done: through records to any depth,
-  updates along one path sharing a copy. Still to come: `{ ...board, cells[i].worker: "a" }` for a list's item.
+  updates along one path sharing a copy, ~~and `{ ...board, cells[i].worker: "a" }` for a collection's item~~,
+  done: through an immutable collection's `SetItem` (apps/grid's board uses it). A `List` or an array, changed in
+  place, can't be (PIP0420).
 - ~~**String-literal enums:**~~ done, as `enum Swap { InnerHtml = "innerHTML", OuterHtml = "outerHTML", None = "none" }`:
   named variants with a text each, so they can be matched by name. Still to come: the markup completion's values
   could come from them.

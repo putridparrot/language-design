@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Piper.Plugins;
 using Piper.Syntax;
 using Piper.Text;
 
@@ -109,17 +110,178 @@ public sealed partial class Binder
         }
 
         // `address.city: x` reads the source's address to copy it, so a source that isn't a variable is held in one,
-        // to be evaluated once.
+        // to be evaluated once. So is one with an item to update (`cells[i]: x`), which the update reads by name.
         BoundVariableDeclaration? held = null;
         var receiver = source;
-        if (syntax.Updates.Any(u => !u.Path.IsEmpty) && source is not BoundVariableExpression)
+        var updates = syntax.Updates;
+        bool items = updates.Any(u => !u.Tail.IsEmpty);
+        if ((updates.Any(u => !u.Path.IsEmpty) && source is not BoundVariableExpression) || items)
         {
-            var variable = new VariableSymbol("spread", source.Type, isMutable: false, VariableKind.Temporary);
+            var variable = new VariableSymbol(items ? $"spread#{_spreadNames++}" : "spread", source.Type, isMutable: false, VariableKind.Temporary);
             held = new BoundVariableDeclaration(variable, source);
             receiver = new BoundVariableExpression(variable);
         }
-        var copy = BindSpreadUpdates(receiver, record, [.. syntax.Updates.Select(u => (u, 0))]);
-        return held is null ? copy : new BoundBlockExpression([held], copy, copy.Type);
+        var outer = _scope;
+        if (items)
+        {
+            _scope = new Scope(outer);
+            _scope.TryDeclare(held!.Variable);
+            updates = WithItemUpdates(updates, held.Variable.Name);
+        }
+        try
+        {
+            var copy = BindSpreadUpdates(receiver, record, [.. updates.Select(u => (u, 0))]);
+            return held is null ? copy : new BoundBlockExpression([held], copy, copy.Type);
+        }
+        finally
+        {
+            _scope = outer;
+        }
+    }
+
+    /// <summary>The names of the variables a spread updating items holds its source, keys and collections in, which no program can write.</summary>
+    private int _spreadNames;
+
+    /// <summary>
+    /// <paramref name="updates"/> with those of a collection's items (<c>cells[i].worker: "a"</c>) made updates of the
+    /// collection's field, to a copy with the items changed by its <c>SetItem</c>, as an immutable collection is
+    /// changed: <c>cells: { let k = i; source.cells.SetItem(k, { ...source.cells[k], worker: "a" }) }</c>. Updates of one
+    /// collection share a copy, and of one item (by the same key, as written) a copy of the item. Each item is read from
+    /// the collection as the spread found it. <paramref name="source"/> names the variable holding the spread's source.
+    /// </summary>
+    private ImmutableArray<FieldUpdateSyntax> WithItemUpdates(ImmutableArray<FieldUpdateSyntax> updates, string source)
+    {
+        var result = new List<FieldUpdateSyntax>();
+        var done = new HashSet<string>();
+        foreach (var update in updates)
+        {
+            if (update.Tail.IsEmpty)
+            {
+                result.Add(update);
+                continue;
+            }
+            // The collection's field, by its path: every update of an item of it, wherever written, goes in one.
+            string Where(FieldUpdateSyntax u) => string.Join(".", [u.Name.Text, .. u.Path.Select(p => p.Text)]);
+            var where = Where(update);
+            if (!done.Add(where))
+                continue;
+            var group = updates.Where(u => !u.Tail.IsEmpty && Where(u) == where).ToList();
+
+            // The collection as the spread found it: `source.cells`, written by the compiler.
+            ExpressionSyntax collection = Name(source, update.Name.Span);
+            foreach (var field in (Token[])[update.Name, .. update.Path])
+                collection = new MemberAccessExpressionSyntax(field.Span, collection, field with { IsGenerated = true });
+
+            var trialType = TypeSymbol.Error;
+            TrialDiagnostics(() => trialType = BindExpression(collection).Type);
+            if (trialType != TypeSymbol.Error && !UpdatesItems(trialType))
+            {
+                _diagnostics.ReportCantUpdateItem(update.Tail[0].Span, where, trialType);
+                foreach (var other in group)
+                    BindItemUpdateForDiagnostics(other.Tail, other.Value);
+                continue;
+            }
+            var value = ItemsUpdated(collection, [.. group.Select(u => (u.Tail, u.Value, u.Span))], update.Span);
+            result.Add(new FieldUpdateSyntax(update.Span, update.Name, value) { Path = update.Path });
+        }
+        return [.. result];
+    }
+
+    /// <summary>
+    /// <paramref name="collection"/> with the items the <paramref name="updates"/> name (each path starting with its
+    /// index) changed: a block that takes each key once and calls <c>SetItem</c> for each item, in the order written.
+    /// </summary>
+    private ExpressionSyntax ItemsUpdated(
+        ExpressionSyntax collection, List<(ImmutableArray<SpreadStepSyntax> Tail, ExpressionSyntax? Value, TextSpan Span)> updates, TextSpan span)
+    {
+        var template = new SyntaxTemplate(span);
+        var statements = ImmutableArray.CreateBuilder<StatementSyntax>();
+        ExpressionSyntax current = collection;
+        foreach (var item in updates.GroupBy(u => _file.Source.ToString(u.Tail[0].Index!.Span)))
+        {
+            var members = item.ToList();
+            var key = $"spread#{_spreadNames++}";
+            statements.Add(template.Statement("let $key = $index;", ("key", key), ("index", members[0].Tail[0].Index!)));
+            // The item as the collection held it, `collection[key]`.
+            var read = new IndexExpressionSyntax(span, SyntaxTemplate.Generated(collection), [Name(key, span)]);
+            var rests = members.Select(m => (Tail: m.Tail[1..], m.Value, m.Span)).ToList();
+
+            ExpressionSyntax? changed;
+            if (rests.FindIndex(r => r.Tail.IsEmpty) is var whole and >= 0)
+            {
+                // The whole item replaced: then nothing else of it can be.
+                foreach (var other in rests.Where((_, i) => i != whole))
+                {
+                    _diagnostics.ReportFieldUpdatedTwice(other.Span, $"{Text(collection)}[{item.Key}]");
+                    BindItemUpdateForDiagnostics(other.Tail, other.Value);
+                }
+                changed = rests[whole].Value;
+                if (changed is null)
+                    _diagnostics.ReportNestedUpdateNeedsValue(rests[whole].Span, $"{Text(collection)}[{item.Key}]");
+            }
+            else if (rests.All(r => r.Tail[0].Index is not null))
+            {
+                // An item that's a collection: `rows[r][c]: x`.
+                changed = ItemsUpdated(read, rests, span);
+            }
+            else
+            {
+                // An item that's a record: a spread of it, whose updates may update items in turn.
+                var fields = rests.Where(r => r.Tail[0].Field is not null).Select(r =>
+                {
+                    var path = r.Tail.Skip(1).TakeWhile(s => s.Field is not null).Select(s => s.Field!).ToImmutableArray();
+                    return new FieldUpdateSyntax(r.Span, r.Tail[0].Field!, r.Value) { Path = path, Tail = r.Tail[(1 + path.Length)..] };
+                }).ToImmutableArray();
+                foreach (var other in rests.Where(r => r.Tail[0].Field is null))
+                {
+                    _diagnostics.ReportFieldUpdatedTwice(other.Span, $"{Text(collection)}[{item.Key}]");
+                    BindItemUpdateForDiagnostics(other.Tail, other.Value);
+                }
+                changed = new RecordSpreadExpressionSyntax(span, read, fields);
+            }
+            if (changed is null)
+                continue;
+            var next = $"spread#{_spreadNames++}";
+            statements.Add(template.Statement("let $next = $items.SetItem($key, $item);",
+                ("next", next), ("items", SyntaxTemplate.Generated(current)), ("key", key), ("item", changed)));
+            current = Name(next, span);
+        }
+        return new BlockExpressionSyntax(span, statements.ToImmutable(), current);
+
+        string Text(ExpressionSyntax e) => e switch
+        {
+            MemberAccessExpressionSyntax member => member.Target is NameExpressionSyntax { Identifier.Text: var t } && t.StartsWith("spread#")
+                ? member.Member.Text
+                : $"{Text(member.Target)}.{member.Member.Text}",
+            IndexExpressionSyntax index => $"{Text(index.Target)}[…]",
+            _ => "",
+        };
+    }
+
+    /// <summary>A name the compiler wrote, for one of its own variables.</summary>
+    private static NameExpressionSyntax Name(string name, TextSpan span) =>
+        new(span, new Token(TokenKind.Identifier, span, name, null) { IsGenerated = true });
+
+    /// <summary>
+    /// Whether a spread can update an item of a <paramref name="type"/>: one with an indexer and a <c>SetItem</c> that
+    /// gives a changed copy, as .NET's immutable collections have (<c>ImmutableList</c>, <c>ImmutableArray</c>,
+    /// <c>ImmutableDictionary</c>).
+    /// </summary>
+    private static bool UpdatesItems(TypeSymbol type) =>
+        (type.OriginalDefinition as ClrTypeSymbol ?? type as ClrTypeSymbol)?.Type
+            .GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+            .Any(m => m.Name == "SetItem" && m.GetParameters().Length == 2) == true;
+
+    /// <summary>Binds what an item update that goes nowhere holds, for its own errors: its indexes and value.</summary>
+    private void BindItemUpdateForDiagnostics(ImmutableArray<SpreadStepSyntax> tail, ExpressionSyntax? value)
+    {
+        foreach (var step in tail)
+        {
+            if (step.Index is { } index)
+                BindExpression(index);
+        }
+        if (value is not null)
+            BindExpression(value);
     }
 
     /// <summary>

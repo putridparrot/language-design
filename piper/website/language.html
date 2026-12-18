@@ -272,13 +272,17 @@ record struct Vec(x: double, y: double);   // a value type: copied, and allocate
 record Pair&lt;A, B&gt;(first: A, second: B);    // generic
 </code></pre>
 
-<p>A spread can change a field of a record inside the record, copying each record along the way:</p>
+<p>A spread can change a field of a record inside the record, copying each record along the way, or an item of an
+immutable collection inside it:</p>
 
 <pre><code class="lang-piper">
 record Address(street: string, city: string);
 record Order(id: int, address: Address);
 
 let moved = { ...order, address.city: "Leeds" };   // { ...order, address: { ...order.address, city: "Leeds" } }
+
+record Board(cells: ImmutableList&lt;Cell&gt;);
+let next = { ...board, cells[i].worker: "a" };     // cells: board.cells.SetItem(i, { ...board.cells[i], worker: "a" })
 </code></pre>
 
 <p>Add methods to a record with <a href="#traits-and-extend"><code>extend</code></a>. Records can also have
