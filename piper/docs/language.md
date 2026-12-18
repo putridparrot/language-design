@@ -66,7 +66,7 @@ property        = "prop" ( IDENT | "this" "[" parameters "]" )                  
 accessor        = [ "private" | "protected" ] ( "get" | "set" | "init" ) ( ";" | "=" expression ";" | block ) ;   (* prop, get, set and init are keywords only here *)
 constructor     = IDENT "(" [ parameters ] ")" [ ":" "this" "(" [ arguments ] ")" ] block ;   (* IDENT is the class's name *)
 requires        = "requires" condition { "," condition } ;    (* condition: an expression without assignment, of type bool *)
-ensures         = "ensures" condition { "," condition } ;     (* "result" is what the function returns; "ensures" is a keyword only here *)
+ensures         = "ensures" condition { "," condition } ;     (* "result" is what the function returns, and old(e) e's value when it started; "ensures" is a keyword only here *)
 condition       = expression [ "else" expression ] ;           (* else: the message when it fails, a string *)
 enum            = "enum" IDENT [ typeParameters ] "{" [ variant { "," variant } [ "," ] ] "}" ;
 variant         = IDENT [ "(" [ parameters ] ")" ] [ "=" STRING ] ;
@@ -2045,9 +2045,16 @@ class Grid(width: int, height: int) requires width > 0, height > 0 { … }
 
   class Counter() {
       public mut count = 0;
-      fn Add(n: int) ensures count >= n { count += n; }
+      fn Add(n: int) ensures count == old(count) + n { count += n; }
   }
   ```
+
+  `old(expression)`, as Eiffel's, is the expression's value when the function started: it's worked out then, after
+  the `requires` are checked, and kept for the check. It can name the parameters, `this` and its members, but not
+  `result` or what the condition itself binds (with `is`), and can't hold another `old`. It keeps a value, so for a
+  list it's the same list: compare what's about it (`old(xs.Count)`) rather than the list itself. A failure shows the
+  old values too: `Postcondition failed: count == old(count) + n (n = 1, old(count) = 5)`. In an `ensures`, `old(…)`
+  always means this (anywhere else it's an error, PIP0341, unless the program has an `old` of its own).
 
   They're checked wherever the function returns: its last value, each `return`, an early return by `?`, and falling
   off the end of one that returns nothing. A broken one is the function's own mistake, not its caller's, so it throws
@@ -2058,8 +2065,7 @@ class Grid(width: int, height: int) requires width > 0, height > 0 { … }
   have them (PIP0341), and a parameter can't be named `result` in a function that has them.
   A trait method's `ensures` hold for every implementation, which checks them as it does the trait's `requires`, and
   may promise more of its own: that breaks no caller.
-- **Not yet:** enum variants and lambdas can't have `requires` clauses, and an `ensures` can't refer to a value as it
-  was when the function started (Eiffel's `old`).
+- **Not yet:** enum variants and lambdas can't have `requires` clauses.
 
 ### Tests
 

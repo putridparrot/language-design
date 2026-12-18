@@ -161,6 +161,100 @@ public class PostconditionTests
     }
 
     [Fact]
+    public void Old_is_the_value_when_the_function_started()
+    {
+        var output = Run("""
+            class Counter {
+                mut count: int = 0;
+                fn Add(n: int) requires n >= 0 ensures count == old(count) + n { count += n; }
+                fn Broken(n: int) ensures count == old(count) + n { count += n + 1; }
+                fn Count() => int = count;
+            }
+
+            fn Push(xs: List<int>, x: int) ensures xs.Count == old(xs.Count) + 1, xs[xs.Count - 1] == x { xs.Add(x); }
+
+            fn Main() {
+                let c = Counter();
+                c.Add(2);
+                c.Add(3);
+                PrintLine(c.Count());
+                Try(() => { c.Broken(1); });
+                // Its requires are checked first, so old(…) can rely on them.
+                let minus = int.Parse("-1");
+                try { c.Add(minus); } catch (e: System.ArgumentException) { PrintLine(e.Message.Split(" (Parameter")[0]); }
+                let xs: List<int> = [1];
+                Push(xs, 5);
+                PrintLine(xs.Count);
+            }
+            """ + Try);
+        Assert.Equal("""
+            5
+            Postcondition failed: count == old(count) + n (n = 1, old(count) = 5)
+            Precondition failed: n >= 0 (n = -1)
+            2
+
+            """, output);
+    }
+
+    [Fact]
+    public void Old_works_in_async_functions_and_trait_methods()
+    {
+        var output = Run("""
+            using System.Threading.Tasks;
+
+            trait Stack {
+                fn Push(x: int) ensures Size() == old(Size()) + 1;
+                fn Size() => int;
+            }
+
+            class Doubles : Stack {
+                mut items: List<int> = [];
+                fn Push(x: int) { items.Add(x); items.Add(x); }
+                fn Size() => int = items.Count;
+            }
+
+            class Account {
+                mut balance: int = 10;
+                async fn Withdraw(n: int) => Task<int> ensures result == old(balance) - n {
+                    await Task.Yield();
+                    balance -= n;
+                    balance
+                }
+            }
+
+            async fn Main() {
+                PrintLine(await Account().Withdraw(3));
+                let s: Stack = Doubles();
+                Try(() => { s.Push(1); });
+            }
+            """ + Try);
+        Assert.Equal("""
+            7
+            Postcondition failed: Size() == old(Size()) + 1 (old(Size()) = 0)
+
+            """, output);
+    }
+
+    [Theory]
+    [InlineData("fn F(x: int) => int ensures result > old(result) = x;", "before there's a 'result'")]
+    [InlineData("fn F(x: int) => int ensures old(old(x)) == x = x;", "can't hold another old")]
+    [InlineData("fn F(x: int) => int requires old(x) > 0 = x;", "only be used in an 'ensures'")]
+    [InlineData("fn F(x: int) => int = old(x);", "only be used in an 'ensures'")]
+    [InlineData("fn F(x: int) => int ensures old(x, x) == 1 = x;", "takes one value")]
+    public void Old_out_of_place_is_an_error(string program, string message)
+    {
+        var error = Assert.Single(Compilation.Compile(program).Diagnostics);
+        Assert.Equal("PIP0341", error.Code);
+        Assert.Contains(message, error.Message);
+    }
+
+    [Fact]
+    public void Old_is_still_a_name_outside_ensures()
+    {
+        Assert.Equal("2\n", Run("fn old(x: int) => int = x - 1;\nfn Main() { PrintLine(old(3)); }"));
+    }
+
+    [Fact]
     public void Ensures_is_still_a_name_elsewhere()
     {
         Assert.Empty(Compilation.Compile("fn ensures(ensures: int) => int = ensures; fn Main() { let ensures = ensures(1); }").Diagnostics);

@@ -1671,8 +1671,8 @@ public sealed partial class Binder
 
         _scope = file.Scope;
         _return = null;
-        if (!function.Preconditions.IsEmpty)
-            body = new BoundBlockExpression([.. PreconditionChecks(function), .. body.Statements], body.Trailing, body.Type);
+        if (!function.Preconditions.IsEmpty || function.Postconditions.Any(c => !c.Olds.IsEmpty))
+            body = new BoundBlockExpression([.. PreconditionChecks(function), .. OldValues(function), .. body.Statements], body.Trailing, body.Type);
         return new BoundFunction(function, body, declaration.ExpressionBody is not null);
     }
 

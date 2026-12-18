@@ -58,8 +58,8 @@ them too.
 - **More contracts:** ~~`requires` on trait methods (implementations must not demand more than the trait does)~~,
   done (see [Preconditions and invariants](language.md#preconditions-and-invariants)): every implementation checks
   the trait's, and one of its own is PIP0415. ~~Postconditions (`ensures result >= 0`)~~, done: checked at every
-  return, inherited from a trait's method. Still to come: invariants on enum variants, and `old(expression)` in an
-  `ensures`, for a value as it was when the function started (`ensures count == old(count) + n`).
+  return, inherited from a trait's method. ~~`old(expression)` in an `ensures`~~, done: the value when the function
+  started (`ensures count == old(count) + n`). Still to come: invariants on enum variants.
 - ~~**Obsolete warnings for setting obsolete .NET properties and subscribing to obsolete events**~~, done: and a
   getter or setter obsolete on its own is reported where it's used. Still to come: attributes on Piper's own events
   (PIP0109 today), so they can be obsolete too.

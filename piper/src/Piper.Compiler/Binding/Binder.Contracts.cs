@@ -171,12 +171,69 @@ public sealed partial class Binder
             if (function.Parameters.FirstOrDefault(p => p.Name == "result") is not null && origin.Symbol == function)
                 _diagnostics.ReportInvalidRequires(conditions[0].Span, "'result' in an 'ensures' clause is what the function returns, so a parameter can't also be named 'result'; rename it.");
         }
-        var scope = new Scope(ContractScope(origin, names, function));
+        // `old(…)` is bound where the function starts: over its parameters and `this`, without `result`.
+        var start = ContractScope(origin, names, function);
+        var scope = new Scope(start);
         if (function.Result is { } result)
             scope.TryDeclare(result);
         ImmutableArray<VariableSymbol> variables = function.Result is { } named ? [named, .. function.Parameters] : function.Parameters;
-        return BindConditions(conditions, scope, variables, function.Result is null ? names : ["result", .. names]);
+        var outer = (_olds, _oldScope);
+        (_olds, _oldScope) = ([], start);
+        try
+        {
+            return BindConditions(conditions, scope, variables, function.Result is null ? names : ["result", .. names]);
+        }
+        finally
+        {
+            (_olds, _oldScope) = outer;
+        }
     }
+
+    /// <summary>While an <c>ensures</c> is bound: its <c>old(…)</c> values so far, and the scope they're bound in.</summary>
+    private List<(VariableSymbol Variable, BoundExpression Value, string Text)>? _olds;
+
+    private Scope? _oldScope;
+
+    /// <summary>
+    /// <c>old(count)</c> in an <c>ensures</c>: the value <c>count</c> had when the function started, kept in a variable
+    /// set then. It can't name <c>result</c>, which doesn't exist yet, or what the condition binds.
+    /// </summary>
+    private BoundExpression BindOld(CallExpressionSyntax syntax)
+    {
+        var argument = syntax.Arguments[0];
+        // `result` the function's, not a name the start can see (a field called result, say).
+        if (SyntaxWalker.DescendantsAndSelf(argument).Any(n => n is NameExpressionSyntax { Identifier.Text: "result" }) &&
+            _oldScope!.Lookup("result") is null && _scope.Lookup("result") is not null)
+        {
+            _diagnostics.ReportInvalidRequires(argument.Span, "old(…) is a value from when the function started, before there's a 'result'.");
+            return new BoundErrorExpression();
+        }
+        if (SyntaxWalker.DescendantsAndSelf(argument).Any(n => n is CallExpressionSyntax { Callee: NameExpressionSyntax { Identifier.Text: "old" } }))
+        {
+            _diagnostics.ReportInvalidRequires(argument.Span, "old(…) can't hold another old(…): it's already the value from when the function started.");
+            return new BoundErrorExpression();
+        }
+        var outer = _scope;
+        _scope = _oldScope!;
+        BoundExpression value;
+        try
+        {
+            value = RequireValue(BindExpression(argument), argument.Span);
+        }
+        finally
+        {
+            _scope = outer;
+        }
+        if (value.Type == TypeSymbol.Error)
+            return value;
+        var variable = new VariableSymbol("old", value.Type, isMutable: false, VariableKind.Local);
+        _olds!.Add((variable, value, $"old({_file.Source.ToString(argument.Span)})"));
+        return new BoundVariableExpression(variable);
+    }
+
+    /// <summary>The declarations of a function's <c>old(…)</c> values, put where it starts, after its <c>requires</c> checks.</summary>
+    private static IEnumerable<BoundStatement> OldValues(FunctionSymbol function) =>
+        function.Postconditions.SelectMany(c => c.Olds).Select(old => (BoundStatement)new BoundVariableDeclaration(old.Variable, old.Value));
 
     /// <summary>A condition's text with its parameters' names replaced by their positions, to compare conditions on methods whose parameters are named differently.</summary>
     private static string Normalized(string text, ImmutableArray<VariableSymbol> parameters)
@@ -221,6 +278,7 @@ public sealed partial class Binder
             var (syntax, messageSyntax) = written is ContractMessageSyntax withMessage ? (withMessage.Condition, withMessage.Message) : (written, null);
             // Like an if's condition, it can bind with `is` (`i is Some(v) && v > 0`), in a scope of its own.
             _scope = new Scope(scope);
+            _olds?.Clear();
             var condition = BindCondition(syntax, allowPatternBindings: true);
             var text = _file.Source.ToString(syntax.Span);
             string NameOf(VariableSymbol v) => names is not null && variables.IndexOf(v) is >= 0 and var at && at < names.Count ? names[at] : v.Name;
@@ -229,12 +287,16 @@ public sealed partial class Binder
             var mentioned = variables.Where(v => PrintsValue(v.Type) && Mentions(v)).ToImmutableArray();
             // `else "…"`: a string, in the condition's scope (it can name the fields or parameters, as in $"… {price}").
             var message = messageSyntax is null ? null : Convert(RequireValue(BindExpression(messageSyntax, TypeSymbol.String), messageSyntax.Span), TypeSymbol.String, messageSyntax.Span);
-            contracts.Add(new BoundContract(condition, text, mentioned, syntax.Span)
+            // And the old values it compares with, as `old(count) = 3`.
+            var olds = _olds is null ? [] : _olds.ToList();
+            var shownOlds = olds.Where(o => PrintsValue(o.Variable.Type)).ToList();
+            contracts.Add(new BoundContract(condition, text, [.. mentioned, .. shownOlds.Select(o => o.Variable)], syntax.Span)
             {
                 Message = message,
                 Subject = variables.Where(Mentions).ToList() is [var only] ? only.Name : null,
                 Uses = [.. variables.Where(Mentions).Select(v => v.Name)],
-                MentionedNames = [.. mentioned.Select(NameOf)],
+                MentionedNames = [.. mentioned.Select(NameOf), .. shownOlds.Select(o => o.Text)],
+                Olds = [.. olds.Select(o => (o.Variable, o.Value))],
             });
         }
         _scope = outer;
