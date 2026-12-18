@@ -86,7 +86,11 @@ public sealed record TestDeclarationSyntax(TextSpan Span, Token Name, string Tes
 /// <c>[Obsolete("Use area")]</c>: a .NET attribute, with constant <see cref="Arguments"/> for its constructor followed
 /// by any <c>Name = value</c> assignments to its properties, as in C#.
 /// </summary>
-public sealed record AttributeSyntax(TextSpan Span, QualifiedNameSyntax Name, ImmutableArray<ExpressionSyntax> Arguments) : SyntaxNode(Span);
+public sealed record AttributeSyntax(TextSpan Span, QualifiedNameSyntax Name, ImmutableArray<ExpressionSyntax> Arguments) : SyntaxNode(Span)
+{
+    /// <summary>The explicit target of <c>[return: NotNull]</c>, shared by every attribute in its brackets; null for the default.</summary>
+    public Token? Target { get; init; }
+}
 
 /// <summary>
 /// A function or method. At most one of <see cref="BlockBody"/> and <see cref="ExpressionBody"/> is set;
@@ -781,14 +785,22 @@ public sealed record IdentifierPatternSyntax(TextSpan Span, Token Identifier) : 
 
 /// <summary>
 /// <c>Circle(r)</c>, <c>Shape.Circle(r)</c>, <c>Shape.Empty</c> or a record deconstruction <c>Point(x, 0)</c>.
-/// <see cref="Qualifier"/> is the enum name when written.
+/// <see cref="Qualifier"/> is the enum name when written (or the namespace or class of a record or constant:
+/// <c>Geometry.Point(x, y)</c>, <c>Limits.Max</c>).
 /// </summary>
 public sealed record ConstructorPatternSyntax(
     TextSpan Span,
     Token? Qualifier,
     Token Name,
     ImmutableArray<PatternSyntax> Arguments,
-    bool HasArgumentList) : PatternSyntax(Span);
+    bool HasArgumentList) : PatternSyntax(Span)
+{
+    /// <summary>
+    /// The namespace written before <see cref="Qualifier"/>: <c>Library.Loans</c> in
+    /// <c>Library.Loans.LoanError.UnknownBook(code)</c>. Empty when there is none.
+    /// </summary>
+    public ImmutableArray<Token> Namespace { get; init; } = [];
+}
 
 /// <summary><see cref="Value"/> already includes a leading minus sign, if any.</summary>
 public sealed record LiteralPatternSyntax(TextSpan Span, Token Literal, object? Value) : PatternSyntax(Span);
@@ -822,7 +834,11 @@ public sealed record SlicePatternSyntax(TextSpan Span, Token? Name) : PatternSyn
 /// (C#'s property pattern). <see cref="Name"/> is null for the last form, which matches the value's own type.
 /// </summary>
 public sealed record PropertyPatternSyntax(TextSpan Span, Token? Qualifier, Token? Name, ImmutableArray<PropertySubpatternSyntax> Properties)
-    : PatternSyntax(Span);
+    : PatternSyntax(Span)
+{
+    /// <summary>The namespace written before <see cref="Qualifier"/> (<c>Shapes</c> in <c>Shapes.Shape.Rect { w: 1.0 }</c>).</summary>
+    public ImmutableArray<Token> Namespace { get; init; } = [];
+}
 
 /// <summary><c>x: 0</c> in a property pattern.</summary>
 public sealed record PropertySubpatternSyntax(TextSpan Span, Token Name, PatternSyntax Pattern) : SyntaxNode(Span);

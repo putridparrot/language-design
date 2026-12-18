@@ -205,8 +205,8 @@ public sealed partial class Binder
         {
             case IdentifierPatternSyntax { IsBinding: false, Identifier: { IsMissing: false } name }:
                 return _scope.Lookup(name.Text) as ConstantSymbol;
-            case ConstructorPatternSyntax { HasArgumentList: false, Qualifier: { IsMissing: false } qualifier, Name: { IsMissing: false } name }:
-                return _scope.Lookup(qualifier.Text) switch
+            case ConstructorPatternSyntax { HasArgumentList: false, Qualifier: { IsMissing: false } qualifier, Name: { IsMissing: false } name } constructor:
+                return ResolvePatternQualifier(constructor.Namespace, qualifier, use: false) switch
                 {
                     NamespaceSymbol @namespace => MemberOf(@namespace, name.Text) as ConstantSymbol,
                     ClassSymbol @class => FindConstant(@class, name.Text),
@@ -226,7 +226,7 @@ public sealed partial class Binder
             return;
         }
         var qualified = (ConstructorPatternSyntax)syntax;
-        Record(qualified.Qualifier!, _scope.Lookup(qualified.Qualifier!.Text));
+        Record(qualified.Qualifier!, ResolvePatternQualifier(qualified.Namespace, qualified.Qualifier!, use: true));
         if (constant.Owner is null)
             Record(qualified.Name, constant);
         else

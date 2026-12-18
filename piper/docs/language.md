@@ -1,5 +1,8 @@
 # The Piper language (milestone 8)
 
+Piper is an experimental language: a place to try out ideas from other languages and see how they fit together on
+.NET. It isn't stable, so things may change between versions.
+
 Piper is a small, C-style, expression-oriented language that transpiles to C#. It borrows
 immutable-by-default bindings, block expressions, enums (sum types), exhaustive `match` and traits
 from Rust, `let` and retroactive `extend` from Swift, `mut` from Rust, and records, generics, string
@@ -43,7 +46,8 @@ pluginDeclaration = KEYWORD … ;                               (* a plugin's sy
 test            = [ "async" ] "test" STRING [ "for" "(" property { "," property } ")" [ "runs" INT ] { requires } ]
                   [ "simulate" [ "runs" INT ] ] block ;   (* run by piper test, left out of other builds; "runs" after "simulate" only without "for" *)
 property        = IDENT ":" type [ "in" expression ] ;          (* a property test's input: from a range, a collection, or its type *)
-attributes      = { "[" attribute { "," attribute } [ "," ] "]" } ;
+attributes      = { "[" [ attributeTarget ":" ] attribute { "," attribute } [ "," ] "]" } ;
+attributeTarget = "method" | "return" | "type" | "property" | "field" | "param" ;   (* for the brackets' attributes *)
 attribute       = qualifiedName [ "(" [ expression { "," expression } [ "," ] ] ")" ] ;   (* constants, then Name = value *)
 
 function        = [ "static" ] [ "async" ] ( "fn" IDENT [ typeParameters ] | "operator" ( "+" | "-" | "*" | "/" | "%" ) ) "(" [ parameters ] ")" [ "=>" type ]
@@ -148,14 +152,14 @@ primaryPattern  = "_"                                         (* wildcard *)
                 | "(" pattern "," pattern { "," pattern } ")"     (* tuple *)
                 | IDENT                                       (* fieldless variant, else a binding *)
                 | ( IDENT | "_" ) ":" type                     (* type test: c: Circle *)
-                | [ IDENT "." ] IDENT [ "(" [ pattern { "," pattern } [ "," ] ] ")" ]   (* variant / record *)
-                | [ [ IDENT "." ] IDENT ] properties                      (* property pattern *)
+                | { IDENT "." } IDENT [ "(" [ pattern { "," pattern } [ "," ] ] ")" ]   (* variant / record, perhaps qualified: Shape.Circle(r), Library.Loans.LoanError.UnknownBook(c) *)
+                | [ { IDENT "." } IDENT ] properties                      (* property pattern *)
                 | "[" [ listElement { "," listElement } [ "," ] ] "]"     (* list pattern *)
                 | ( "<" | "<=" | ">" | ">=" ) constantPattern              (* relational pattern *)
                 | constantPattern [ ( ".." | "..<" ) constantPattern ] ;
 properties      = "{" [ IDENT ":" pattern { "," IDENT ":" pattern } [ "," ] ] "}" ;
 listElement     = pattern | "..." [ IDENT ] ;
-constantPattern = literalPattern | IDENT [ "." IDENT ] ;      (* a literal, or a const's name *)
+constantPattern = literalPattern | IDENT { "." IDENT } ;      (* a literal, or a const's name: Max, Limits.Max, Shop.Limits.Max *)
 literalPattern  = [ "-" ] ( INT | DOUBLE ) | CHAR | STRING | "true" | "false" ;
 ```
 
@@ -291,7 +295,7 @@ fn Area(s: Shape) => double = match s {
 |---|---|
 | `_` | anything |
 | `name` | anything, binding it to `name` (immutable) |
-| `Circle(p)`, `Shape.Circle(p)` | that variant, matching its fields against the sub-patterns |
+| `Circle(p)`, `Shape.Circle(p)`, `Library.Loans.LoanError.UnknownBook(code)` | that variant, matching its fields against the sub-patterns; the enum can be named through its namespace, and a record too (`Geometry.Point(x, y)`) |
 | `Empty`, `Shape.Empty` | a fieldless variant; a bare name is a variant if the matched enum has one by that name, otherwise a binding |
 | `Point(x, 0)` | a record, deconstructed positionally |
 | `c: Circle`, `s: string`, `_: Circle` | a type test, as C#'s `shape is Circle c`: a value of that type, bound to the name as one (unless it's `_`). The matched value must be able to hold one: of a base class, a trait or interface the type implements, or `object`. Other values fall through, so a match needs a later arm for them |
@@ -1194,10 +1198,11 @@ fn LegacyParse(text: string) => int = int.Parse(text);
 - **Names:** `Obsolete` means `ObsoleteAttribute` (tried first) or `Obsolete`, found like any type name, so it needs a `using` or a qualified name (`System.Obsolete`). It must be a .NET attribute class; Piper can't declare attributes.
 - **Arguments** are the constructor's, which must be constants (literals, [`const`s](#constants), `typeof(…)`, `nameof(…)`, .NET enum members such as `AttributeTargets.Method`, constant fields, and operators on those), followed by `Name = value` for the attribute's settable properties and fields: `[Obsolete("Old", DiagnosticId = "APP001")]`. Several attributes can share brackets: `[Serializable, Obsolete]`.
 - **Where they go:** on records, enums, enum variants (`[Status(404)] UnknownBook(code: string)`, on the variant's C# class), traits and classes (C# classes and interfaces), functions, methods and constructors, parameters, record and variant fields, and a class's fields, properties and indexers (see [Classes](#classes) for where a class field's attribute lands). A record field's attribute goes on the C# property when it applies to properties (`[property: …]`, so System.Text.Json and similar see it), otherwise on the backing field, otherwise the constructor parameter. An attribute that can't go where it's written (`[Serializable]` on a function) is an error, as is repeating one that doesn't allow it.
+- **Targets:** `[target: …]` says where the attributes in its brackets go, as in C#: `[return: NotNullIfNotNull("text")]` on a function's return value. A function or method has `method:` (the default) and `return:`; a record or variant field `property:`, `field:` and `param:` (its constructor parameter); a class field the places it has (`property:` and `field:` for an automatic property, `field:` for a private field); a parameter `param:`; a type or variant `type:`. Another target is an error that lists these (`'type:' isn't an attribute target for a function; use 'method:' or 'return:'`), and an attribute that can't go on the target named is an error as above. An attribute that doesn't allow repeats can still appear once per target: `[Obsolete] [return: NotNull]`.
 - **Decorators:** a plugin can handle an attribute itself, such as the `aspects` plugin's `[Trace]` and `[Retry(3)]`,
   rewriting the function it's on at compile time. Such an attribute isn't a .NET attribute and isn't passed on to C#.
   See [Decorators](plugins.md#decorators).
-- **`[Obsolete]`** on a Piper declaration makes each use of it a warning, `'F' is obsolete: message` (an error with `[Obsolete("…", true)]`), as in C#. Uses of obsolete .NET types, methods, constructors and properties are reported the same way (`'WebClient' is obsolete: … Use HttpClient instead.`).
+- **`[Obsolete]`** on a Piper declaration makes each use of it a warning, `'F' is obsolete: message` (an error with `[Obsolete("…", true)]`), as in C#. Uses of obsolete .NET types, methods, constructors and properties are reported the same way (`'WebClient' is obsolete: … Use HttpClient instead.`). On an enum variant, building it or matching it is the use (`Shape.Round(1.0)`, `Shape.Round(r) => …`); the enum's own `Name`, `Values` and `Parse`, which name every variant, aren't.
 
 ### `nameof` and `typeof`
 

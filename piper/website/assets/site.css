@@ -34,6 +34,9 @@
   --header-h: 58px;
 }
 
+/* Show operators as typed: JetBrains Mono's ligatures would draw != as ≠ and >= as ≥. */
+code, pre, kbd, samp, .mark { font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }
+
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #0b1417;
@@ -228,7 +231,30 @@ a:hover { text-decoration: underline; }
 .feature p { color: var(--muted); font-size: 15px; margin: 0 0 12px; }
 .feature .code { margin-top: auto; margin-bottom: 12px; }
 .feature pre { font-size: 12.5px; padding: 10px 12px; }
+.feature pre code { white-space: pre-wrap; }
 .feature .copy { display: none; }
+
+.experiment { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 32px; align-items: start; }
+.experiment h2 { margin-top: 0; }
+.influences {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 18px;
+  margin: 0;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--bg);
+  font-size: 15px;
+}
+.influences dt { font-weight: 700; }
+.influences dd { margin: 0; color: var(--muted); }
+@media (max-width: 760px) {
+  .experiment { grid-template-columns: 1fr; gap: 8px; }
+  .influences { grid-template-columns: 1fr; gap: 2px; }
+  .influences dd { margin-bottom: 8px; }
+}
 
 .band-light { background: var(--surface); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 .section { padding: 48px 0 40px; }

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Explicit attribute targets:** `[return: NotNullIfNotNull("text")]` puts an attribute on a function's return value,
+  and `property:`, `field:` and `param:` choose where a record field's attribute goes, as in C#. A target the
+  declaration doesn't have is an error (PIP0514) naming the ones it does.
+
+- **Fixed:** an enum with an `[Obsolete]` variant warned at the enum's own name, from its generated `Name`, `Values`
+  and `Parse`; only uses of the variant warn now.
+
+- **Patterns name things through their namespace:** `Library.Loans.LoanError.UnknownBook(code)`, a record of another
+  namespace (`Geometry.Point(x, y)`, and in property patterns), and a constant (`Shop.Limits.Max`). A pattern used to
+  take only `Enum.Variant`, so a variant of an enum in a namespace not imported couldn't be matched.
+
 - **`[Bulkhead(max, queue)]` (aspects plugin):** at most `max` calls of a function run at once, up to `queue` more wait
   their turn, and any beyond that throw a `BulkheadFullException` (transient) at once. Functions giving the same name
   share one: `[Bulkhead("payments", 10, 20)]`. See [plugins](docs/plugins.md).

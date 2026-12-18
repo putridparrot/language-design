@@ -218,7 +218,7 @@ public sealed partial class Binder
 
     /// <summary>Whether the pattern is Option's own <c>Some(…)</c> or <c>None</c> (bare or qualified).</summary>
     private static bool NamesOptionVariant(ConstructorPatternSyntax pattern) =>
-        pattern.Qualifier is { Text: "Option" } || (pattern.Qualifier is null && pattern.Name.Text is "Some" or "None");
+        (pattern.Qualifier is { Text: "Option" } && pattern.Namespace.IsEmpty) || (pattern.Qualifier is null && pattern.Name.Text is "Some" or "None");
 
     /// <summary>While binding a later alternative of `A(x) | B(x)`: the first alternative's variables, and those used.</summary>
     private Dictionary<string, VariableSymbol>? _orBindings;
@@ -286,9 +286,50 @@ public sealed partial class Binder
         _ => [],
     };
 
+    /// <summary>
+    /// What a pattern's qualifier names: the enum of <c>Shape.Circle</c>, the class or namespace of <c>Limits.Max</c>,
+    /// looked up through <paramref name="namespace"/> when it's written (<c>Library.Loans.LoanError.UnknownBook</c>).
+    /// With <paramref name="use"/>, an unknown namespace is reported and the names are recorded; without it (to ask
+    /// what a pattern is) nothing is. Null when there's no such symbol, and <see cref="ErrorSymbol"/> when a namespace
+    /// part isn't one (reported if <paramref name="use"/>).
+    /// </summary>
+    private Symbol? ResolvePatternQualifier(ImmutableArray<Token> @namespace, Token qualifier, bool use)
+    {
+        if (qualifier.IsMissing || @namespace.Any(p => p.IsMissing))
+            return null;
+        if (@namespace.IsEmpty)
+            return _scope.Lookup(qualifier.Text);
+
+        if (_scope.Lookup(@namespace[0].Text) is not NamespaceSymbol current)
+        {
+            if (use)
+                _diagnostics.ReportUnknownNamespace(@namespace[0].Span, @namespace[0].Text);
+            return ErrorSymbol.Instance;
+        }
+        if (use)
+            Record(@namespace[0], current);
+        foreach (var part in @namespace.Skip(1))
+        {
+            if (MemberOf(current, part.Text) is not NamespaceSymbol next)
+            {
+                if (use)
+                    _diagnostics.ReportUnknownNamespace(part.Span, $"{current.FullName}.{part.Text}");
+                return ErrorSymbol.Instance;
+            }
+            if (use)
+                Record(part, next);
+            current = next;
+        }
+        if (MemberOf(current, qualifier.Text) is { } member)
+            return member;
+        if (use)
+            _diagnostics.ReportNotInNamespace(qualifier.Span, qualifier.Text, current.FullName);
+        return ErrorSymbol.Instance;
+    }
+
     private BoundPattern BindConstructorPattern(ConstructorPatternSyntax syntax, TypeSymbol expected, bool allowBindings)
     {
-        if (ResolvePatternConstructor(syntax.Qualifier, syntax.Name, expected, syntax.Span) is not var (constructor, fields, constructedType, displayName))
+        if (ResolvePatternConstructor(syntax.Namespace, syntax.Qualifier, syntax.Name, expected, syntax.Span) is not var (constructor, fields, constructedType, displayName))
             return new BoundWildcardPattern(expected);
 
         if (syntax.Arguments.Length != fields.Length)
@@ -307,7 +348,7 @@ public sealed partial class Binder
     /// <paramref name="expected"/>, with its fields and the type it's constructed at; null once an error is reported.
     /// </summary>
     private (Symbol Constructor, ImmutableArray<FieldSymbol> Fields, TypeSymbol Type, string DisplayName)? ResolvePatternConstructor(
-        Token? qualifier, Token name, TypeSymbol expected, TextSpan span)
+        ImmutableArray<Token> @namespace, Token? qualifier, Token name, TypeSymbol expected, TextSpan span)
     {
         if (name.IsMissing || qualifier is { IsMissing: true })
             return null;
@@ -317,19 +358,32 @@ public sealed partial class Binder
         ImmutableArray<FieldSymbol> fields;
         string displayName;
 
-        if (qualifier is { } enumName)
+        if (qualifier is { } container)
         {
-            if (_scope.Lookup(enumName.Text) is not EnumSymbol @enum)
+            switch (ResolvePatternQualifier(@namespace, container, use: true))
             {
-                _diagnostics.ReportUnknownConstructorPattern(span, $"{enumName.Text}.{name.Text}", expected);
-                return null;
+                case ErrorSymbol:
+                    return null;
+                // `Shape.Circle(r)`, `Library.Loans.LoanError.UnknownBook(code)`.
+                case EnumSymbol @enum:
+                    Record(container, @enum);
+                    if (@enum.FindVariant(name.Text) is not { } variant)
+                    {
+                        _diagnostics.ReportUnknownVariant(name.Span, @enum, name.Text);
+                        return null;
+                    }
+                    (definition, constructor, fields, displayName) = (@enum, variant, variant.Fields, variant.QualifiedName);
+                    break;
+                // `Geometry.Point(x, y)`: a record of another namespace.
+                case NamespaceSymbol inNamespace when MemberOf(inNamespace, name.Text) is RecordSymbol record:
+                    Record(container, inNamespace);
+                    (definition, constructor, fields, displayName) = (record, record, record.Fields, $"{inNamespace.FullName}.{record.Name}");
+                    break;
+                default:
+                    var written = string.Join(".", @namespace.Append(container).Append(name).Select(t => t.Text));
+                    _diagnostics.ReportUnknownConstructorPattern(span, written, expected);
+                    return null;
             }
-            if (@enum.FindVariant(name.Text) is not { } variant)
-            {
-                _diagnostics.ReportUnknownVariant(name.Span, @enum, name.Text);
-                return null;
-            }
-            (definition, constructor, fields, displayName) = (@enum, variant, variant.Fields, variant.QualifiedName);
         }
         else if (expected.OriginalDefinition is EnumSymbol @enum && @enum.FindVariant(name.Text) is { } variant)
         {
@@ -422,7 +476,7 @@ public sealed partial class Binder
         }
 
         var resolved = syntax.Name is { } typeName
-            ? ResolvePatternConstructor(syntax.Qualifier, typeName, expected, syntax.Span)
+            ? ResolvePatternConstructor(syntax.Namespace, syntax.Qualifier, typeName, expected, syntax.Span)
             : expected.OriginalDefinition is RecordSymbol record
                 ? (record, record.Fields, expected, record.Name)
                 : null;

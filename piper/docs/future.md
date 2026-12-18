@@ -49,8 +49,11 @@ them too.
   and constants in extend blocks and traits.
 - ~~**`using` on an Option**~~ (found writing the actor tracing test), done: `using let span = source.StartActivity("x");` (an `Activity?`) disposes it if there is one, as C#'s `using` skips a null.
 - **Spans:** `Span<T>` and `ReadOnlySpan<T>` (and ref structs generally), so APIs such as `AsSpan` and span overloads can be called. They can't be captured by lambdas or live across `await`, as in C#.
-- **Namespace-qualified variants in patterns** (`Library.Loans.LoanError.UnknownBook(code)`).
-- **Explicit attribute targets** (`[return: …]`), and `[Obsolete]` warnings for using an obsolete enum variant.
+- ~~**Namespace-qualified variants in patterns**~~, done: `Library.Loans.LoanError.UnknownBook(code)`, and records
+  (`Geometry.Point(x, y)`) and constants (`Shop.Limits.Max`) the same way.
+- ~~**Explicit attribute targets** (`[return: …]`), and `[Obsolete]` warnings for using an obsolete enum variant.~~,
+  done: `method:`, `return:`, `type:`, `property:`, `field:` and `param:` where the declaration has them. Uses of an
+  obsolete variant were already reported; the enum's generated `Name`, `Values` and `Parse` no longer are.
 - **More contracts:** `requires` on trait methods (implementations must not demand more than the trait does), invariants on
   enum variants, and postconditions (`ensures result >= 0`).
 - **Obsolete warnings for setting obsolete .NET properties and subscribing to obsolete events** (reading and calling are

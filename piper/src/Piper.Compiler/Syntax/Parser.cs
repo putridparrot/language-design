@@ -288,7 +288,8 @@ public sealed partial class Parser
     }
 
     /// <summary>
-    /// attributes = { "[" attribute { "," attribute } [ "," ] "]" } ;
+    /// attributes = { "[" [ target ":" ] attribute { "," attribute } [ "," ] "]" } ;
+    /// target     = "return" | IDENT ;   (* method, return, type, property, field, param *)
     /// attribute  = qualifiedName [ "(" [ expression { "," expression } [ "," ] ] ")" ] ;
     /// </summary>
     private ImmutableArray<AttributeSyntax> ParseAttributes()
@@ -297,6 +298,13 @@ public sealed partial class Parser
         while (Current.Kind == TokenKind.OpenBracket)
         {
             NextToken();
+            // `[return: NotNull]`: the target applies to every attribute in the brackets, as in C#.
+            Token? target = null;
+            if (Current.Kind is TokenKind.Identifier or TokenKind.ReturnKeyword && Peek(1).Kind == TokenKind.Colon)
+            {
+                target = NextToken();
+                NextToken();
+            }
             attributes.AddRange(ParseSeparatedList(() =>
             {
                 var name = ParseQualifiedName();
@@ -307,7 +315,7 @@ public sealed partial class Parser
                     arguments = ParseSeparatedList(ParseExpression, TokenKind.CloseParen);
                     Expect(TokenKind.CloseParen);
                 }
-                return new AttributeSyntax(TextSpan.FromBounds(name.Span.Start, Previous.Span.End), name, arguments);
+                return new AttributeSyntax(TextSpan.FromBounds(name.Span.Start, Previous.Span.End), name, arguments) { Target = target };
             }, TokenKind.CloseBracket));
             Expect(TokenKind.CloseBracket);
         }
@@ -2892,28 +2900,23 @@ public sealed partial class Parser
             if (name.Text == "_")
                 return new WildcardPatternSyntax(name.Span);
 
-            Token? qualifier = null;
-            if (Current.Kind == TokenKind.Dot)
-            {
-                NextToken();
-                qualifier = name;
-                name = Expect(TokenKind.Identifier);
-            }
+            var first = name;
+            var (@namespace, qualifier) = ParsePatternQualifiers(ref name);
 
             if (Current.Kind == TokenKind.OpenParen)
             {
                 NextToken();
                 var arguments = ParseSeparatedList(ParsePattern, TokenKind.CloseParen);
                 Expect(TokenKind.CloseParen);
-                return new ConstructorPatternSyntax(SpanFrom(qualifier ?? name), qualifier, name, arguments, HasArgumentList: true);
+                return new ConstructorPatternSyntax(SpanFrom(first), qualifier, name, arguments, HasArgumentList: true) { Namespace = @namespace };
             }
 
             if (IsPropertyPatternStart())
-                return ParsePropertyPattern(qualifier ?? name, qualifier, name);
+                return ParsePropertyPattern(first, qualifier, name) with { Namespace = @namespace };
 
             PatternSyntax named = qualifier is null
                 ? new IdentifierPatternSyntax(name.Span, name)
-                : new ConstructorPatternSyntax(SpanFrom(qualifier), qualifier, name, [], HasArgumentList: false);
+                : new ConstructorPatternSyntax(SpanFrom(first), qualifier, name, [], HasArgumentList: false) { Namespace = @namespace };
             // `Low..High`: a range between constants.
             return Current.Kind is TokenKind.DotDot or TokenKind.DotDotLess ? ParseRangePattern(named) : named;
         }
@@ -2938,17 +2941,36 @@ public sealed partial class Parser
         return new RangePatternSyntax(Span(start, end), start, op, end);
     }
 
-    /// <summary>constantPattern = literalPattern | IDENT [ "." IDENT ] ;  a bound: a literal, or a constant's name.</summary>
+    /// <summary>constantPattern = literalPattern | IDENT { "." IDENT } ;  a bound: a literal, or a constant's name.</summary>
     private PatternSyntax? ParseConstantPattern()
     {
         if (Current.Kind != TokenKind.Identifier)
             return ParseLiteralPattern();
         var name = NextToken();
+        var first = name;
+        var (@namespace, qualifier) = ParsePatternQualifiers(ref name);
+        return qualifier is null
+            ? new IdentifierPatternSyntax(name.Span, name)
+            : new ConstructorPatternSyntax(SpanFrom(first), qualifier, name, [], HasArgumentList: false) { Namespace = @namespace };
+    }
+
+    /// <summary>
+    /// After a pattern's first name, the rest of a dotted name: <c>Shape.Circle</c>, or with a namespace,
+    /// <c>Library.Loans.LoanError.UnknownBook</c>. <paramref name="name"/> becomes the last name; the one before it is
+    /// the qualifier (the enum, or the class or namespace of a constant), and any before that the namespace.
+    /// </summary>
+    private (ImmutableArray<Token> Namespace, Token? Qualifier) ParsePatternQualifiers(ref Token name)
+    {
         if (Current.Kind != TokenKind.Dot)
-            return new IdentifierPatternSyntax(name.Span, name);
-        NextToken();
-        var member = Expect(TokenKind.Identifier);
-        return new ConstructorPatternSyntax(SpanFrom(name), name, member, [], HasArgumentList: false);
+            return ([], null);
+        var parts = new List<Token> { name };
+        while (Current.Kind == TokenKind.Dot)
+        {
+            NextToken();
+            parts.Add(Expect(TokenKind.Identifier));
+        }
+        name = parts[^1];
+        return ([.. parts.Take(parts.Count - 2)], parts[^2]);
     }
 
     /// <summary>

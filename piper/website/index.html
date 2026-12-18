@@ -84,6 +84,27 @@ fn Main() {
   </div>
 </section>
 
+<section class="section band-light">
+  <div class="wrap experiment">
+    <div>
+      <h2>An experiment</h2>
+      <p class="lede">Piper is an experimental language: a place to try out ideas from other languages and see how they
+        fit together on .NET.</p>
+      <p>It isn't stable, so things may change between versions.</p>
+    </div>
+    <dl class="influences">
+      <dt>C#</dt><dd>Syntax, <code>$"…"</code> interpolation, and the whole .NET library</dd>
+      <dt>F# and Elixir</dt><dd>The <code>|&gt;</code> pipe, and expressions everywhere</dd>
+      <dt>Rust and Swift</dt><dd>Enums with data, exhaustive <code>match</code>, <code>Option</code> in place of null, traits and <code>extend</code></dd>
+      <dt>Eiffel</dt><dd>Contracts: <code>requires</code> and invariants</dd>
+      <dt>Haskell's QuickCheck</dt><dd>Property tests that shrink failures</dd>
+      <dt>JSX</dt><dd>Markup in code</dd>
+      <dt>Erlang</dt><dd>Actors</dd>
+      <dt>Zig</dt><dd><code>test</code> blocks beside the code they test</dd>
+    </dl>
+  </div>
+</section>
+
 <section class="section">
   <div class="wrap">
     <h2>What it's like</h2>
@@ -139,6 +160,69 @@ test "adds" { AssertEqual(4, Add(2, 2)); }
 
 <section class="section band-light">
   <div class="wrap">
+    <h2>Less common ideas</h2>
+    <p class="lede">Some of what Piper tries is less usual: mistakes that most languages leave to code review, it
+      catches as the program compiles.</p>
+
+    <div class="features">
+      <div class="feature">
+        <h3>Strings that know what they are</h3>
+        <p><code>sql$</code>, <code>url$</code> and <code>shell$</code> strings make their holes parameters, encoded
+          parts or single arguments, so text can't be injected.</p>
+        <pre><code class="lang-piper">
+sql$"select * from lots where title = {title}"
+// select * from lots where title = @p0
+</code></pre>
+      </div>
+      <div class="feature">
+        <h3>Secrets that don't leak</h3>
+        <p>A <code>Secret&lt;T&gt;</code> prints as <code>***</code>, and putting one in a string is a compile
+          error unless you write <code>.Reveal()</code>.</p>
+        <pre><code class="lang-piper">
+Print($"signing in with {password}");
+// error PIP0407: A Secret can't go in a string's hole
+</code></pre>
+      </div>
+      <div class="feature">
+        <h3>Durations as literals</h3>
+        <p><code>30s</code>, <code>500ms</code> and <code>2h</code> are <code>TimeSpan</code>s, and
+          <code>match</code> checks ranges of them for exhaustiveness.</p>
+        <pre><code class="lang-piper">
+match elapsed { &lt; 100ms => "fast", 100ms..&lt;1s => "slow", _ => "timed out" }
+</code></pre>
+      </div>
+      <div class="feature">
+        <h3>Errors worth retrying</h3>
+        <p><code>[Transient]</code> marks the errors a retry could fix, so <code>[Retry]</code> retries those and
+          returns the rest at once.</p>
+        <pre><code class="lang-piper">
+enum FetchError { [Transient] Timeout, NotFound }
+</code></pre>
+      </div>
+      <div class="feature">
+        <h3>Pipes for missing values</h3>
+        <p><code>?&gt;</code> pipes a value only if there is one, and passes <code>None</code> (or an <code>Err</code>)
+          along untouched.</p>
+        <pre><code class="lang-piper">
+let port = text ?> int.Parse ?> Clamp(1024, 65535) ?? 8080;
+</code></pre>
+      </div>
+      <div class="feature">
+        <h3>Newtypes with rules</h3>
+        <p>A <code>newtype</code> can't be mixed up with its underlying type, costs nothing at run time, and can
+          check its value.</p>
+        <pre><code class="lang-piper">
+newtype Email = string requires value.Contains("@");
+</code></pre>
+      </div>
+    </div>
+    <p>Larger features, such as actors, web APIs, workflows and state machines, are <a href="plugins.html">plugins</a>
+      that extend the language at compile time.</p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap">
     <h2>Using this site</h2>
     <ul class="links">
       <li><a href="install.html">Install</a>
@@ -155,7 +239,7 @@ test "adds" { AssertEqual(4, Add(2, 2)); }
   </div>
 </section>
 
-<section class="section">
+<section class="section band-light">
   <div class="wrap">
     <h2>Status</h2>
     <p>Piper isn't published on nuget.org or the VS Code Marketplace yet, so the compiler and editor extension are

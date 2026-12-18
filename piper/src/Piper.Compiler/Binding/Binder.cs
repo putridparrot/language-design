@@ -225,7 +225,8 @@ public sealed partial class Binder
         // A name a plugin wrote has its construct's span, but isn't there to hover, colour or rename.
         if (!name.IsGenerated)
             _semantic?.AddOccurrence(_file.Source, name.Span, symbol, declaration);
-        if (!declaration)
+        // Nor is it the user's use of an obsolete declaration: an enum's generated Name, Values and Parse name every variant.
+        if (!declaration && !name.IsGenerated)
             CheckObsolete(name, symbol);
     }
 

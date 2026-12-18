@@ -758,6 +758,9 @@ public sealed class DiagnosticBag : IEnumerable<Diagnostic>
     public void ReportAttributeTarget(TextSpan span, string attribute, string what, System.AttributeTargets validOn) =>
         Error("PIP0331", span, $"'{attribute}' can't be applied to {what}; it's valid on: {validOn}.");
 
+    public void ReportUnknownAttributeTarget(TextSpan span, string target, string what, IReadOnlyList<string> allowed) =>
+        Error("PIP0514", span, $"'{target}:' isn't an attribute target for {what}; use {string.Join(" or ", allowed.Select(a => $"'{a}:'"))}.");
+
     public void ReportDuplicateAttribute(TextSpan span, string attribute) =>
         Error("PIP0332", span, $"'{attribute}' can only be applied once here.");
 

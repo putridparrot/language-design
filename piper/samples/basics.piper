@@ -71,7 +71,7 @@ fn Main() {
     Print(Describe("Grace", 85, title: "Rear Admiral "));
     Print(Describe(age: 41, name: "Linus"));
 
-    // Every string interpolates, with C#'s alignment and formats; raw strings keep quotes and braces as they are.
+    // $"…" interpolates, with C#'s alignment and formats; other strings, and raw strings, keep braces as they are.
     Print($"{name.ToUpper()} has {name.Length} letters");
     Print($"[{name,-8}] [{3.14159:F2}] [{1234567:N0}]");
     Print("""{"json": true}""");

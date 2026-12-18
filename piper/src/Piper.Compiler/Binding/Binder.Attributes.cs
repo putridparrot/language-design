@@ -102,37 +102,85 @@ public sealed partial class Binder
         var attributes = ImmutableArray.CreateBuilder<BoundAttribute>();
         foreach (var attribute in syntax)
         {
+            // `[return: NotNull]` names where the attribute goes; without a target, the declaration's own place is chosen.
+            AttributeTargets? written = null;
+            if (attribute.Target is { } targetToken)
+            {
+                written = ExplicitTarget(targetToken.Text, targets);
+                if (written is null)
+                {
+                    _diagnostics.ReportUnknownAttributeTarget(targetToken.Span, targetToken.Text, what,
+                        [.. ExplicitTargetNames.Where(t => ExplicitTarget(t.Name, targets) is not null).Select(t => t.Name)]);
+                    BindAttribute(attribute);
+                    continue;
+                }
+            }
             if (BindAttribute(attribute) is not { } bound)
                 continue;
             var type = ClrTypes.ToClr(bound.Type)!;
             var usage = type.GetCustomAttribute<AttributeUsageAttribute>(inherit: true) ?? new AttributeUsageAttribute(AttributeTargets.All);
-            var target = (usage.ValidOn & targets) switch
-            {
-                0 => (AttributeTargets?)null,
-                var valid when targets.HasFlag(AttributeTargets.Property) && valid.HasFlag(AttributeTargets.Property) => AttributeTargets.Property,
-                var valid when targets.HasFlag(AttributeTargets.Field) && valid.HasFlag(AttributeTargets.Field) => AttributeTargets.Field,
-                var valid => valid,
-            };
+            var target = written is { } chosen
+                ? ((usage.ValidOn & chosen) == 0 ? null : chosen)
+                : (usage.ValidOn & targets) switch
+                {
+                    0 => (AttributeTargets?)null,
+                    var valid when targets.HasFlag(AttributeTargets.Property) && valid.HasFlag(AttributeTargets.Property) => AttributeTargets.Property,
+                    var valid when targets.HasFlag(AttributeTargets.Field) && valid.HasFlag(AttributeTargets.Field) => AttributeTargets.Field,
+                    var valid => valid,
+                };
             if (target is null)
             {
-                _diagnostics.ReportAttributeTarget(attribute.Name.Span, bound.Type.Name, what, usage.ValidOn);
+                _diagnostics.ReportAttributeTarget(attribute.Name.Span, bound.Type.Name,
+                    written == AttributeTargets.ReturnValue ? "a return value" : what, usage.ValidOn);
                 continue;
             }
-            if (!usage.AllowMultiple && attributes.Any(a => a.Type == bound.Type))
+            var csharpTarget = CSharpTarget(target.Value, targets);
+            if (!usage.AllowMultiple && attributes.Any(a => a.Type == bound.Type && a.Target == csharpTarget))
             {
                 _diagnostics.ReportDuplicateAttribute(attribute.Name.Span, bound.Type.Name);
                 continue;
             }
-            attributes.Add(target switch
-            {
-                AttributeTargets.Property when targets.HasFlag(AttributeTargets.Parameter) => bound with { Target = "property" },
-                // On a C# property, an attribute for its backing field says so.
-                AttributeTargets.Field when targets.HasFlag(AttributeTargets.Property) => bound with { Target = "field" },
-                _ => bound,
-            });
+            attributes.Add(bound with { Target = csharpTarget });
         }
         return attributes.ToImmutable();
     }
+
+    /// <summary>The targets Piper accepts in <c>[target: …]</c>, as C# spells them.</summary>
+    private static readonly (string Name, AttributeTargets Target)[] ExplicitTargetNames =
+    [
+        ("type", AttributeTargets.Class | AttributeTargets.Interface),
+        ("method", AttributeTargets.Method),
+        ("return", AttributeTargets.ReturnValue),
+        ("property", AttributeTargets.Property),
+        ("field", AttributeTargets.Field),
+        ("param", AttributeTargets.Parameter),
+    ];
+
+    /// <summary>
+    /// The place <c>[name: …]</c> means on a declaration whose attributes can go on <paramref name="targets"/>, or null if
+    /// it can't go there: <c>return</c> needs a function; the rest must be among the declaration's own places.
+    /// </summary>
+    private static AttributeTargets? ExplicitTarget(string name, AttributeTargets targets)
+    {
+        if (ExplicitTargetNames.FirstOrDefault(t => t.Name == name) is not (not null, var target))
+            return null;
+        var place = target == AttributeTargets.ReturnValue
+            ? (targets.HasFlag(AttributeTargets.Method) ? target : 0)
+            : target & targets;
+        return place == 0 ? null : place;
+    }
+
+    /// <summary>
+    /// The C# target an attribute needs where it lands. A record field is a constructor parameter, so its property's
+    /// attributes say <c>property:</c>; on a C# property, an attribute for its backing field says <c>field:</c>.
+    /// </summary>
+    private static string? CSharpTarget(AttributeTargets target, AttributeTargets targets) => target switch
+    {
+        AttributeTargets.ReturnValue => "return",
+        AttributeTargets.Property when targets.HasFlag(AttributeTargets.Parameter) => "property",
+        AttributeTargets.Field when targets.HasFlag(AttributeTargets.Property) => "field",
+        _ => null,
+    };
 
     private BoundAttribute? BindAttribute(AttributeSyntax syntax)
     {
