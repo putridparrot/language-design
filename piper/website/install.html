@@ -44,8 +44,8 @@
 <ul>
   <li><strong>The .NET 10 SDK.</strong> Piper compiles to C# 14, so it needs the .NET 10 SDK, not just a runtime.
     Check with <code>dotnet --version</code>.</li>
-  <li>For the VS Code extension: <strong>VS Code</strong>, <strong>Git</strong> and <strong>Node.js</strong> (for
-    <code>npm</code>), and Microsoft's <strong>C# extension</strong> if you want to debug Piper programs.</li>
+  <li>For the editor: <strong>VS Code</strong>, and Microsoft's <strong>C# extension</strong> if you want to debug
+    Piper programs.</li>
 </ul>
 
 <p>Piper runs on Windows, Linux and macOS: anywhere the .NET 10 SDK does.</p>
@@ -98,18 +98,16 @@ dotnet tool uninstall -g PiperLang
 <p>The extension adds syntax highlighting, and starts the Piper language server for errors as you type, hover,
 completion, go to definition, rename, quick fixes and an outline. It also runs, tests and debugs programs.</p>
 
-<p><strong>1. Package and install the extension</strong>, from the repository's <code>piper</code> folder (see above
-for getting it):</p>
+<p><strong>1. Install the extension</strong>: search for <strong>Piper</strong> in VS Code's Extensions view
+(publisher putridparrot), or get it from the
+<a href="https://marketplace.visualstudio.com/items?itemName=putridparrot.piper-language">Marketplace</a>, or from a
+terminal:</p>
 
 <pre><code class="lang-shell">
-cd editors/vscode
-npm install
-npx @vscode/vsce package
-code --install-extension piper-language-0.1.2.vsix
-cd ../..
+code --install-extension putridparrot.piper-language
 </code></pre>
 
-<p>(Or use <strong>Extensions: Install from VSIX…</strong> in VS Code.)</p>
+<p>VS Code keeps it up to date.</p>
 
 <p><strong>2. Make sure <code>piper</code> is installed</strong>, as above. The extension runs <code>piper lsp</code> from
 your <code>PATH</code>.</p>
