@@ -35,13 +35,13 @@ fn Concat<T: Monoid<T>>(items: List<T>) => T {
 fn Describe<T: Monoid<T>>() => string = T.Describe();
 
 fn Main() {
-    Print(Concat([Total(1), Total(2), Total(3)]));
-    Print(Concat([Text("pi"), Text("p"), Text("er")]));
+    PrintLine(Concat([Total(1), Total(2), Total(3)]));
+    PrintLine(Concat([Text("pi"), Text("p"), Text("er")]));
     let none: List<Total> = [];
-    Print(Concat(none));
+    PrintLine(Concat(none));
 
     // A type's own static methods can be called on it directly.
-    Print(Total.Empty());
-    Print(Describe<Total>());
-    Print(Describe<Text>());
+    PrintLine(Total.Empty());
+    PrintLine(Describe<Total>());
+    PrintLine(Describe<Text>());
 }

@@ -13,7 +13,7 @@ fn Repeat(times: int, body: (int) => unit) {
 
 fn Measure(label: string, body: () => int) => int {
     let result = body();
-    Print($"{label}: {result}");
+    PrintLine($"{label}: {result}");
     result
 }
 
@@ -21,7 +21,7 @@ fn Guarded(body: () => unit) {
     try {
         body();
     } catch (e: InvalidOperationException) {
-        Print($"caught: {e.Message}");
+        PrintLine($"caught: {e.Message}");
     }
 }
 
@@ -30,7 +30,7 @@ fn IsSmall(n: int, check: (int) => bool) => bool = check(n);
 fn Main() {
     // `f(args) { x => … }` is `f(args, x => { … })`; a statement ending with one needs no `;`.
     Repeat(3) { i =>
-        Print($"tick {i}");
+        PrintLine($"tick {i}");
     }
 
     // Without parentheses the closure is the only argument; without `=>` it has no parameters.
@@ -43,31 +43,31 @@ fn Main() {
         let numbers = [1, 2, 3, 4];
         numbers.Sum()
     };
-    Print(total);
+    PrintLine(total);
 
     // Several parameters, with optional types.
     let names: List<string> = ["Grace", "Ada", "Linus"];
     names.Sort() { (a: string, b: string) => a.Length - b.Length }
-    Print(string.Join(", ", names));
+    PrintLine(string.Join(", ", names));
 
     // Members and LINQ calls take them too.
     let evens = [5, 3, 8, 1, 6].Where() { n => n % 2 == 0 }.ToList();
-    Print(string.Join(", ", evens));
+    PrintLine(string.Join(", ", evens));
 
     // In an `if`, `while`, `for` or `match` head the `{` is the body, so a closure there goes inside the parentheses.
     if IsSmall(3, n => n < 5) {
-        Print("small");
+        PrintLine("small");
     }
     let ready = true;
     if ready {
-        Print("ready");
+        PrintLine("ready");
     }
     for name in names {
-        Print(name);
+        PrintLine(name);
     }
     mut count = 0;
     while count < 2 {
         count += 1;
     }
-    Print(count);
+    PrintLine(count);
 }

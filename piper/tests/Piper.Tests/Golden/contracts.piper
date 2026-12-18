@@ -37,9 +37,9 @@ async fn Delay(ms: int) => Task<int> requires ms >= 0 {
 
 fn Attempt(label: string, action: () => string) {
     try {
-        Print($"{label}: {action()}");
+        PrintLine($"{label}: {action()}");
     } catch (e: ArgumentException) {
-        Print($"{label}: {e.Message}");
+        PrintLine($"{label}: {e.Message}");
     }
 }
 
@@ -55,7 +55,7 @@ async fn Main() {
     Attempt("slice too far", () => string.Join(",", Slice(numbers, 1, tooMany)));
 
     let half = Percentage(50);
-    Print(half);
+    PrintLine(half);
     let big = 150;
     Attempt("150%", () => $"{Percentage(big)}");
     // A copy is checked too.
@@ -63,20 +63,20 @@ async fn Main() {
     Attempt("copy to -1%", () => $"{ { ...half, value: -1 } }");
 
     let r = Range(1, 5);
-    Print($"{r.Contains(3)} {r.Widen(2)} {r + Range(3, 9)}");
+    PrintLine($"{r.Contains(3)} {r.Widen(2)} {r + Range(3, 9)}");
     let shrink = -1;
     Attempt("widen -1", () => $"{r.Widen(shrink)}");
     Attempt("add lower", () => $"{r + Range(0, 2)}");
 
-    Print(Positive(3));
+    PrintLine(Positive(3));
     let none: int? = null;
     Attempt("positive none", () => $"{Positive(none)}");
 
-    Print(await Delay(1));
+    PrintLine(await Delay(1));
     try {
         let wait = -1;
-        Print(await Delay(wait));
+        PrintLine(await Delay(wait));
     } catch (e: ArgumentException) {
-        Print($"delay: {e.Message} [{e.ParamName ?? "?"}]");
+        PrintLine($"delay: {e.Message} [{e.ParamName ?? "?"}]");
     }
 }

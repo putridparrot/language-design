@@ -33,7 +33,7 @@ public sealed class LanguageServerTests : IDisposable
         fn Main() {
             let p = Point(3.0, 4.0);
             let q = scale(p, 2.0);
-            Print(q.length());
+            PrintLine(q.length());
         }
         """;
 
@@ -66,17 +66,17 @@ public sealed class LanguageServerTests : IDisposable
     [Fact]
     public async Task Formatting_a_document_lays_it_out_as_fmt_does()
     {
-        var uri = await OpenAsync("fn Main() {\nPrint(1);\n}\n");
+        var uri = await OpenAsync("fn Main() {\nPrintLine(1);\n}\n");
         var edits = (JsonArray)(await _server.HandleAsync("textDocument/formatting", new JsonObject
         {
             ["textDocument"] = new JsonObject { ["uri"] = uri },
             ["options"] = new JsonObject { ["tabSize"] = 4, ["insertSpaces"] = true },
         }))!;
         var edit = Assert.Single(edits)!;
-        Assert.Equal("fn Main() {\n    Print(1);\n}\n", edit["newText"]!.GetValue<string>());
+        Assert.Equal("fn Main() {\n    PrintLine(1);\n}\n", edit["newText"]!.GetValue<string>());
         Assert.Equal(0, edit["range"]!["start"]!["line"]!.GetValue<int>());
 
-        var tidy = await OpenAsync("fn Main() {\n    Print(1);\n}\n", "tidy.piper");
+        var tidy = await OpenAsync("fn Main() {\n    PrintLine(1);\n}\n", "tidy.piper");
         Assert.Empty((JsonArray)(await _server.HandleAsync("textDocument/formatting", new JsonObject { ["textDocument"] = new JsonObject { ["uri"] = tidy } }))!);
     }
 
@@ -101,15 +101,15 @@ public sealed class LanguageServerTests : IDisposable
     [Fact]
     public async Task Completion_on_an_optional_offers_its_value_s_members_and_ways_to_unwrap_it()
     {
-        var text = "record User(name: string);\nfn F(u: User?, n: int?) {\n    Print(u.);\n    Print(n.);\n}";
+        var text = "record User(name: string);\nfn F(u: User?, n: int?) {\n    PrintLine(u.);\n    PrintLine(n.);\n}";
         var uri = await OpenAsync(text);
 
         var items = ((JsonArray)(await _server.HandleAsync("textDocument/completion", At(uri, text, "u.)", 2)))!).OfType<JsonObject>().ToList();
         var name = items.Single(i => i["label"]!.GetValue<string>() == "name");
         Assert.Equal("?.", name["additionalTextEdits"]![0]!["newText"]!.GetValue<string>());
-        // The edit replaces the `.` itself: column 11 of `    Print(u.);`.
+        // The edit replaces the `.` itself: column 15 of `    PrintLine(u.);`.
         var dot = name["additionalTextEdits"]![0]!["range"]!;
-        Assert.Equal((2, 11, 12), (dot["start"]!["line"]!.GetValue<int>(), dot["start"]!["character"]!.GetValue<int>(), dot["end"]!["character"]!.GetValue<int>()));
+        Assert.Equal((2, 15, 16), (dot["start"]!["line"]!.GetValue<int>(), dot["start"]!["character"]!.GetValue<int>(), dot["end"]!["character"]!.GetValue<int>()));
 
         var match = items.Single(i => i["label"]!.GetValue<string>() == "match");
         Assert.StartsWith("match u {\n\tSome(${1:value}) => $2,", match["textEdit"]!["newText"]!.GetValue<string>());
@@ -124,7 +124,7 @@ public sealed class LanguageServerTests : IDisposable
     [Fact]
     public async Task Doc_comments_and_defaults_show_in_hover_completion_and_signature_help()
     {
-        var text = "/// Connects to a server.\nfn Connect(\n    /// The host name.\n    host: string,\n    port: int = 443,\n) => int = port;\nfn Main() { Print(Connect(\"x\")); }";
+        var text = "/// Connects to a server.\nfn Connect(\n    /// The host name.\n    host: string,\n    port: int = 443,\n) => int = port;\nfn Main() { PrintLine(Connect(\"x\")); }";
         var uri = await OpenAsync(text);
 
         var hover = await _server.HandleAsync("textDocument/hover", At(uri, text, "Connect(\"x\")"));
@@ -161,7 +161,7 @@ public sealed class LanguageServerTests : IDisposable
     public async Task Class_properties_show_in_hover_completion_and_the_outline()
     {
         var text = "class Account {\n    mut balance = 0m;\n    prop Balance => decimal = balance;\n    prop Count: int { get; private set; } = 0;\n    static mut opened = 0;\n}\n" +
-                   "fn Main() { let a = Account(); Print(a.Balance); Print(a.); }";
+                   "fn Main() { let a = Account(); PrintLine(a.Balance); PrintLine(a.); }";
         var uri = await OpenAsync(text);
 
         var hover = await _server.HandleAsync("textDocument/hover", At(uri, text, "Balance);"));
@@ -249,7 +249,7 @@ public sealed class LanguageServerTests : IDisposable
         await File.WriteAllTextAsync(Path.Combine(_directory, "piper.json"), "{}");
         await File.WriteAllTextAsync(Path.Combine(_directory, "helpers.piper"), "fn Twice(n: int) => int = n * 2;");
         var path = Path.Combine(_directory, "main.piper");
-        var text = "fn Main() { Print(Twice(21)); }";
+        var text = "fn Main() { PrintLine(Twice(21)); }";
         await File.WriteAllTextAsync(path, text);
         await _server.HandleAsync("textDocument/didOpen", new JsonObject
         {
@@ -402,7 +402,7 @@ public sealed class LanguageServerTests : IDisposable
     [Fact]
     public async Task Hover_and_signature_help_show_preconditions()
     {
-        var text = "fn Sqrt(x: double) => double requires x >= 0.0 = x;\nrecord Pct(v: int) requires v <= 100;\nfn Main() { Print(Sqrt(4.0)); Print(Pct(1)); }";
+        var text = "fn Sqrt(x: double) => double requires x >= 0.0 = x;\nrecord Pct(v: int) requires v <= 100;\nfn Main() { PrintLine(Sqrt(4.0)); PrintLine(Pct(1)); }";
         var uri = await OpenAsync(text);
 
         var hover = await _server.HandleAsync("textDocument/hover", At(uri, text, "Sqrt(4.0)"));
@@ -627,7 +627,7 @@ public sealed class LanguageServerTests : IDisposable
     [Fact]
     public async Task Renaming_reaches_into_nameof()
     {
-        const string text = "fn Main() {\n    let total = 1;\n    Print(nameof(total));\n    Print(total);\n}\n";
+        const string text = "fn Main() {\n    let total = 1;\n    PrintLine(nameof(total));\n    PrintLine(total);\n}\n";
         var uri = await OpenAsync(text);
         var parameters = At(uri, text, "total = 1");
         parameters["newName"] = "sum";
@@ -638,14 +638,14 @@ public sealed class LanguageServerTests : IDisposable
     [Fact]
     public async Task Completes_members_after_a_dot_and_names_elsewhere()
     {
-        var text = Program.Replace("Print(q.length());", "Print(q.);");
+        var text = Program.Replace("PrintLine(q.length());", "PrintLine(q.);");
         var uri = await OpenAsync(text);
         var items = await _server.HandleAsync("textDocument/completion", At(uri, text, "q.)", 2));
         var labels = items!.AsArray().Select(i => i!["label"]!.GetValue<string>()).ToList();
         Assert.Contains("x", labels);
         Assert.Contains("length", labels);
 
-        items = await _server.HandleAsync("textDocument/completion", At(uri, text, "Print(q.)", 6));
+        items = await _server.HandleAsync("textDocument/completion", At(uri, text, "PrintLine(q.)", 6));
         labels = [.. items!.AsArray().Select(i => i!["label"]!.GetValue<string>())];
         Assert.Contains("p", labels);
         Assert.Contains("scale", labels);
@@ -697,7 +697,7 @@ public sealed class LanguageServerTests : IDisposable
     {
         await File.WriteAllTextAsync(Path.Combine(_directory, "piper.json"), "{}");
         await File.WriteAllTextAsync(Path.Combine(_directory, "shapes.piper"), "record Square(side: double);");
-        var text = "fn Main() { let s = Square(2.0); Print(s.side); }";
+        var text = "fn Main() { let s = Square(2.0); PrintLine(s.side); }";
         await OpenAsync(text);
         Assert.All(_notifications, n => Assert.Empty(n["params"]!["diagnostics"]!.AsArray()));
     }
@@ -745,7 +745,7 @@ public sealed class LanguageServerTests : IDisposable
         var message = diagnostic["message"]!.GetValue<string>();
         Assert.Contains("no-such-plugin", message);
         Assert.Contains("The editor's language server is piper", message);
-        Assert.Contains("dotnet tool update -g Piper", message);
+        Assert.Contains("dotnet tool update -g PiperLang", message);
     }
 
     [Fact]
@@ -981,7 +981,7 @@ public sealed class LanguageServerTests : IDisposable
     {
         await File.WriteAllTextAsync(Path.Combine(_directory, "piper.json"), "{}");
         await File.WriteAllTextAsync(Path.Combine(_directory, "shapes.piper"), "namespace Geometry.Shapes;\n\nfn Twice(n: int) => int = n * 2;\n");
-        var text = "fn Main() { Print(Twice(21)); }";
+        var text = "fn Main() { PrintLine(Twice(21)); }";
         await File.WriteAllTextAsync(Path.Combine(_directory, "main.piper"), text);
         var uri = await OpenAsync(text);
 

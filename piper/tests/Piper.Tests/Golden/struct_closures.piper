@@ -19,7 +19,7 @@ extend Vector {
 
 fn Main() {
     let v = Vector(3, 4);
-    Print(v.Scaler()(2));
-    Print(v.Length2());
-    Print(v.Plain());
+    PrintLine(v.Scaler()(2));
+    PrintLine(v.Length2());
+    PrintLine(v.Plain());
 }

@@ -37,25 +37,25 @@ async fn Countdown(from: int) => IAsyncEnumerable<int> {
 
 // Disposal: `using let` disposes at the end of the block, and `defer` runs code there.
 fn Process(name: string) {
-    defer { Print($"  finished {name}"); }
+    defer { PrintLine($"  finished {name}"); }
     using let log = System.IO.StringWriter();
     log.Write($"processing {name}");
-    Print($"  {log}");
+    PrintLine($"  {log}");
 }
 
 // `Main` can be async too.
 async fn Main() {
     let results = await FetchAll();
     // Task.WhenAll keeps the order the tasks were given in.
-    Print(string.Join(", ", results));
+    PrintLine(string.Join(", ", results));
 
-    Print(string.Join(" ", Fibonacci().Take(12)));
-    Print($"first Fibonacci number over 1000: {Fibonacci().First(n => n > 1000)}");
+    PrintLine(string.Join(" ", Fibonacci().Take(12)));
+    PrintLine($"first Fibonacci number over 1000: {Fibonacci().First(n => n > 1000)}");
 
     await for n in Countdown(3) {
-        Print($"{n}...");
+        PrintLine($"{n}...");
     }
-    Print("lift off");
+    PrintLine("lift off");
 
     Process("order 1");
 }

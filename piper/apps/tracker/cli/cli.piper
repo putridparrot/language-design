@@ -34,7 +34,7 @@ async fn Run(words: List<string>, settings: Settings, port: int) => Task<int> {
         [] | ["serve"] => {
             let url = $"http://localhost:{port}";
             let app = TrackerServer(settings, SystemClock(), NotifierFor(settings), url);
-            Print($"Tracker on {url} (sign in with the X-User header)");
+            PrintLine($"Tracker on {url} (sign in with the X-User header)");
             await app.RunAsync();
             0
         },
@@ -55,7 +55,7 @@ fn Open(settings: Settings) => TrackerDb =
 /// Prints what a command did, or why it couldn't; the exit code.
 async fn Report<T>(work: Task<Result<T, IssueError>>, describe: (T) => string) => Task<int> {
     match await work {
-        Ok(done) => { Print(describe(done)); 0 },
+        Ok(done) => { PrintLine(describe(done)); 0 },
         Err(problem) => { Console.Error.WriteLine(problem.Message); 1 },
     }
 }
@@ -79,7 +79,7 @@ async fn Import(db: TrackerDb, code: string, file: string) => Task<int> {
             (_, None) => Console.Error.WriteLine($"Line {number}: '{fields[1].Trim()}' isn't a priority: {string.Join(", ", Priority.Values)}."),
         }
     }
-    Print($"Imported {added} issues into {code}.");
+    PrintLine($"Imported {added} issues into {code}.");
     0
 }
 
@@ -91,7 +91,7 @@ async fn List(db: TrackerDb, code: string) => Task<int> {
         return 1;
     };
     for issue in await Search(db, project.id, None, None) {
-        Print($"{code}-{issue.id} [{issue.status.Name}] {issue.priority.Name}: {issue.title}");
+        PrintLine($"{code}-{issue.id} [{issue.status.Name}] {issue.priority.Name}: {issue.title}");
     }
     0
 }

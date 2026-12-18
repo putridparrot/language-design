@@ -836,6 +836,14 @@ public sealed class DiagnosticBag : IEnumerable<Diagnostic>
     public void ReportFieldUpdatedTwice(TextSpan span, string field) =>
         Error("PIP0308", span, $"Field '{field}' is set more than once.");
 
+    public void ReportNestedUpdateNeedsValue(TextSpan span, string path) =>
+        Error("PIP0515", span, $"'{path}' needs a value: '{path}: …'. Only a field written alone takes the variable of its name.");
+
+    public void ReportNestedUpdateNotRecord(TextSpan span, string field, TypeSymbol type) =>
+        Error("PIP0516", span, type.IsOption
+            ? $"'{field}' is optional ('{type}'), so its fields can't be updated in a spread; it may hold no record. Set '{field}' itself, from a match or '?.'."
+            : $"'{field}' is a '{type}', not a record, so its fields can't be updated in a spread.");
+
     public void ReportSpreadNotEnumerable(TextSpan span, TypeSymbol type) =>
         Error("PIP0309", span, $"Only a sequence (an IEnumerable<T>) can be spread into a collection ([...items]); '{type}' isn't one.");
 

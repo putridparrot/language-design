@@ -18,46 +18,46 @@ fn Describe(text: string) => string {
 fn Major(text: string) => int = if Version.TryParse(text, out let version) { version.Major } else { -1 };
 
 fn Main() {
-    Print(Major("3.1.4"));
-    Print(Major("three"));
-    Print(ParseOr("42", 0));
-    Print(ParseOr("forty-two", -1));
-    Print(Describe("1.25"));
-    Print(Describe("abc"));
+    PrintLine(Major("3.1.4"));
+    PrintLine(Major("three"));
+    PrintLine(ParseOr("42", 0));
+    PrintLine(ParseOr("forty-two", -1));
+    PrintLine(Describe("1.25"));
+    PrintLine(Describe("abc"));
 
     // An existing var, and a discard.
     mut count = 0;
     if int.TryParse("7", out count) {
         count += 1;
     }
-    Print(count);
-    Print(int.TryParse("8", out _));
+    PrintLine(count);
+    PrintLine(int.TryParse("8", out _));
 
     // `out var` declares a mutable variable.
     if long.TryParse("10", out mut big) {
         big *= 3;
-        Print(big);
+        PrintLine(big);
     }
 
     // TryGetValue writes null only when it returns false: where it returned true, the variable is a plain value.
     let names: Dictionary<string, string> = Dictionary();
     names["ada"] = "Ada Lovelace";
     if names.TryGetValue("ada", out let full) {
-        Print(full.Length);
+        PrintLine(full.Length);
     }
     // Anywhere else it is optional, since the call may have returned false.
     let found = names.TryGetValue("bob", out let missing);
-    Print($"{found} {missing ?? "none"}");
+    PrintLine($"{found} {missing ?? "none"}");
     if names.TryGetValue("ada", out let first) && first.StartsWith("Ada") {
-        Print("starts with Ada");
+        PrintLine("starts with Ada");
     }
-    Print(Lookup(names, "ada"));
-    Print(Lookup(names, "bob"));
+    PrintLine(Lookup(names, "ada"));
+    PrintLine(Lookup(names, "bob"));
 
     // A value type comes back as itself.
     let ages: Dictionary<string, int> = Dictionary();
     ages["Ada"] = 36;
-    Print(ages.TryGetValue("Ada", out let age) && age > 30);
+    PrintLine(ages.TryGetValue("Ada", out let age) && age > 30);
 
     // In a loop condition.
     let inputs = ["1", "x", "3"];
@@ -67,7 +67,7 @@ fn Main() {
             total += n;
         }
     }
-    Print(total);
+    PrintLine(total);
 }
 
 // A guard: after `if !…TryGetValue(…) { return …; }` the value is there.

@@ -4,7 +4,7 @@ using System.Linq;
 fn Sum(params values: int[]) => int = values.Sum();
 
 fn Log(format: string, params args: object[]) {
-    Print(string.Format(format, args));
+    PrintLine(string.Format(format, args));
 }
 
 fn Join(separator: string = ", ", params parts: string[]) => string = string.Join(separator, parts);
@@ -18,17 +18,17 @@ extend Counter {
 }
 
 fn Main() {
-    Print(Sum());
-    Print(Sum(1));
-    Print(Sum(1, 2, 3));
+    PrintLine(Sum());
+    PrintLine(Sum(1));
+    PrintLine(Sum(1, 2, 3));
     let values: int[] = [4, 5];
-    Print(Sum(values));
-    Print(Sum(values: [6, 7]));
+    PrintLine(Sum(values));
+    PrintLine(Sum(values: [6, 7]));
     Log("{0} of {1}", 1, 2);
     Log("none");
-    Print(Join());
-    Print(Join(" | ", "a", "b"));
-    Print(First("x", "y"));
-    Print(First(values));
-    Print(Counter(10).Add(1, 2));
+    PrintLine(Join());
+    PrintLine(Join(" | ", "a", "b"));
+    PrintLine(First("x", "y"));
+    PrintLine(First(values));
+    PrintLine(Counter(10).Add(1, 2));
 }

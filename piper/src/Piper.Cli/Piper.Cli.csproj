@@ -4,10 +4,10 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>piper</AssemblyName>
 
-    <!-- `dotnet tool install -g Piper` gives a `piper` command. -->
+    <!-- `dotnet tool install -g PiperLang` gives a `piper` command. ("Piper" on nuget.org is another publisher's.) -->
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>piper</ToolCommandName>
-    <PackageId>Piper</PackageId>
+    <PackageId>PiperLang</PackageId>
     <Description>The Piper compiler: a small, expression-oriented language that transpiles to C#. `piper run hello.piper` compiles and runs a program; `piper build` writes the C#.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>

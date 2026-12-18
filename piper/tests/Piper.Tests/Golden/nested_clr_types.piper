@@ -5,9 +5,9 @@ using System.Collections.Generic;
 
 fn Main() {
     let rules = () => TimeZoneInfo.Utc.GetAdjustmentRules();
-    Print(rules().Length);
+    PrintLine(rules().Length);
     let counts: Dictionary<string, int> = ["a": 1, "b": 2];
     let walk = () => counts.GetEnumerator();
     let first = walk();
-    Print(first.MoveNext());
+    PrintLine(first.MoveNext());
 }

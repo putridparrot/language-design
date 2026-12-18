@@ -22,7 +22,7 @@ fn Main() {
     let p = Point(1, 2);
     mut total = 0;
     for i in 0..<10 { total += i; }
-    Print($"p=({p.x}, {p.y}) total={total} {Classify(-3)}");
+    PrintLine($"p=({p.x}, {p.y}) total={total} {Classify(-3)}");
 }
 ```
 
@@ -130,7 +130,7 @@ hole            = "{" [ expression [ ":" FORMAT ] | "for" ( IDENT | parenthesize
 index           = postfix "[" ( expression { "," expression } | "^" expression | sliceRange ) "]" ;
 sliceRange      = [ indexEnd ] ( ".." | "..<" ) [ indexEnd ] ;   (* ".." includes its end, "..<" excludes it; "..<" needs one *)
 indexEnd        = [ "^" ] expression ;                          (* "^n": counting from the end *)
-recordSpread    = "{" "..." expression { "," IDENT [ ":" expression ] } [ "," ] "}" ;   (* { ...p, y: 5, height } *)
+recordSpread    = "{" "..." expression { "," IDENT { "." IDENT } [ ":" expression ] } [ "," ] "}" ;   (* { ...p, y: 5, height, address.city: "Leeds" } *)
 typeArguments   = "<" type { "," type } ">" ;               (* only where C#'s rule allows; see below *)
 tuple           = "(" [ IDENT ":" ] expression "," [ IDENT ":" ] expression { "," [ IDENT ":" ] expression } ")" ;
 lambda          = [ "async" ] ( IDENT | "(" [ lambdaParam { "," lambdaParam } [ "," ] ] ")" ) "=>" ( block | expression ) ;
@@ -221,7 +221,7 @@ The builtin types are C#'s, with C#'s names: `int`, `long`, `double`, `bool`, `s
 types `byte`, `sbyte`, `short`, `ushort`, `uint`, `ulong`, `float` and `decimal`. As in C# they're keywords, so they can't name
 anything else, and .NET's names for them (`String`, `Int32` with `using System;`) are the same types. The one addition is
 `unit`, the type of expressions evaluated only for their effect, which is written as C# `void`.
-- **Records:** `record Point(x: int, y: int);` declares an immutable value type with value equality. Construct one with `Point(1, 2)` and read fields with `p.x`. To change fields, copy with a spread, as in TypeScript: `{ ...p, y: 5 }` is `p` with `y` replaced, and a field written alone takes the variable of that name (`{ ...p, height }`).
+- **Records:** `record Point(x: int, y: int);` declares an immutable value type with value equality. Construct one with `Point(1, 2)` and read fields with `p.x`. To change fields, copy with a spread, as in TypeScript: `{ ...p, y: 5 }` is `p` with `y` replaced, and a field written alone takes the variable of that name (`{ ...p, height }`). A path changes a field of a record within the record: `{ ...order, address.city: "Leeds" }` is `{ ...order, address: { ...order.address, city: "Leeds" } }`, and updates along one path share a copy (`address.city` and `address.street` copy `address` once). The source is evaluated once. Each field on the path must be a record, not an optional one (PIP0516), and a path needs a value (PIP0515); setting a field both whole and through a path is setting it twice (PIP0308).
 - **Record structs:** `record struct Vec(x: double, y: double);` is a record that's a value type, C#'s `readonly record struct`: it's copied rather than shared, and making one allocates nothing, which suits small values made often (vectors, money, coordinates). Everything else is as for a record: value equality, spreads, patterns, `extend` methods, operators, traits, invariants and JSON.
   - **No holding itself:** a struct holds its fields inline, so a record struct can't hold itself, directly or through an optional, a tuple, a `Result` or another record struct (PIP0394). A `record` or enum in between holds a reference, so `record struct Leaf(parent: Tree?)` with `enum Tree { Node(leaves: Leaf[]), … }` is fine.
   - **Arrays:** `Vec[3]` makes an array of all-zero values when every field's default is a valid value (numbers, bools, optionals, other such structs) and the record has no invariants, which zeros would skip. Otherwise it's an error (PIP0288), as for `string[3]`.
@@ -426,7 +426,7 @@ let s = Option.Some(5).GetOr(0);
 - **`this` is immutable.** Using it in a static method or a top-level function is an error.
 - **Generic types:** write `extend Option`, not `extend Option<int>`. Methods apply to every instantiation.
 - **Name clashes are errors.** A method can't share a name with a field, a variant, a variant's field (variants inherit their enum's methods) or another method.
-- **Printing:** records print as `Point { x = 1, y = 2 }` and fieldless variants by name. To choose how a record or enum prints, replace its `ToString`, which `Print`, interpolation and .NET all use. As in C#, it's marked `override`:
+- **Printing:** records print as `Point { x = 1, y = 2 }` and fieldless variants by name. To choose how a record or enum prints, replace its `ToString`, which `PrintLine`, interpolation and .NET all use. As in C#, it's marked `override`:
 
   ```piper
   extend Money {
@@ -459,7 +459,7 @@ class Account(owner: string, opening: decimal) {
         to.balance += amount;              // another Account's private field: visible inside Account
     }
 
-    private fn Log(message: string) { Print($"{owner}: {message}"); }
+    private fn Log(message: string) { PrintLine($"{owner}: {message}"); }
 
     static fn Empty(owner: string) => Account = Account(owner, 0m);
 }
@@ -535,7 +535,7 @@ ada.Deposit(25m);
   }
 
   account.Name = " Ada ";
-  Print($"{account.Name} {account.Balance} {account.Deposits}");
+  PrintLine($"{account.Name} {account.Balance} {account.Deposits}");
   ```
 
   - **Forms:** what a property is decides how it's written, so it reads as a function or a field does.
@@ -658,7 +658,7 @@ ada.Deposit(25m);
       }
   }
 
-  Print(Ticket.prefix);
+  PrintLine(Ticket.prefix);
   ```
 
   - Inside the class (in instance and static methods, and initializers) they're named bare; outside, through the
@@ -710,7 +710,7 @@ ada.Deposit(25m);
         other => other.Describe(),
     };
 
-    if shape is s: Square { Print(s.Area()); }
+    if shape is s: Square { PrintLine(s.Area()); }
     let circle = (Circle)shape;            // InvalidCastException if it isn't one
     ```
 
@@ -746,7 +746,7 @@ ada.Deposit(25m);
       }
   }
 
-  person.PropertyChanged += (sender, e) => Print(e.PropertyName);   // anywhere: adds a handler; -= removes one
+  person.PropertyChanged += (sender, e) => PrintLine(e.PropertyName);   // anywhere: adds a handler; -= removes one
   ```
 
   - **Its type** is a delegate that returns nothing: a .NET one (`EventHandler`, `EventHandler<T>`,
@@ -952,9 +952,9 @@ points.Add(Point(1, 2));                   // and can hold Piper values
 - **`out` parameters,** as in C#: `out let n` declares `n` (`out mut n` declares it mutable), `out n` assigns an existing `mut` variable of exactly the parameter's type, and `out _` discards. A variable declared in an `if` condition stays in scope after the `if`, as in C#, so guards work:
   ```piper
   if !int.TryParse(text, out let n) { return; }
-  Print(n * 2);
+  PrintLine(n * 2);
   ```
-  Where .NET may write null (`out string?`), the variable is optional. `[MaybeNullWhen(false)]`, as on `Dictionary.TryGetValue` (or `[NotNullWhen(true)]` on an `out T?`, as on `Version.TryParse` and `HttpHeaders.TryGetValues`), means null only when the call returns false, so where it returned true the variable is a plain value: in the body of `if names.TryGetValue(key, out let name) { Print(name.Length); }` (or a `while`, or later in an `&&` chain), and after a guard `if !names.TryGetValue(key, out let name) { return; }`. Anywhere else it is optional. Piper functions have no `out` parameters; they return several values as a [tuple](#tuples-and-deconstruction).
+  Where .NET may write null (`out string?`), the variable is optional. `[MaybeNullWhen(false)]`, as on `Dictionary.TryGetValue` (or `[NotNullWhen(true)]` on an `out T?`, as on `Version.TryParse` and `HttpHeaders.TryGetValues`), means null only when the call returns false, so where it returned true the variable is a plain value: in the body of `if names.TryGetValue(key, out let name) { PrintLine(name.Length); }` (or a `while`, or later in an `&&` chain), and after a guard `if !names.TryGetValue(key, out let name) { return; }`. Anywhere else it is optional. Piper functions have no `out` parameters; they return several values as a [tuple](#tuples-and-deconstruction).
 - **`in` parameters** take ordinary arguments.
 - **`ref` parameters** take `ref x`, where x is a `mut` variable of exactly the parameter's type, or an array element: `Interlocked.Increment(ref counter)`, `Array.Resize(ref items, 10)`. .NET's nullability on a ref parameter is ignored, since the variable already has a type.
 - **Operators** a .NET type declares work as in C#: `date > other` on DateOnly, `end - start` on DateTime (a TimeSpan), `span += TimeSpan.FromHours(1)`, BigInteger arithmetic.
@@ -1111,7 +1111,7 @@ started with its arguments as a list, so a hole can't add an argument, a pipe or
 
 ```piper
 let result = await shell$"git log {branch} --oneline --author={author} -- {paths}".RunAsync();
-if result.Succeeded { Print(result.output); } else { Print(result.error); }
+if result.Succeeded { PrintLine(result.output); } else { PrintLine(result.error); }
 ```
 
 - **Words:** the literal's text is split into arguments at spaces, and quotes in it group words:
@@ -1136,8 +1136,8 @@ A password, a connection string or a webhook's URL with its token mustn't end up
 
 ```piper
 let password = Secret<string>("hunter2");
-Print(password);                          // ***
-Print($"signing in with {password}");     // error PIP0407: a Secret can't go in a string's hole
+PrintLine(password);                      // ***
+PrintLine($"signing in with {password}");  // error PIP0407: a Secret can't go in a string's hole
 db.Connect(password.Reveal());            // the one way to its value, where it's meant to go
 ```
 
@@ -1249,7 +1249,7 @@ let quiet = Options();
 - **`params`:** a function's or method's last parameter can take any number of arguments as an array, as in C#:
 
   ```piper
-  fn Log(format: string, params args: object[]) { Print(string.Format(format, args)); }
+  fn Log(format: string, params args: object[]) { PrintLine(string.Format(format, args)); }
 
   Log("{0} of {1}", 1, 2);   // args is [1, 2]
   Log("none");               // args is empty
@@ -1405,7 +1405,7 @@ provider such as EF Core translates the description to SQL.
 ```piper
 let adults = db.People.Where(p => p.age >= 18).OrderBy(p => p.name);   // Queryable's operators: becomes SQL
 let isAdult: Expression<Func<int, bool>> = age => age >= 18;            // a tree, which can be compiled and run
-Print(isAdult);                                                         // age => (age >= 18)
+PrintLine(isAdult);                                                     // age => (age >= 18)
 ```
 
 - **Which operators:** a query on an `IQueryable` uses `Queryable`'s operators (`Where`, `Select`, `OrderBy`…), as in
@@ -1426,7 +1426,7 @@ fn Report(items: List<int>) {
     fn Fib(n: int) => int = if n < 2 { n } else { Fib(n - 1) + Fib(n - 2) };   // can call itself
     fn Over(n: int) => bool { n > limit }                                       // captures `limit`
     for item in items {
-        if Over(item) { Print($"{item}: too big"); } else { Print(Fib(item)); }
+        if Over(item) { PrintLine($"{item}: too big"); } else { PrintLine(Fib(item)); }
     }
 }
 ```
@@ -1445,7 +1445,7 @@ A block after a call is its last argument, as a lambda, as in Kotlin and Swift. 
 a statement:
 
 ```piper
-Repeat(3) { i => Print(i); }                  // Repeat(3, i => { Print(i); })
+Repeat(3) { i => PrintLine(i); }          // Repeat(3, i => { PrintLine(i); })
 Guarded { RiskyWork(); }                      // Guarded(() => { RiskyWork(); }): the closure is the only argument
 let total = Measure("sum") { numbers.Sum() }; // the block's value is the closure's
 names.Sort() { (a, b) => a.Length - b.Length }
@@ -1506,7 +1506,7 @@ Tuples are C#'s value tuples. Elements can be named, and are read by name or as 
 fn Divide(a: int, b: int) => (quotient: int, remainder: int) = (a / b, a % b);
 
 let result = Divide(17, 5);
-Print($"{result.quotient} r {result.remainder}");
+PrintLine($"{result.quotient} r {result.remainder}");
 let (q, r) = Divide(7, 2);                    // deconstruction: tuples, records, .NET types with Deconstruct
 let (x, (_, z)) = (1, (2, 3));                // nested; _ discards
 (a, b) = (b, a);                              // into existing vars: the right side is evaluated first
@@ -1572,7 +1572,7 @@ async fn PageLength(client: HttpClient, url: string) => Task<int> {
 async fn Main() {                              // no return type: a plain Task
     using let client = HttpClient();
     let lengths = await Task.WhenAll(["https://a.example", "https://b.example"].Select(async url => await PageLength(client, url)));
-    Print(lengths.Sum());
+    PrintLine(lengths.Sum());
 }
 ```
 
@@ -1650,7 +1650,7 @@ fn Fibonacci() => IEnumerable<long> {
     }
 }
 
-Print(string.Join(", ", Fibonacci().Take(10)));
+PrintLine(string.Join(", ", Fibonacci().Take(10)));
 
 async fn Ticks(count: int) => IAsyncEnumerable<int> {
     for i in 1..count {
@@ -1659,7 +1659,7 @@ async fn Ticks(count: int) => IAsyncEnumerable<int> {
     }
 }
 
-await for tick in Ticks(3) { Print(tick); }
+await for tick in Ticks(3) { PrintLine(tick); }
 ```
 
 - An iterator can't `return`; `yield break` ends it early.
@@ -1672,13 +1672,13 @@ Exceptions are .NET exceptions, for code that crosses into .NET; within Piper, p
 
 ```piper
 try {
-    Print(Divide(1, 0));
+    PrintLine(Divide(1, 0));
 } catch (e: ArgumentException) {
-    Print($"caught: {e.Message}");
+    PrintLine($"caught: {e.Message}");
 } catch (_) {                                 // no type: any exception; `_` binds nothing
-    Print("something else");
+    PrintLine("something else");
 } finally {
-    Print("always");
+    PrintLine("always");
 }
 ```
 
@@ -1802,7 +1802,7 @@ let port = Environment.GetEnvironmentVariable("PORT")   // string?
 
 - The result is optional. A step that already returns an optional isn't wrapped again (`Some(8) ?> Half ?> Half` is an `int?`), as with `?.`.
 - On a `Result`, an `Ok(v)` goes into the step and an `Err` passes through unchanged: `ParsePort(text) ?> CheckRange`. A step returning a plain value gives `Ok` of it; one returning a `Result` (with the same error type) is used as it is.
-- A step with no value (`?> Print`) runs only when there's a value, and the whole expression has type unit.
+- A step with no value (`?> PrintLine`) runs only when there's a value, and the whole expression has type unit.
 - It has `|>`'s precedence, so they mix: in `x ?> F |> G`, G receives the optional.
 - The left side must be an optional or a `Result`; for anything else, use `|>`.
 - Write it without a space: `x? > y`, with one, is still the `?` operator followed by a comparison.
@@ -2038,12 +2038,12 @@ FAIL no update is lost
 
 ### Builtins
 
-`Print(value)` writes any value followed by a newline, using its C# `ToString`: Bools print as `True`/`False`,
+`PrintLine(value)` writes any value followed by a newline, and `Print(value)` the value alone, as C#'s `Console.WriteLine` and `Console.Write`; `PrintLine()` ends a line. Both use the value's C# `ToString`: Bools print as `True`/`False`,
 records as `Point { x = 1, y = 2 }`, fieldless enum variants by name (`Food`, as a C# enum member) and tuples as `(1, a)`. Output
 is locale-independent. `Assert` and `AssertEqual` are for tests (see [Tests](#tests)), though they work anywhere: a failure throws.
 `Main()` returns unit and is the program's entry point. It takes no parameters, or the command-line arguments as `Main(args: string[])`, as in C#; `piper run app -- one two` passes `one` and `two`. The `--` can be left out when the first argument starts with `-`: `piper run app --port 8001` passes `--port 8001`, as `dotnet run` does.
 
-As in C#, functions and methods are PascalCase (`Print`, `Main`, `Area()`), and variables, parameters and fields camelCase. That's a convention, not a rule: the compiler accepts any casing. A method added to a .NET or builtin type mustn't have the name of one of its members (`extend int { fn Clamp(…) }` clashes with `int.Clamp`).
+As in C#, functions and methods are PascalCase (`PrintLine`, `Main`, `Area()`), and variables, parameters and fields camelCase. That's a convention, not a rule: the compiler accepts any casing. A method added to a .NET or builtin type mustn't have the name of one of its members (`extend int { fn Clamp(…) }` clashes with `int.Clamp`).
 
 ## How Piper maps to C#
 
@@ -2064,6 +2064,7 @@ As in C#, functions and methods are PascalCase (`Print`, `Main`, `Area()`), and 
 | `base.F()`, `c: Circle` (pattern), `(Circle)shape` | `base.F()`, `Circle c`, `(Circle)shape` |
 | `virtual fn F()`, `override fn F()`, `abstract fn F();` | `public virtual void F()`, `public override void F()` (`protected` for a protected .NET method), `public abstract void F();` |
 | `{ ...p, y: 5 }` | `p with { y = 5 }` |
+| `{ ...o, address.city: "Leeds" }` | `o with { address = o.address with { city = "Leeds" } }` (a source that isn't a variable is held in one first) |
 | `[0, ...xs]` | `(List<int>)[0, .. xs]` |
 | `["a": 1]`, `[...d, "a": 1]` | `new Dictionary<string, int> { ["a"] = 1 }`, `global::Piper.Runtime.PiperDictionary.Of<string, int>([.. d, new KeyValuePair<string, int>("a", 1)])` (an initializer can't spread) |
 | `enum Shape { Circle(r: double), Empty }` | `internal abstract record Shape` with a private constructor and nested `public sealed record Circle(double r) : Shape;`, `public sealed record Empty() : Shape;` |
@@ -2140,7 +2141,7 @@ As in C#, functions and methods are PascalCase (`Print`, `Main`, `Area()`), and 
 | `let Some(u) = e else { return; };` | `T u; if (e is { IsSome: true, Value: var u1 }) { u = u1; goto matched; } { return; } matched: ;` |
 | `fn F(a: int, b: int = 2)`, `F(1, b: 5)` | `static int F(int a, int b = 2)`, `F(1, b: 5)` (C#'s named arguments, so the written order is kept) |
 | `/// Adds.` above `fn Add` | `/// <summary>Adds.</summary>` above `Add` |
-| `Print(x)` | `global::System.Console.WriteLine(x)` |
+| `Print(x)`, `PrintLine(x)` | `global::System.Console.Write(x)`, `global::System.Console.WriteLine(x)` |
 | `(byte)x`, `1.5f`, `19.99m`, `string('#', 3)` | `(byte)x`, `1.5f`, `19.99m`, `new string('#', 3)` |
 | `using let r = Open();`, `using (let r = Open()) { … }` | `using T r = Open();`, `using (T r = Open()) { … }` |
 | `a == b` on a type parameter or trait | `EqualityComparer<T>.Default.Equals(a, b)` |

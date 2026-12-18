@@ -18,17 +18,17 @@ Piper needs the .NET 10 SDK. It isn't on nuget.org yet, so install the `piper` t
 
 ```
 dotnet pack src/Piper.Cli -c Release -o artifacts
-dotnet tool install -g Piper --add-source artifacts
+dotnet tool install -g PiperLang --add-source artifacts
 ```
 
 The installed tool is a copy of the compiler as it was built. After changing the compiler, pack again and update it:
-each local pack is numbered after the release it builds on (`1.0.0.463511`, the fourth part counting minutes), so it's
+each local pack is numbered after the release it builds on (`0.1.0.463511`, the fourth part counting minutes), so it's
 always newer than the one installed. Close the editor first; its language server is the installed tool and holds its
 files. `piper --version` says which you have.
 
 ```
 dotnet pack src/Piper.Cli -c Release -o artifacts
-dotnet tool update -g Piper --add-source artifacts
+dotnet tool update -g PiperLang --add-source artifacts
 ```
 
 A release packs without the stamp: `dotnet pack src/Piper.Cli -c Release -o artifacts -p:PiperRelease=true`.
@@ -107,7 +107,7 @@ For a self-contained or single-file build, AOT, or mixing with C#, use a project
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="Piper.Build" Version="1.0.0" />
+  <PackageReference Include="PiperLang.Build" Version="0.1.0" />
 </ItemGroup>
 ```
 
@@ -144,11 +144,10 @@ A file outside any such folder is a program on its own.
 
 ## Compatibility
 
-From 1.0, a program that compiles with one 1.x release compiles with every later 1.x release and means the same
-thing. Later releases may add features, warnings and better error messages. The exceptions are bug fixes where the
-compiler accepted code it shouldn't have (code whose generated C# didn't compile, for example) and fixes that bring
-behaviour in line with what [language.md](docs/language.md) and C# specify. Until 1.0, preview releases may change
-anything.
+Piper is experimental, and at 0.x any release may change the language in ways that stop a program compiling or
+change what it means. [CHANGELOG.md](CHANGELOG.md) lists each such change and what to write instead. A compatibility
+promise comes with 1.0: from then, a program that compiles with one 1.x release will compile with every later 1.x
+release and mean the same thing.
 
 ## Building from source
 

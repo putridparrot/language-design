@@ -85,8 +85,8 @@ public class MessagingPluginTests
 
             fn Main() {
                 let first = PiperSimulation.Run(4, Scenario);
-                Print(first);
-                Print(first == PiperSimulation.Run(4, Scenario));
+                PrintLine(first);
+                PrintLine(first == PiperSimulation.Run(4, Scenario));
             }
             """);
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
@@ -151,9 +151,9 @@ public class MessagingPluginTests
                 await bus.Send(Ping(1));
                 await memory.Idle();
 
-                for line in log.lines.Order() { Print(line); }
-                for letter in memory.DeadLetters { Print($"dead: {letter.Envelope.Type} ({letter.Reason})"); }
-                Print(string.Join(", ", memory.Sent.Select(e => $"{e.Type} to {e.Destination}{(e.Key is Some(k) ? $" key {k}" : "")}")));
+                for line in log.lines.Order() { PrintLine(line); }
+                for letter in memory.DeadLetters { PrintLine($"dead: {letter.Envelope.Type} ({letter.Reason})"); }
+                PrintLine(string.Join(", ", memory.Sent.Select(e => $"{e.Type} to {e.Destination}{(e.Key is Some(k) ? $" key {k}" : "")}")));
                 for subscription in running { await subscription.DisposeAsync(); }
             }
             """);

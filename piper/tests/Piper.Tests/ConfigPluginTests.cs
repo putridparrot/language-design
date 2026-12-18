@@ -68,8 +68,8 @@ public class ConfigPluginTests
 
         fn Report(result: Result<Smtp, List<string>>) {
             match result {
-                Ok(s) => Print($"{s.host} {s.port} {s.user} {s.timeout} [{string.Join(", ", s.recipients)}] [{string.Join(", ", s.ports)}] {s.tls.enabled} {s.tls.certificate}"),
-                Err(problems) => { for problem in problems { Print(problem); } },
+                Ok(s) => PrintLine($"{s.host} {s.port} {s.user} {s.timeout} [{string.Join(", ", s.recipients)}] [{string.Join(", ", s.ports)}] {s.tls.enabled} {s.tls.certificate}"),
+                Err(problems) => { for problem in problems { PrintLine(problem); } },
             }
         }
 
@@ -117,9 +117,9 @@ public class ConfigPluginTests
             }
 
             fn Main() {
-                Print(Server("a", TimeSpan.Zero));
-                Print(Server("b", TimeSpan.Zero, name: "named"));
-                Print(Server("c", TimeSpan.Zero, 1, 2, Some(Piper.Runtime.Secret<string>("k")), "all"));
+                PrintLine(Server("a", TimeSpan.Zero));
+                PrintLine(Server("b", TimeSpan.Zero, name: "named"));
+                PrintLine(Server("c", TimeSpan.Zero, 1, 2, Some(Piper.Runtime.Secret<string>("k")), "all"));
             }
             """);
         Assert.Equal("""
@@ -158,16 +158,16 @@ public class ConfigPluginTests
             fn Main() {
                 match LoadDatabase(Settings(["Database:Host": "db", "Database:Password": "hunter2", "Database:Pin": "1234"])) {
                     Ok(d) => {
-                        Print(d);
-                        Print(d.password.Reveal());
-                        Print(d.token is None);
-                        Print(d.pin?.Reveal() ?? 0);
+                        PrintLine(d);
+                        PrintLine(d.password.Reveal());
+                        PrintLine(d.token is None);
+                        PrintLine(d.pin?.Reveal() ?? 0);
                     },
-                    Err(problems) => Print(string.Join("; ", problems)),
+                    Err(problems) => PrintLine(string.Join("; ", problems)),
                 }
                 match LoadDatabase(Settings(["Database:Host": "db"])) {
-                    Ok(_) => Print("loaded"),
-                    Err(problems) => Print(string.Join("; ", problems)),
+                    Ok(_) => PrintLine("loaded"),
+                    Err(problems) => PrintLine(string.Join("; ", problems)),
                 }
             }
             """);
@@ -215,7 +215,7 @@ public class ConfigPluginTests
                 try {
                     let smtp = SmtpFrom(Settings(["Mail:Host": "h", "Mail:Port": "-1"]));
                 } catch (e: InvalidOperationException) {
-                    Print(e.Message);
+                    PrintLine(e.Message);
                 }
             }
             """);

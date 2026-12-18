@@ -30,11 +30,11 @@ public class QualifiedPatternTests
             fn Short(loan: Library.Loans.Loan) => bool = loan is Library.Loans.Loan { days: < 7 };
             fn Limit(days: int) => string = match days { Library.Loans.Limits.MaxDays => "the limit", _ => "other" };
             fn Main() {
-                Print(Describe(Library.Loans.LoanError.UnknownBook("b-12")));
-                Print(Describe(Library.Loans.LoanError.AlreadyOut));
-                Print(Days(Library.Loans.Loan("b-3", 14)));
-                Print(Short(Library.Loans.Loan("b-3", 3)));
-                Print(Limit(28));
+                PrintLine(Describe(Library.Loans.LoanError.UnknownBook("b-12")));
+                PrintLine(Describe(Library.Loans.LoanError.AlreadyOut));
+                PrintLine(Days(Library.Loans.Loan("b-3", 14)));
+                PrintLine(Short(Library.Loans.Loan("b-3", 3)));
+                PrintLine(Limit(28));
             }
             """);
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));

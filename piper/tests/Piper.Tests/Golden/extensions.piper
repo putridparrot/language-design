@@ -37,20 +37,20 @@ extend Option {
 }
 
 fn Main() {
-    Print(7.Squared());
-    Print((-3).Squared());
-    Print(4.IsEven());
-    Print(15.ClampTo(0, 10));
-    Print(int.Zero());
-    Print("hey".Shout());
-    Print("ab".Repeat(3));
-    Print(3.0.Half());
+    PrintLine(7.Squared());
+    PrintLine((-3).Squared());
+    PrintLine(4.IsEven());
+    PrintLine(15.ClampTo(0, 10));
+    PrintLine(int.Zero());
+    PrintLine("hey".Shout());
+    PrintLine("ab".Repeat(3));
+    PrintLine(3.0.Half());
 
     let p = Point.Origin().Plus(Point(2, 3)).Plus(Point(1, 1));
-    Print($"{p.x},{p.y} -> {p.LengthSquared()}");
+    PrintLine($"{p.x},{p.y} -> {p.LengthSquared()}");
 
     let o: Option<string> = Option.Nothing();
-    Print(o.HasValue());
-    Print(o.GetOr("default"));
-    Print(Option.Some(5).GetOr(0));
+    PrintLine(o.HasValue());
+    PrintLine(o.GetOr("default"));
+    PrintLine(Option.Some(5).GetOr(0));
 }

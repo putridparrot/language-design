@@ -74,19 +74,19 @@ fn Welcome(n: Named) => string = n.Greet();
 
 fn Main() {
     let bag = Bag([1, 2, 3]);
-    Print(bag.MapAll((x) => x * 10)[2]);
+    PrintLine(bag.MapAll((x) => x * 10)[2]);
     let c: Container<int> = bag;
-    Print(c.MapAll((x) => x % 2 == 0)[1]);
-    Print(Labels(bag)[0]);
-    Print(bag.Pick(Person("Ann"), Person("Bartholomew")).Name());
+    PrintLine(c.MapAll((x) => x % 2 == 0)[1]);
+    PrintLine(Labels(bag)[0]);
+    PrintLine(bag.Pick(Person("Ann"), Person("Bartholomew")).Name());
 
-    Print(Person("Ann").Greet());
-    Print(Judge("Dredd").Greet());
-    Print(Welcome(Judge("Rinder")));
-    Print(Ghost(1).Greet());
-    Print(Butler(1).Greet());
-    Print(Butler(1).Name());
-    Print(Num(3).Same(Num(3)));
-    Print(Num(3).Same(Num(4)));
-    Print(Judge("Dredd").Shout());
+    PrintLine(Person("Ann").Greet());
+    PrintLine(Judge("Dredd").Greet());
+    PrintLine(Welcome(Judge("Rinder")));
+    PrintLine(Ghost(1).Greet());
+    PrintLine(Butler(1).Greet());
+    PrintLine(Butler(1).Name());
+    PrintLine(Num(3).Same(Num(3)));
+    PrintLine(Num(3).Same(Num(4)));
+    PrintLine(Judge("Dredd").Shout());
 }

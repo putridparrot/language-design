@@ -52,7 +52,7 @@ public sealed class AssemblyOutputTests : IDisposable
             fn Main() {
                 let window = Window();
                 window.Title = "Piper";
-                Print($"{Thread.CurrentThread.GetApartmentState()} {window.Title}");
+                PrintLine($"{Thread.CurrentThread.GetApartmentState()} {window.Title}");
             }
             """, "app.piper", new CompilationOptions { References = references });
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
@@ -78,7 +78,7 @@ public sealed class AssemblyOutputTests : IDisposable
         var result = Compile("""
             fn Main() {
                 let (q, r) = (17 / 5, 17 % 5);
-                Print($"{q} r {r}");
+                PrintLine($"{q} r {r}");
             }
             """);
 
@@ -102,7 +102,7 @@ public sealed class AssemblyOutputTests : IDisposable
     [Fact]
     public void A_published_program_is_ready_for_a_container_image()
     {
-        var result = Compile("fn Main(args: string[]) { Print($\"hello {args.Length}\"); }");
+        var result = Compile("fn Main(args: string[]) { PrintLine($\"hello {args.Length}\"); }");
         var output = AssemblyWriter.Publish(result.Files, _directory, "app", ProgramReferences.None);
 
         Assert.True(output.Success, string.Join("\n", output.Errors));
@@ -140,7 +140,7 @@ public sealed class AssemblyOutputTests : IDisposable
             }
 
             fn Main() {
-                Print(fail());
+                PrintLine(fail());
             }
             """);
 
@@ -166,7 +166,7 @@ public sealed class AssemblyOutputTests : IDisposable
             }
 
             fn Main() {
-                Print(twice(21));
+                PrintLine(twice(21));
             }
             """;
         var result = Compilation.Compile([new Piper.Text.SourceText(source, path)], new CompilationOptions(LineDirectives: true));

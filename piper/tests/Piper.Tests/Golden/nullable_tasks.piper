@@ -8,13 +8,13 @@ async fn Lines(text: string) => Task<int> {
     mut count = 0;
     while await reader.ReadLineAsync() is Some(line) {
         count += 1;
-        Print($"{count}: {line}");
+        PrintLine($"{count}: {line}");
     }
     let after = await reader.ReadLineAsync();
-    Print($"after the end: {after}");
+    PrintLine($"after the end: {after}");
     count
 }
 
 async fn Main() {
-    Print(await Lines("first\nsecond"));
+    PrintLine(await Lines("first\nsecond"));
 }

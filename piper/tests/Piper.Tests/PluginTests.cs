@@ -10,7 +10,7 @@ public class PluginTests
 {
     /// <summary>
     /// <c>unless cond { … }</c> is <c>if !cond { … }</c>; <c>greeting Name "text";</c> declares
-    /// <c>fn Name() { Print("text"); }</c>; <c>fails</c> throws; <c>picky x;</c> reports an error.
+    /// <c>fn Name() { PrintLine("text"); }</c>; <c>fails</c> throws; <c>picky x;</c> reports an error.
     /// </summary>
     private sealed class TestPlugin : IPiperPlugin
     {
@@ -29,7 +29,7 @@ public class PluginTests
                 var name = p.Expect(TokenKind.Identifier);
                 var text = p.Expect(TokenKind.StringLiteral);
                 p.Expect(TokenKind.Semicolon);
-                return p.Template.Declarations("fn $name() { Print($text); }",
+                return p.Template.Declarations("fn $name() { PrintLine($text); }",
                     ("name", name), ("text", new LiteralExpressionSyntax(text.Span, text, text.Value)));
             }),
             new StatementKeyword("fails", _ => throw new InvalidOperationException("boom")),
@@ -95,9 +95,9 @@ public class PluginTests
             fn Main() {
                 let ready = false;
                 unless ready {
-                    Print("waiting");
+                    PrintLine("waiting");
                 }
-                unless !ready { Print("never"); }
+                unless !ready { PrintLine("never"); }
             }
             """, new TestPlugin());
         Assert.Equal("waiting\n", output);
@@ -123,7 +123,7 @@ public class PluginTests
                 swap a, b;
                 swap a, b;
                 swap a, b;
-                Print($"{a} {b}");
+                PrintLine($"{a} {b}");
             }
             """, new SwapPlugin());
         Assert.Equal("2 1\n", output);
@@ -135,7 +135,7 @@ public class PluginTests
         var output = Run("""
             fn Main() {
                 let unless = 3;
-                Print(unless + 1);
+                PrintLine(unless + 1);
             }
             """, new TestPlugin());
         Assert.Equal("4\n", output);
@@ -261,7 +261,7 @@ public class PluginTests
         Assert.Throws<InvalidOperationException>(() => template.Expression("f(1"));
     }
 
-    /// <summary><c>whereami {}</c> becomes <c>Print("async")</c> or <c>Print("sync")</c>, as <see cref="PluginParser.AsyncContext"/> says.</summary>
+    /// <summary><c>whereami {}</c> becomes <c>PrintLine("async")</c> or <c>PrintLine("sync")</c>, as <see cref="PluginParser.AsyncContext"/> says.</summary>
     private sealed class WherePlugin : IPiperPlugin
     {
         public string Name => "where";
@@ -272,7 +272,7 @@ public class PluginTests
             {
                 p.Expect(TokenKind.OpenBrace);
                 p.Expect(TokenKind.CloseBrace);
-                return [p.Template.Statement(p.AsyncContext switch { AsyncContext.Async => "Print(\"async\");", AsyncContext.Sync => "Print(\"sync\");", _ => "Print(\"if awaited\");" })];
+                return [p.Template.Statement(p.AsyncContext switch { AsyncContext.Async => "PrintLine(\"async\");", AsyncContext.Sync => "PrintLine(\"sync\");", _ => "PrintLine(\"if awaited\");" })];
             }),
         ];
     }
@@ -330,7 +330,7 @@ public class PluginTests
     [Fact]
     public void A_plugin_analyzes_the_bound_program_through_its_expansions()
     {
-        var text = "tagged Ok2;\ntagged Id;\nfn Main() { Print(Id(1).value); }";
+        var text = "tagged Ok2;\ntagged Id;\nfn Main() { PrintLine(Id(1).value); }";
         var result = Compile(text, new AnalyzingPlugin());
         Assert.True(result.Success);
         var warning = Assert.Single(result.Diagnostics);
@@ -358,7 +358,7 @@ public class PluginTests
 
         public IReadOnlyList<PluginKeyword> Keywords { get; } =
         [
-            new Decorator("Say", d => d.WithPrologue([d.Template.Statement("Print($text);", ("text", d.Arguments[0]))])),
+            new Decorator("Say", d => d.WithPrologue([d.Template.Statement("PrintLine($text);", ("text", d.Arguments[0]))])),
             new Decorator("Broken", _ => throw new InvalidOperationException("boom")),
         ];
 
@@ -381,7 +381,7 @@ public class PluginTests
             [Say("second")]
             fn Greet(name: string) => string = $"hello {name}";
 
-            fn Main() { Print(Greet("you")); }
+            fn Main() { PrintLine(Greet("you")); }
             """, new DecoratorPlugin());
         // Nearest first, so the first written is outermost and runs first.
         Assert.Equal("first\nsecond\nhello you\n", output);
@@ -491,7 +491,7 @@ public class PluginTests
             [Order("x")]
             class Plain { }
 
-            fn Main() { Print(Plain().Order()); }
+            fn Main() { PrintLine(Plain().Order()); }
             """, new TypeDecoratorPlugin());
         Assert.Equal("x\n", output);
     }
@@ -504,7 +504,7 @@ public class PluginTests
             [Order("b")]
             class Plain { }
 
-            fn Main() { Print(Plain().Order()); }
+            fn Main() { PrintLine(Plain().Order()); }
             """, new TypeDecoratorPlugin());
         Assert.Equal("ba\n", output);
     }
@@ -516,7 +516,7 @@ public class PluginTests
             [Order("r")]
             record Point(x: int);
 
-            fn Main() { Print(Point(1).Order()); }
+            fn Main() { PrintLine(Point(1).Order()); }
             """, new TypeDecoratorPlugin());
         Assert.Equal("r\n", output);
     }

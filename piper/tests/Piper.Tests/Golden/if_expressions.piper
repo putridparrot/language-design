@@ -32,18 +32,18 @@ fn Absolute(n: int) => int {
 }
 
 fn Main() {
-    Print(Sign(-5));
-    Print(Sign(0));
-    Print(Sign(7));
-    Print(Describe(10));
-    Print(Describe(7));
-    Print(FirstPositive(3, 4));
-    Print(FirstPositive(-3, 4));
-    Print(FirstPositive(-3, -4));
-    Print(Mixed(true));
-    Print(Mixed(false));
-    Print(Absolute(-9));
+    PrintLine(Sign(-5));
+    PrintLine(Sign(0));
+    PrintLine(Sign(7));
+    PrintLine(Describe(10));
+    PrintLine(Describe(7));
+    PrintLine(FirstPositive(3, 4));
+    PrintLine(FirstPositive(-3, 4));
+    PrintLine(FirstPositive(-3, -4));
+    PrintLine(Mixed(true));
+    PrintLine(Mixed(false));
+    PrintLine(Absolute(-9));
     let label = { let a = 2; let b = 3; $"block value {a * b}" };
-    Print(label);
-    if Sign(1) == 1 { Print("statement if"); }
+    PrintLine(label);
+    if Sign(1) == 1 { PrintLine("statement if"); }
 }

@@ -20,7 +20,7 @@ A block after a call is the call's last argument, as a lambda. This is the same 
 
 ```piper
 Repeat(3) { i =>              // Repeat(3, i => { … })
-    Print($"tick {i}");
+    PrintLine($"tick {i}");
 }
 
 Guarded {                     // Guarded(() => { … }): no parentheses when the closure is the only argument
@@ -635,7 +635,7 @@ A program calls them as `AppServices(builder.Services)` and `Api(app)`.
 - **Answering an api:** `endpoints Api: TrackerApi "/api" { … }` answers an `api` declaration (the [api
   plugin](#api-an-apis-shape-and-a-typed-client)), whose typed client calls it, and is checked against it: every call
   answered, each handler taking what its call sends and answering its type.
-- **Routes** are written as ASP.NET Core documents them, `"/users/{id}"`: as in C#, only a `$"…"` string
+- **Routes** use ASP.NET Core's route syntax, so in `"/users/{id}"` the `{id}` is a route parameter: as in C#, only a `$"…"` string
   interpolates, so a plain string's braces are the route's own.
 - **Typed links:** an endpoint can be named, between its verb and its route, and then has a route function in
   `<Group>Routes`, which makes its path. Its parameters are the route's values, with the types the handler takes them
@@ -1605,7 +1605,7 @@ actor Account(owner: string, opening: decimal) {
 
 await using let account = Account.Spawn("Ada", 100m);
 account.Deposit(5m);
-Print(await account.Balance());
+PrintLine(await account.Balance());
 ```
 
 An actor can also have functions, for what its handlers share. They can read and change its state, and are only
@@ -1892,7 +1892,7 @@ let account = Account.Spawn(node, "ada", "Ada", 100m);                 // host a
 let remote = Account.Connect(node, "127.0.0.1:8000", "ada");           // …or reach one in another process
 
 remote.Deposit(Transfer(25m, "salary"));                               // a tell: sent over the network
-Print(await remote.Withdraw(50m));                                     // an ask: awaits the reply
+PrintLine(await remote.Withdraw(50m));                                 // an ask: awaits the reply
 ```
 
 ```text
@@ -2329,7 +2329,7 @@ statemachine Order(id: string, total: decimal) {
         on Cancel(reason: string) => Cancelled;
     }
     state Paid {
-        enter { Print($"{id} is paid"); }
+        enter { PrintLine($"{id} is paid"); }
         on Ship(code: string) => Shipped { tracking = code; }
     }
     state Shipped;                       // no transitions: a final state
@@ -2339,7 +2339,7 @@ statemachine Order(id: string, total: decimal) {
 let order = Order("order-42", 30m);
 order.Pay(10m);                          // still Pending
 order.Pay(20m);                          // Paid
-Print($"{order.State}: {string.Join(", ", order.Events)}");   // Paid: Ship
+PrintLine($"{order.State}: {string.Join(", ", order.Events)}");   // Paid: Ship
 ```
 
 A transition is `on Event(parameters) => Target`, with an optional `if` guard and an optional block, its action. The

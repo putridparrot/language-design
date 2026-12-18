@@ -43,7 +43,7 @@ public sealed class Workspace
             try
             {
                 if (File.Exists(Path.Combine(directory, "piper.json")) ||
-                    Directory.EnumerateFiles(directory, "*.csproj").Any(p => File.ReadAllText(p).Contains("Piper.Build", StringComparison.OrdinalIgnoreCase)))
+                    Directory.EnumerateFiles(directory, "*.csproj").Any(p => File.ReadAllText(p) is var project && (project.Contains("PiperLang.Build", StringComparison.OrdinalIgnoreCase) || project.Contains("Piper.Build", StringComparison.OrdinalIgnoreCase))))
                 {
                     return directory;
                 }

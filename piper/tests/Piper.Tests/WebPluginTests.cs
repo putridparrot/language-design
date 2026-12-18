@@ -899,7 +899,7 @@ public class WebPluginTests
                 client.BaseAddress = Uri(app.Urls.First());
 
                 async fn Show(what: string, response: HttpResponseMessage) {
-                    Print($"{what} {(int)response.StatusCode} [{await response.Content.ReadAsStringAsync()}]");
+                    PrintLine($"{what} {(int)response.StatusCode} [{await response.Content.ReadAsStringAsync()}]");
                 }
                 for path in ["/hello", "/hello?name=Ada&times=3", "/hello?times=many", "/items/4", "/items/4?verbose=true"] {
                     await Show(path, await client.GetAsync(path));
@@ -991,7 +991,7 @@ public class WebPluginTests
                 client.BaseAddress = Uri(app.Urls.First());
 
                 async fn Show(what: string, response: HttpResponseMessage) {
-                    Print($"{what} {(int)response.StatusCode} [{await response.Content.ReadAsStringAsync()}]");
+                    PrintLine($"{what} {(int)response.StatusCode} [{await response.Content.ReadAsStringAsync()}]");
                 }
                 for path in ["/books/dune", "/books/nope", "/later/dune", "/later/nope", "/titles/dune", "/check/3", "/check/0",
                              "/validate", "/maybe/2", "/maybe/0", "/plain"] {
@@ -1065,7 +1065,7 @@ public class WebPluginTests
                 let explorer = app.Services.GetRequiredService<IApiDescriptionGroupCollectionProvider>();
                 for api in explorer.ApiDescriptionGroups.Items.SelectMany(g => g.Items).OrderBy(a => a.RelativePath) {
                     let tags = api.ActionDescriptor.EndpointMetadata.OfType<ITagsMetadata>().SelectMany(t => t.Tags);
-                    Print($"{api.HttpMethod ?? ""} {api.RelativePath ?? ""}: {string.Join(", ", tags)}");
+                    PrintLine($"{api.HttpMethod ?? ""} {api.RelativePath ?? ""}: {string.Join(", ", tags)}");
                 }
                 await app.StopAsync();
             }
@@ -1140,7 +1140,7 @@ public class WebPluginTests
                         let responses = api.SupportedResponseTypes
                             .OrderBy(r => r.StatusCode)
                             .Select(r => $"{r.StatusCode} {r.Type?.Name ?? "-"} {string.Join(",", r.ApiResponseFormats.Select(f => f.MediaType))}".TrimEnd());
-                        Print($"{api.HttpMethod ?? ""} {api.RelativePath ?? ""}: {string.Join("; ", responses)}");
+                        PrintLine($"{api.HttpMethod ?? ""} {api.RelativePath ?? ""}: {string.Join("; ", responses)}");
                     }
                 }
                 await app.StopAsync();
@@ -1198,7 +1198,7 @@ public class WebPluginTests
 
                 async fn Show(what: string, response: HttpResponseMessage) {
                     let media = response.Content.Headers.ContentType?.MediaType ?? "none";
-                    Print($"{what} {(int)response.StatusCode} {media} [{await response.Content.ReadAsStringAsync()}]");
+                    PrintLine($"{what} {(int)response.StatusCode} {media} [{await response.Content.ReadAsStringAsync()}]");
                 }
                 for path in ["/", "/lots/1", "/lots/2"] {
                     await Show(path, await client.GetAsync(path));
@@ -1269,11 +1269,11 @@ public class WebPluginTests
             }
 
             async fn Main() {
-                Print(SiteRoutes.Lot(LotId(7)));
-                Print(SiteRoutes.Files("photos/a b.jpg"));
-                Print(SiteRoutes.Create());
-                Print(SiteRoutes.Search("art", false));
-                Print(SiteRoutes.Search("clocks", true, q: "a&b c", page: 2, featured: LotId(7)));
+                PrintLine(SiteRoutes.Lot(LotId(7)));
+                PrintLine(SiteRoutes.Files("photos/a b.jpg"));
+                PrintLine(SiteRoutes.Create());
+                PrintLine(SiteRoutes.Search("art", false));
+                PrintLine(SiteRoutes.Search("clocks", true, q: "a&b c", page: 2, featured: LotId(7)));
 
                 let builder = WebApplication.CreateBuilder();
                 builder.Logging.ClearProviders();
@@ -1288,7 +1288,7 @@ public class WebPluginTests
                 client.BaseAddress = Uri(app.Urls.First());
 
                 let page = await client.GetStringAsync("/lots/new");
-                Print(page.Contains("name=\"__RequestVerificationToken\""));
+                PrintLine(page.Contains("name=\"__RequestVerificationToken\""));
                 let token = Uri.EscapeDataString(Regex.Match(page, "__RequestVerificationToken\" value=\"([^\"]+)\"").Groups[1].Value);
 
                 async fn Post(fields: string) => Task<string> {
@@ -1297,14 +1297,14 @@ public class WebPluginTests
                     let text = await response.Content.ReadAsStringAsync();
                     $"{(int)response.StatusCode} {Regex.Replace(text, "<input type=\"hidden\"[^>]*>", "")}"
                 }
-                Print(await Post($"__RequestVerificationToken={token}&title=Clock&startPrice=12.50&category=Clocks&featured=on"));
-                Print(await Post($"__RequestVerificationToken={token}&title=&startPrice=lots&category=Art"));
-                Print(await Post($"__RequestVerificationToken={token}&title=Vase&startPrice=40&reserve=10&category=Art"));
-                Print(await Post($"__RequestVerificationToken={token}&title=+&startPrice=40&category=Art"));
-                Print(await Post($"__RequestVerificationToken={token}&title=+&startPrice=40&reserve=10&category=Art"));
-                Print((await Post("title=Clock&startPrice=1&category=Art")).Split(' ')[0]);
-                Print(await client.GetStringAsync(SiteRoutes.Lot(LotId(3))));
-                Print(await client.GetStringAsync(SiteRoutes.Search("clocks", true, q: "a&b c")));
+                PrintLine(await Post($"__RequestVerificationToken={token}&title=Clock&startPrice=12.50&category=Clocks&featured=on"));
+                PrintLine(await Post($"__RequestVerificationToken={token}&title=&startPrice=lots&category=Art"));
+                PrintLine(await Post($"__RequestVerificationToken={token}&title=Vase&startPrice=40&reserve=10&category=Art"));
+                PrintLine(await Post($"__RequestVerificationToken={token}&title=+&startPrice=40&category=Art"));
+                PrintLine(await Post($"__RequestVerificationToken={token}&title=+&startPrice=40&reserve=10&category=Art"));
+                PrintLine((await Post("title=Clock&startPrice=1&category=Art")).Split(' ')[0]);
+                PrintLine(await client.GetStringAsync(SiteRoutes.Lot(LotId(3))));
+                PrintLine(await client.GetStringAsync(SiteRoutes.Search("clocks", true, q: "a&b c")));
                 await app.StopAsync();
             }
             """");
@@ -1381,12 +1381,12 @@ public class WebPluginTests
                 client.BaseAddress = Uri(app.Urls.First());
 
                 let script = await client.GetAsync(Htmx.ScriptPath);
-                Print($"script {(int)script.StatusCode} {script.Content.Headers.ContentType?.MediaType ?? ""} {(await script.Content.ReadAsStringAsync()).StartsWith("var htmx=")}");
+                PrintLine($"script {(int)script.StatusCode} {script.Content.Headers.ContentType?.MediaType ?? ""} {(await script.Content.ReadAsStringAsync()).StartsWith("var htmx=")}");
 
                 // A browser gets the page; htmx, the fragment; a boosted link, the page.
                 let page = await client.GetStringAsync(SiteRoutes.Lot(7));
-                Print(Regex.Replace(page, "<head>.*</head>", "<head>…</head>"));
-                Print(page.Contains("name=\"piper-antiforgery\""));
+                PrintLine(Regex.Replace(page, "<head>.*</head>", "<head>…</head>"));
+                PrintLine(page.Contains("name=\"piper-antiforgery\""));
                 async fn Fragment(boosted: bool) => Task<string> {
                     let request = HttpRequestMessage(HttpMethod.Get, SiteRoutes.Lot(7));
                     request.Headers.Add("HX-Request", "true");
@@ -1394,8 +1394,8 @@ public class WebPluginTests
                     let response = await client.SendAsync(request);
                     $"{await response.Content.ReadAsStringAsync()} (vary {response.Headers.Vary})"
                 }
-                Print(await Fragment(false));
-                Print((await Fragment(true)).StartsWith("<html>"));
+                PrintLine(await Fragment(false));
+                PrintLine((await Fragment(true)).StartsWith("<html>"));
 
                 // An hx-post on a button: no form field for the token, which comes as a header instead.
                 let meta = Regex.Match(page, "data-header=\"([^\"]+)\" content=\"([^\"]+)\"");
@@ -1409,9 +1409,9 @@ public class WebPluginTests
                     let events = if response.Headers.TryGetValues("HX-Trigger", out let values) { string.Join(",", values) } else { "none" };
                     $"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync()} (events {events})"
                 }
-                Print(await Bid("12.5", true));
-                Print(await Bid("0", true));
-                Print((await Bid("12.5", false)).Split(' ')[0]);
+                PrintLine(await Bid("12.5", true));
+                PrintLine(await Bid("0", true));
+                PrintLine((await Bid("12.5", false)).Split(' ')[0]);
                 await app.StopAsync();
             }
             """");
@@ -1475,29 +1475,29 @@ public class WebPluginTests
                 using let client = HttpClient();
                 client.BaseAddress = Uri(app.Urls.First());
 
-                Print(await client.GetStringAsync(SiteRoutes.Lot(7)));
+                PrintLine(await client.GetStringAsync(SiteRoutes.Lot(7)));
                 let sse = await client.GetAsync(Live.Url(Topic(7)), HttpCompletionOption.ResponseHeadersRead);
-                Print(sse.Content.Headers.ContentType?.MediaType ?? "");
+                PrintLine(sse.Content.Headers.ContentType?.MediaType ?? "");
                 using let reader = StreamReader(await sse.Content.ReadAsStreamAsync());
-                Print(await reader.ReadLineAsync() ?? "");   // ": connected": the page is watching
+                PrintLine(await reader.ReadLineAsync() ?? "");   // ": connected": the page is watching
                 await reader.ReadLineAsync();
 
                 let posted = await client.PostAsync(SiteRoutes.Bid(7, 12.5m), StringContent(""));
-                Print(await posted.Content.ReadAsStringAsync());
+                PrintLine(await posted.Content.ReadAsStringAsync());
                 mut line = await reader.ReadLineAsync() ?? "";
                 while line != "" {
-                    Print(line);
+                    PrintLine(line);
                     line = await reader.ReadLineAsync() ?? "";
                 }
                 // Markup over several lines is sent as one event, a data line each.
                 Live.Publish(Topic(7), "note", Html.Raw("<b>one\ntwo</b>"));
                 line = await reader.ReadLineAsync() ?? "";
                 while line != "" {
-                    Print(line);
+                    PrintLine(line);
                     line = await reader.ReadLineAsync() ?? "";
                 }
-                Print(Live.Watching(Topic(7)));
-                Print(Live.Publish(Topic(8), "price", Price(1m)));
+                PrintLine(Live.Watching(Topic(7)));
+                PrintLine(Live.Publish(Topic(8), "price", Price(1m)));
                 sse.Dispose();
                 await app.StopAsync();
             }
@@ -1706,7 +1706,7 @@ public class WebPluginTests
                 fn Show(what: string, response: HttpResponseMessage) {
                     // The cookie scheme answers "sign in first" and "not allowed" with redirects.
                     let location = match response.Headers.Location { Some(l) => $" {l.AbsolutePath}", None => "" };
-                    Print($"{what} {(int)response.StatusCode}{location}");
+                    PrintLine($"{what} {(int)response.StatusCode}{location}");
                 }
                 for path in ["/api/open", "/api/me", "/api/limited", "/api/limited", "/api/free", "/api/free", "/api/report"] {
                     Show(path, await client.GetAsync(path));

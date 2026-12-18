@@ -86,6 +86,6 @@ async fn Main() {
     let settings = SettingsFrom(configuration);
     await Prepare(settings);
     let url = settings.urls;
-    Print($"Orders on {url}");
+    PrintLine($"Orders on {url}");
     await OrdersServer(settings, url).RunAsync();
 }

@@ -85,16 +85,16 @@ fn Main() {
     let pets: List<Named> = [Dog("rex"), Cat()];
     for pet in pets {
         pet.Name = pet.Name + "y";
-        Print(pet.Shout());
+        PrintLine(pet.Shout());
     }
     let dog = Dog("fido");
     Rename(dog, "spot");
-    Print(dog.Name);
+    PrintLine(dog.Name);
 
-    Print(Sum([Money(1), Money(2)]));
-    Print(Sum([Tally(3), Tally(4)]).Count);
-    Print(Sum([1, 2, 3]));
-    Print($"{Label<Money>()} {Label<Tally>()} {Label<int>()}");
-    Print($"{Money.Zero} {Tally.Zero.Count}");
-    Print(string.Join(",", Fold([Bag(["a"]), Bag(["b", "c"])]).Items));
+    PrintLine(Sum([Money(1), Money(2)]));
+    PrintLine(Sum([Tally(3), Tally(4)]).Count);
+    PrintLine(Sum([1, 2, 3]));
+    PrintLine($"{Label<Money>()} {Label<Tally>()} {Label<int>()}");
+    PrintLine($"{Money.Zero} {Tally.Zero.Count}");
+    PrintLine(string.Join(",", Fold([Bag(["a"]), Bag(["b", "c"])]).Items));
 }

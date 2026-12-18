@@ -75,7 +75,7 @@ fn Main() {
         Shape.Empty,
     ];
     for shape in shapes {
-        Print($"{shape.Name}: {Area(shape):F2}");
+        PrintLine($"{shape.Name}: {Area(shape):F2}");
     }
 }
 </code></pre>
@@ -179,7 +179,7 @@ sql$"select * from lots where title = {title}"
         <p>A <code>Secret&lt;T&gt;</code> prints as <code>***</code>, and putting one in a string is a compile
           error unless you write <code>.Reveal()</code>.</p>
         <pre><code class="lang-piper">
-Print($"signing in with {password}");
+PrintLine($"signing in with {password}");
 // error PIP0407: A Secret can't go in a string's hole
 </code></pre>
       </div>
@@ -245,8 +245,9 @@ newtype Email = string requires value.Contains("@");
     <p>Piper isn't published on nuget.org or the VS Code Marketplace yet, so the compiler and editor extension are
       built from the repository; the <a href="install.html">install page</a> walks through it. It needs the .NET 10
       SDK.</p>
-    <p>From 1.0, a program that compiles with one 1.x release compiles with every later 1.x release and means the same
-      thing. Later releases may add features, warnings and better error messages.</p>
+    <p>Piper is at version 0.x, so any release may change the language, and the
+      <a href="https://github.com/putridparrot/language-design/blob/main/piper/CHANGELOG.md">changelog</a> lists what
+      changed and what to write instead.</p>
   </div>
 </section>
 

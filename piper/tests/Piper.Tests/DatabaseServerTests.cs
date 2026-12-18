@@ -225,20 +225,20 @@ public class DatabaseServerTests(DatabaseServers servers, ITestOutputHelper outp
         var result = Compile(folder, Shop(Order + ", region: string?", tables, Open(provider, server) + $$"""
             fn Main() {
                 using let migrated = Open("{{migrated}}");
-                Print(string.Join(", ", migrated.Migrate()));
-                Print(migrated.Migrate().Count);
+                PrintLine(string.Join(", ", migrated.Migrate()));
+                PrintLine(migrated.Migrate().Count);
                 using let created = Open("{{Database()}}");
                 created.Database.EnsureCreated();
-                Print(Schema(migrated) == Schema(created));
+                PrintLine(Schema(migrated) == Schema(created));
                 if Schema(migrated) != Schema(created) {
-                    Print(Schema(migrated));
-                    Print("----");
-                    Print(Schema(created));
+                    PrintLine(Schema(migrated));
+                    PrintLine("----");
+                    PrintLine(Schema(created));
                 }
-                Print(Schema(migrated).Contains("Orders.region"));
+                PrintLine(Schema(migrated).Contains("Orders.region"));
                 migrated.Orders.Add(Order(OrderId(0), "ann", 12.5m, Status.Placed, None, DateTime.UtcNow, Some("eu")));
                 migrated.SaveChanges();
-                Print(migrated.Orders.Single().id);
+                PrintLine(migrated.Orders.Single().id);
             }
             """));
         Assert.Equal("0002-orders-region-and-more, 0003-customers-and-more\n0\nTrue\nTrue\n1\n", Run(result));
@@ -261,9 +261,9 @@ public class DatabaseServerTests(DatabaseServers servers, ITestOutputHelper outp
                 db.Orders.Add(Order(OrderId(0), "ann", 12.5m, Status.Placed, None, DateTime.UtcNow));
                 db.SaveChanges();
                 db.Database.ExecuteSqlRaw("DROP TABLE \"PiperOutbox\"");
-                Print(string.Join(", ", db.Migrate()));
-                Print(Schema(db).Contains("PiperOutbox.Destination"));
-                Print(db.Orders.Count());
+                PrintLine(string.Join(", ", db.Migrate()));
+                PrintLine(Schema(db).Contains("PiperOutbox.Destination"));
+                PrintLine(db.Orders.Count());
             }
             """));
         Assert.Equal("0001-baseline\nTrue\n1\n", Run(result));
@@ -295,9 +295,9 @@ public class DatabaseServerTests(DatabaseServers servers, ITestOutputHelper outp
                     db.Migrate()
                 })).ToList();
                 let applied = await Task.WhenAll(runs);
-                Print(string.Join(", ", applied.SelectMany(a => a).Order()));
+                PrintLine(string.Join(", ", applied.SelectMany(a => a).Order()));
                 using let db = Open(name);
-                Print(string.Join(", ", db.MigrationStatus().Select(s => $"{s.Id} {s.Applied is Some(_)}")));
+                PrintLine(string.Join(", ", db.MigrationStatus().Select(s => $"{s.Id} {s.Applied is Some(_)}")));
             }
             """));
         Assert.Equal("0001-baseline, 0002-orders-region-and-more, 0003-orders-indexes\n" +

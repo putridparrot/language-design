@@ -14,7 +14,7 @@ class Service {
     fn Fetch(id: int) => string requires id > 0 {
         calls += 1;
         if calls < 3 {
-            Print($"  attempt {calls} failed");
+            PrintLine($"  attempt {calls} failed");
             throw InvalidOperationException("service unavailable");
         }
         $"item {id} (after {calls} attempts)"
@@ -55,28 +55,28 @@ fn Sum(n: int) => long {
 
 async fn Main() {
     let service = Service();
-    Print(service.Fetch(7));
-    Print(await service.FetchAsync(8));
+    PrintLine(service.Fetch(7));
+    PrintLine(await service.FetchAsync(8));
 
     // The precondition is checked once, before any attempt, so a bad argument isn't retried.
     try {
         service.Fetch(int.Parse("0"));
     } catch (e: ArgumentException) {
-        Print("bad id, not retried");
+        PrintLine("bad id, not retried");
     }
 
-    Print(Sum(1000));
+    PrintLine(Sum(1000));
 
     let person = Person("Ada", "Byron");
-    person.PropertyChanged += (sender, e) => Print($"  {e.PropertyName ?? ""} changed");
+    person.PropertyChanged += (sender, e) => PrintLine($"  {e.PropertyName ?? ""} changed");
     person.First = "Augusta";
     person.First = "Augusta";   // the same value: nothing raised
-    Print(person.FullName);
+    PrintLine(person.FullName);
 
     // As a button bound to RenameCommand would: enabled once there's a new name to use.
-    Print($"can rename: {person.RenameCommand.CanExecute(None)}");
+    PrintLine($"can rename: {person.RenameCommand.CanExecute(None)}");
     person.Draft = "King";      // [NotifyIgnore]: nothing raised
-    Print($"can rename: {person.RenameCommand.CanExecute(None)}");
+    PrintLine($"can rename: {person.RenameCommand.CanExecute(None)}");
     person.RenameCommand.Execute(None);
-    Print(person.FullName);
+    PrintLine(person.FullName);
 }

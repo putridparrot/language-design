@@ -19,7 +19,7 @@ record Connection(name: string);
 // IDisposable makes a Piper record usable with `using`.
 extend Connection: IDisposable {
     fn Dispose() {
-        Print($"closing {this.name}");
+        PrintLine($"closing {this.name}");
     }
 }
 
@@ -44,24 +44,24 @@ fn Largest<T: IComparable<T>>(items: List<T>) => T {
 fn Main() {
     let wallet = [Money(250), Money(1200), Money(75)];
     wallet.Sort();
-    Print(string.Join(", ", wallet));
-    Print(Largest(wallet));
-    Print(Largest([3, 9, 4]));
-    Print(Largest(["pear", "fig"]));
+    PrintLine(string.Join(", ", wallet));
+    PrintLine(Largest(wallet));
+    PrintLine(Largest([3, 9, 4]));
+    PrintLine(Largest(["pear", "fig"]));
 
     {
         using let c = Connection("db");
-        Print($"using {c.name}");
+        PrintLine($"using {c.name}");
     }
 
     let words = ["banana", "fig", "apple"];
     words.Sort(ByLength());
-    Print(string.Join(", ", words));
+    PrintLine(string.Join(", ", words));
 
     let comparable: IComparable<Money> = Money(5);
-    Print(comparable.CompareTo(Money(3)));
+    PrintLine(comparable.CompareTo(Money(3)));
 
     // A .NET result that may be null is optional for Piper types too.
     let none: List<Money> = [];
-    Print(none.FirstOrDefault() ?? Money(0));
+    PrintLine(none.FirstOrDefault() ?? Money(0));
 }

@@ -69,30 +69,30 @@ fn Page(title: string, body: Html) => Html =
 
 fn Main() {
     CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-    Print(Page("Lots & more", <p>Welcome</p>));
+    PrintLine(Page("Lots & more", <p>Welcome</p>));
     let lots = [
         Lot(LotId(1), "Clock & <case>", 12.5m, LotState.Open(DateTime(2026, 12, 1)), Some("Ada")),
         Lot(LotId(2), "Vase", 40m, LotState.Sold(42m), None),
         Lot(LotId(3), "Chair", 7m, LotState.Withdrawn, Some("O'Brien")),
     ];
-    Print(Row(lots[0]));
-    Print(Table(lots, false));
-    Print(Table([], true));
+    PrintLine(Row(lots[0]));
+    PrintLine(Table(lots, false));
+    PrintLine(Table([], true));
 
     // Pairs, deconstructed in the loop.
     let totals = [("bids", 3), ("watchers", 12)];
-    Print(<ul>{for (name, count) in totals { <li>{name}: {count}</li> }}</ul>);
+    PrintLine(<ul>{for (name, count) in totals { <li>{name}: {count}</li> }}</ul>);
 
     // An `if` without `else` shows its branch as any hole would: text, a number or markup.
     for bids in [0, 1, 5] {
-        Print(<p>Clock{if bids > 1 { $" ({bids} bids)" } else if bids == 1 { <i> (one bid)</i> }}{if bids > 0 { bids * 2 }}</p>);
+        PrintLine(<p>Clock{if bids > 1 { $" ({bids} bids)" } else if bids == 1 { <i> (one bid)</i> }}{if bids > 0 { bids * 2 }}</p>);
     }
 
     // Markup is a value: compared, and kept as it is when it goes into more markup.
     let title = <b>bold</b>;
-    Print(<p>{title} and {"<b>not bold</b>"}</p>);
-    Print(<p>{Html.Raw("<i>trusted</i>")}</p> == <p><i>trusted</i></p>);
-    Print(<>
+    PrintLine(<p>{title} and {"<b>not bold</b>"}</p>);
+    PrintLine(<p>{Html.Raw("<i>trusted</i>")}</p> == <p><i>trusted</i></p>);
+    PrintLine(<>
         text over
         several lines,   kept   as spaces on one
     </>);

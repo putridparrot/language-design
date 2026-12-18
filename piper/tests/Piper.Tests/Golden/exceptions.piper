@@ -13,7 +13,7 @@ fn Parse(text: string) => int {
     try {
         return int.Parse(text);
     } catch (e: FormatException) {
-        Print($"not a number: {text}");
+        PrintLine($"not a number: {text}");
     }
     -1
 }
@@ -21,30 +21,30 @@ fn Parse(text: string) => int {
 fn Check(value: int) => int = if value >= 0 { value } else { throw InvalidOperationException("negative") };
 
 fn Main() {
-    Print(Divide(10, 2));
+    PrintLine(Divide(10, 2));
 
     try {
-        Print(Divide(1, 0));
+        PrintLine(Divide(1, 0));
     } catch (e: ArgumentException) {
-        Print($"caught: {e.Message}");
+        PrintLine($"caught: {e.Message}");
     } finally {
-        Print("finally runs");
+        PrintLine("finally runs");
     }
 
-    Print(Parse("12"));
-    Print(Parse("twelve"));
+    PrintLine(Parse("12"));
+    PrintLine(Parse("twelve"));
 
     // A catch without a type catches everything; `_` ignores the exception.
     try {
-        Print(Check(-1));
+        PrintLine(Check(-1));
     } catch (_) {
-        Print("check failed");
+        PrintLine("check failed");
     }
 
     try {
         let items = [1, 2];
-        Print(items[5]);
+        PrintLine(items[5]);
     } catch (e) {
-        Print(e.GetType().Name);
+        PrintLine(e.GetType().Name);
     }
 }

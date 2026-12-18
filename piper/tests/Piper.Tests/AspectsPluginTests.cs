@@ -45,10 +45,10 @@ public class AspectsPluginTests
             fn Add(a: int, b: int) => int = a + b;
 
             [Trace(Console.Out)]
-            fn Hello() { Print("hello"); }
+            fn Hello() { PrintLine("hello"); }
 
             fn Main() {
-                Print(Add(1, 2));
+                PrintLine(Add(1, 2));
                 Hello();
             }
             """);
@@ -68,8 +68,8 @@ public class AspectsPluginTests
             }
 
             fn Main() {
-                Print(Sign(-1));
-                Print(Sign(1));
+                PrintLine(Sign(-1));
+                PrintLine(Sign(1));
             }
             """);
         Assert.Equal("→ Sign(n = -1)\n← Sign\nnegative\n→ Sign(n = 1)\n← Sign\nnot negative\n", output);
@@ -84,7 +84,7 @@ public class AspectsPluginTests
             [Timed(Console.Out)]
             fn Work() => int = 42;
 
-            fn Main() { Print(Work()); }
+            fn Main() { PrintLine(Work()); }
             """);
         Assert.Matches(@"^Work took \d+(\.|,)\d ms\n42\n$", output);
     }
@@ -100,12 +100,12 @@ public class AspectsPluginTests
             [Retry(3)]
             fn Flaky() => string {
                 State.calls += 1;
-                Print($"attempt {State.calls}");
+                PrintLine($"attempt {State.calls}");
                 if State.calls < 3 { throw InvalidOperationException("not yet"); }
                 "done"
             }
 
-            fn Main() { Print(Flaky()); }
+            fn Main() { PrintLine(Flaky()); }
             """);
         Assert.Equal("attempt 1\nattempt 2\nattempt 3\ndone\n", output);
     }
@@ -118,12 +118,12 @@ public class AspectsPluginTests
 
             [Retry(2, 1)]
             fn Fails() {
-                Print("trying");
+                PrintLine("trying");
                 throw InvalidOperationException("broken");
             }
 
             fn Main() {
-                try { Fails(); } catch (e: InvalidOperationException) { Print($"gave up: {e.Message}"); }
+                try { Fails(); } catch (e: InvalidOperationException) { PrintLine($"gave up: {e.Message}"); }
             }
             """);
         Assert.Equal("trying\ntrying\ngave up: broken\n", output);
@@ -137,13 +137,13 @@ public class AspectsPluginTests
 
             [Retry(3)]
             fn Half(n: int) => int requires n % 2 == 0 {
-                Print("attempt");
+                PrintLine("attempt");
                 n / 2
             }
 
             fn Main() {
-                try { Half(int.Parse("3")); } catch (e: ArgumentException) { Print("precondition"); }
-                Print(Half(4));
+                try { Half(int.Parse("3")); } catch (e: ArgumentException) { PrintLine("precondition"); }
+                PrintLine(Half(4));
             }
             """);
         Assert.Equal("precondition\nattempt\n2\n", output);
@@ -166,7 +166,7 @@ public class AspectsPluginTests
                 State.calls
             }
 
-            async fn Main() { Print(await Fetch()); }
+            async fn Main() { PrintLine(await Fetch()); }
             """);
         Assert.Equal("2\n", output);
     }
@@ -185,7 +185,7 @@ public class AspectsPluginTests
                 State.calls += 1;
                 await Task.Yield();
                 if State.calls < 2 { throw InvalidOperationException("not yet"); }
-                Print("pong");
+                PrintLine("pong");
             }
 
             async fn Main() { await Ping(); }
@@ -209,7 +209,7 @@ public class AspectsPluginTests
                 State.calls
             }
 
-            fn Main() { Print(Flaky()); }
+            fn Main() { PrintLine(Flaky()); }
             """);
         // Traced once: the retries are inside the trace.
         Assert.Equal("→ Flaky()\n← Flaky\n2\n", output);
@@ -244,9 +244,9 @@ public class AspectsPluginTests
             }
 
             fn Main() {
-                Print(Counter(1).Add(2));
-                Print(Point(3, 4).Sum());
-                Print(5.Twice());
+                PrintLine(Counter(1).Add(2));
+                PrintLine(Point(3, 4).Sum());
+                PrintLine(5.Twice());
             }
             """);
         Assert.Equal("→ Add(by = 2)\n← Add\n3\n→ Sum()\n← Sum\n7\n→ Twice()\n← Twice\n10\n", output);
@@ -316,8 +316,8 @@ public class AspectsPluginTests
 
             fn Main() {
                 let c = Calculator();
-                Print(c.Add(1, Calculator.Zero()));
-                Print(c.Name);
+                PrintLine(c.Add(1, Calculator.Zero()));
+                PrintLine(c.Name);
             }
             """);
         Assert.Equal("→ Zero()\n← Zero\n→ Add(a = 1, b = 0)\n← Add\n1\ncalc\n", output);
@@ -325,7 +325,7 @@ public class AspectsPluginTests
 
     /// <summary>A program whose Main watches a [Notify] class's PropertyChanged, printing each property named.</summary>
     private const string Watch = """
-        p.PropertyChanged += (sender, e) => Print($"changed {e.PropertyName ?? ""}");
+        p.PropertyChanged += (sender, e) => PrintLine($"changed {e.PropertyName ?? ""}");
         """;
 
     [Fact]
@@ -351,7 +351,7 @@ public class AspectsPluginTests
                 p.First = "Augusta";      // the same value: nothing raised
                 p.Birthday();
                 p.nickname = "Countess";
-                Print($"{p.First} {p.Age} {p.nickname} {p.Untouched}");
+                PrintLine($"{p.First} {p.Age} {p.nickname} {p.Untouched}");
             }
             """);
         Assert.Equal("changed First\nchanged Age\nchanged nickname\nAugusta 1 Countess fixed\n", output);
@@ -376,7 +376,7 @@ public class AspectsPluginTests
                 let p = Person("Ada", "Byron");
                 {{Watch}}
                 p.Last = "King";
-                Print(p.Greeting);
+                PrintLine(p.Greeting);
             }
             """);
         Assert.Equal("changed Last\nchanged FullName\nchanged Greeting\nHello, Ada King\n", output);
@@ -449,21 +449,21 @@ public class AspectsPluginTests
                 prop IsValid => bool = Name.Length > 0;
 
                 [Command]
-                fn Save() { Print($"saved {Name}"); }
+                fn Save() { PrintLine($"saved {Name}"); }
                 fn CanSave() => bool = IsValid;
 
                 [Command]
-                async fn LoadAsync() => Task { Print("loading"); await Task.Yield(); }
+                async fn LoadAsync() => Task { PrintLine("loading"); await Task.Yield(); }
             }
 
             fn Main() {
                 let e = Editor();
-                e.SaveCommand.CanExecuteChanged += (sender, args) => Print("can save changed");
-                Print(e.SaveCommand.CanExecute(None));
+                e.SaveCommand.CanExecuteChanged += (sender, args) => PrintLine("can save changed");
+                PrintLine(e.SaveCommand.CanExecute(None));
                 e.Name = "Widget";          // CanSave reads IsValid, which reads Name
-                Print(e.SaveCommand.CanExecute(None));
+                PrintLine(e.SaveCommand.CanExecute(None));
                 e.SaveCommand.Execute(None);
-                Print(e.LoadCommand.CanExecute(None));
+                PrintLine(e.LoadCommand.CanExecute(None));
                 e.LoadCommand.Execute(None);
             }
             """);
@@ -485,10 +485,10 @@ public class AspectsPluginTests
 
             fn Main() {
                 let c = Counter();
-                c.ResetCommand.CanExecuteChanged += (sender, args) => Print("changed");
+                c.ResetCommand.CanExecuteChanged += (sender, args) => PrintLine("changed");
                 c.Count = 3;
                 c.ResetCommand.Execute(None);
-                Print($"{c.Count} {c.ResetCommand.CanExecute(None)}");
+                PrintLine($"{c.Count} {c.ResetCommand.CanExecute(None)}");
             }
             """);
         Assert.Equal("changed\nchanged\n0 False\n", output);
@@ -515,7 +515,7 @@ public class AspectsPluginTests
                 {{Watch}}
                 p.Quantity = 2;
                 p.Note = "fragile";
-                Print(p.Summary());
+                PrintLine(p.Summary());
             }
             """);
         Assert.Equal("changed Quantity\nchanged Summary\n2 ordered\n", output);
@@ -572,7 +572,7 @@ public class AspectsPluginTests
                 [Command]
                 async fn LoadAsync() => Task { await Task.Yield(); throw InvalidOperationException("not found"); }
 
-                fn OnCommandFailed(command: string, error: Exception) { Print($"{command} failed: {error.Message}"); }
+                fn OnCommandFailed(command: string, error: Exception) { PrintLine($"{command} failed: {error.Message}"); }
             }
 
             async fn Main() {
@@ -614,11 +614,11 @@ public class AspectsPluginTests
                 SynchronizationContext.SetSynchronizationContext(queue);
                 defer SynchronizationContext.SetSynchronizationContext(None);
                 Editor().LoadCommand.Execute(None);
-                Print(queue.posted.Count);
+                PrintLine(queue.posted.Count);
                 try {
                     queue.posted[0](None);
                 } catch (e: InvalidOperationException) {
-                    Print($"thrown: {e.Message}");
+                    PrintLine($"thrown: {e.Message}");
                 }
             }
             """);
@@ -668,16 +668,16 @@ public class AspectsPluginTests
             }
 
             async fn Main() {
-                Print(await Quick());
+                PrintLine(await Quick());
                 try {
                     await Slow();
                 } catch (e: TimeoutException) {
-                    Print(e.Message);
+                    PrintLine(e.Message);
                 }
                 try {
                     await Nothing();
                 } catch (e: TimeoutException) {
-                    Print(e.Message);
+                    PrintLine(e.Message);
                 }
             }
             """);
@@ -719,7 +719,7 @@ public class AspectsPluginTests
                     State.calls = 0;
                     let sync = Fetch(errors);
                     State.calls = 0;
-                    Print($"{sync} / {await FetchAsync(errors)} in {State.calls}");
+                    PrintLine($"{sync} / {await FetchAsync(errors)} in {State.calls}");
                 }
             }
             """);
@@ -749,9 +749,9 @@ public class AspectsPluginTests
             fn Call() => Result<int, Throttled> { State.calls += 1; Err(Throttled(1)) }
 
             fn Main() {
-                Print($"{Connect()} in {State.calls}");
+                PrintLine($"{Connect()} in {State.calls}");
                 State.calls = 0;
-                Print($"{Call()} in {State.calls}");
+                PrintLine($"{Call()} in {State.calls}");
             }
             """);
         Assert.Equal("Err(Refused { port = 80 }) in 2\nErr(Throttled { seconds = 1 }) in 2\n", output);
@@ -775,14 +775,14 @@ public class AspectsPluginTests
             }
 
             fn Main() {
-                Print(Try(FetchError.Unavailable));
-                Print(Try(FetchError.NotFound));        // resets the count
-                Print(Try(FetchError.Unavailable));
-                Print(Try(FetchError.NotFound));
-                Print(Try(FetchError.NotFound));
-                Print(Try(FetchError.Unavailable));
-                Print(Try(FetchError.Unavailable));     // the second in a row: it opens
-                Print(Try(FetchError.NotFound));
+                PrintLine(Try(FetchError.Unavailable));
+                PrintLine(Try(FetchError.NotFound));        // resets the count
+                PrintLine(Try(FetchError.Unavailable));
+                PrintLine(Try(FetchError.NotFound));
+                PrintLine(Try(FetchError.NotFound));
+                PrintLine(Try(FetchError.Unavailable));
+                PrintLine(Try(FetchError.Unavailable));     // the second in a row: it opens
+                PrintLine(Try(FetchError.NotFound));
             }
             """);
         Assert.Equal("Err(Unavailable)\nErr(NotFound)\nErr(Unavailable)\nErr(NotFound)\nErr(NotFound)\nErr(Unavailable)\nErr(Unavailable)\nopen\n", output);
@@ -839,10 +839,10 @@ public class AspectsPluginTests
             fn Broken() => int { throw InvalidOperationException("down"); }
 
             async fn Main() {
-                try { await Slow(); } catch (e: TimeoutException) { Print(e.Message); }
-                Print(Flaky());
-                try { Broken(); } catch (e: InvalidOperationException) { Print(e.Message); }
-                try { Broken(); } catch (e: Piper.Runtime.CircuitOpenException) { Print(e.RetryAfter <= 1min); }
+                try { await Slow(); } catch (e: TimeoutException) { PrintLine(e.Message); }
+                PrintLine(Flaky());
+                try { Broken(); } catch (e: InvalidOperationException) { PrintLine(e.Message); }
+                try { Broken(); } catch (e: Piper.Runtime.CircuitOpenException) { PrintLine(e.RetryAfter <= 1min); }
             }
             """);
         Assert.Equal("Slow took more than 50 ms.\n3\ndown\nTrue\n", output);
@@ -891,12 +891,12 @@ public class AspectsPluginTests
             }
 
             fn Main() {
-                Print($"{Try()} {Try()} {Try()} calls={State.calls}");
+                PrintLine($"{Try()} {Try()} {Try()} calls={State.calls}");
                 Thread.Sleep(300);
-                Print($"{Try()} {Try()} calls={State.calls}");
+                PrintLine($"{Try()} {Try()} calls={State.calls}");
                 Thread.Sleep(300);
                 State.up = true;
-                Print($"{Try()} {Try()} calls={State.calls}");
+                PrintLine($"{Try()} {Try()} calls={State.calls}");
             }
             """);
         // Two failures open it; the third is refused without a call. After the wait one call tries, fails, and opens it
@@ -929,13 +929,13 @@ public class AspectsPluginTests
             async fn Main() {
                 let first = Work(1);
                 let second = Work(2);
-                try { await Work(3); } catch (e: BulkheadFullException) { Print($"{e.Message} {PiperTransient.IsTransient(e)}"); }
-                Print($"{first.IsCompleted} {second.IsCompleted}");
+                try { await Work(3); } catch (e: BulkheadFullException) { PrintLine($"{e.Message} {PiperTransient.IsTransient(e)}"); }
+                PrintLine($"{first.IsCompleted} {second.IsCompleted}");
                 State.Gate.SetResult();
-                Print(await first);
-                try { await second; } catch (e: InvalidOperationException) { Print(e.Message); }
-                Print(await Work(4));
-                Print($"most {State.most}");
+                PrintLine(await first);
+                try { await second; } catch (e: InvalidOperationException) { PrintLine(e.Message); }
+                PrintLine(await Work(4));
+                PrintLine($"most {State.most}");
             }
             """);
         Assert.Equal("Work is full: 1 running and 1 waiting, the most it allows. True\nFalse False\n1\nbroken\n4\nmost 1\n", output);
@@ -957,20 +957,20 @@ public class AspectsPluginTests
             fn Refund() => string = "refunded";
 
             [Bulkhead("payments", 2)]
-            fn Other() { Print("other"); }
+            fn Other() { PrintLine("other"); }
 
             [Bulkhead(1)]
-            fn Alone() { Print("alone"); }
+            fn Alone() { PrintLine("alone"); }
 
             async fn Main() {
                 let gate = TaskCompletionSource();
                 let charge = Charge(gate.Task);
-                try { Print(Refund()); } catch (e: BulkheadFullException) { Print(e.Message); }
+                try { PrintLine(Refund()); } catch (e: BulkheadFullException) { PrintLine(e.Message); }
                 Alone();
                 gate.SetResult();
                 await charge;
-                Print(Refund());
-                try { Other(); } catch (e: InvalidOperationException) { Print(e.Message.StartsWith("The bulkhead 'payments' is given different limits")); }
+                PrintLine(Refund());
+                try { Other(); } catch (e: InvalidOperationException) { PrintLine(e.Message.StartsWith("The bulkhead 'payments' is given different limits")); }
             }
             """);
         Assert.Equal("payments is full: 1 running, the most it allows.\nalone\nrefunded\nTrue\n", output);
@@ -994,7 +994,7 @@ public class AspectsPluginTests
                 State.calls
             }
 
-            async fn Main() { Print(await Ping()); }
+            async fn Main() { PrintLine(await Ping()); }
             """);
         Assert.Equal("3\n", output);
     }

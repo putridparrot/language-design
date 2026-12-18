@@ -1,7 +1,7 @@
 # Future requirements
 
-Work planned for after 1.0. Under the compatibility promise every item must be an addition: no 1.x release may stop a
-program compiling or change what it means.
+Work planned for later releases. Piper is at 0.x, so an item may change the language where that's better, with the
+change listed in the CHANGELOG; additions are still preferred.
 
 ## Builds
 
@@ -106,8 +106,8 @@ them too.
   break. Following the code's flow, the compiler could also know that after `if amount > 0m`, `Money(amount)` can't
   fail (and leave the check out), and warn where a `requires` must fail on some path. A light refinement type, with
   nothing new to write: newtypes and their `requires` are the refinements.
-- **Nested updates in a spread:** `{ ...order, address.city: "Leeds" }`, rather than a spread inside a spread for
-  each level of records within records; `{ ...board, cells[i].worker: "a" }` for a list's item, perhaps, later.
+- ~~**Nested updates in a spread:** `{ ...order, address.city: "Leeds" }`~~, done: through records to any depth,
+  updates along one path sharing a copy. Still to come: `{ ...board, cells[i].worker: "a" }` for a list's item.
 - **String-literal enums:** `enum Swap { "innerHTML", "outerHTML", "none" }`, which are their strings in JSON, markup
   attributes and parsing, but checked as any enum (and matched exhaustively). Web APIs are full of such strings
   (htmx's `hx-swap`, CSS values, statuses); the markup completion's values could come from them.
@@ -253,7 +253,7 @@ token rather than each caller making and threading a `CancellationTokenSource`.
 
 #### 3. Left for later
 
-- **`async let`** (Swift): `async let a = Fetch(1); async let b = Fetch(2); Print(await a + await b);`, a child task
+- **`async let`** (Swift): `async let a = Fetch(1); async let b = Fetch(2); PrintLine(await a + await b);`, a child task
   per variable, in an implicit scope for the block. It's shorter for a fixed number of tasks, but it's new syntax C#
   doesn't have, and `TaskScope` covers the same cases. To reconsider once the apps have used scopes.
 - **Implicit cancellation** (Kotlin's and Swift's): `Task.Delay` and other routed calls seeing the scope's

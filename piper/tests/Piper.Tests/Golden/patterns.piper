@@ -47,17 +47,17 @@ fn Size(n: long) => string = match n {
 
 fn Main() {
     for n in -12..<12 {
-        if n % 4 == 0 || n == -3 || n == 2 || n == 7 { Print($"{n}: {Classify(n)}"); }
+        if n % 4 == 0 || n == -3 || n == 2 || n == 7 { PrintLine($"{n}: {Classify(n)}"); }
     }
-    Print(Quadrant(Point(0, 0)));
-    Print(Quadrant(Point(0, 5)));
-    Print(Quadrant(Point(3, 4)));
-    Print(Quadrant(Point(-3, 4)));
-    Print(Quadrant(Point(1, -1)));
-    Print($"{Kind('q')} {Kind('Q')} {Kind('7')} {Kind('?')}");
-    Print($"{Bits(true, false)} {Bits(false, true)}");
-    Print($"{Greet("fr")} {Greet("pt")} {Greet("de")}");
-    Print($"{Size(0L)} {Size(500L)} {Size(5000000000L)}");
+    PrintLine(Quadrant(Point(0, 0)));
+    PrintLine(Quadrant(Point(0, 5)));
+    PrintLine(Quadrant(Point(3, 4)));
+    PrintLine(Quadrant(Point(-3, 4)));
+    PrintLine(Quadrant(Point(1, -1)));
+    PrintLine($"{Kind('q')} {Kind('Q')} {Kind('7')} {Kind('?')}");
+    PrintLine($"{Bits(true, false)} {Bits(false, true)}");
+    PrintLine($"{Greet("fr")} {Greet("pt")} {Greet("de")}");
+    PrintLine($"{Size(0L)} {Size(500L)} {Size(5000000000L)}");
 
     // break and continue inside match arms affect the enclosing loop.
     mut found = -1;
@@ -70,13 +70,13 @@ fn Main() {
             _ => continue,
         }
     }
-    Print($"first multiple of 7: {found}");
+    PrintLine($"first multiple of 7: {found}");
 
     // A match passed straight to a function.
-    Print(match found { 7 => "as expected", _ => "surprising" });
+    PrintLine(match found { 7 => "as expected", _ => "surprising" });
 
     // Ranges that cover every byte need no wildcard.
     for b in [(byte)3, (byte)200] {
-        Print(match b { 0..127 => "low", 128..255 => "high" });
+        PrintLine(match b { 0..127 => "low", 128..255 => "high" });
     }
 }

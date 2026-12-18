@@ -11,7 +11,7 @@ namespace Piper.Plugins.Actors;
 /// let system = await PiperNode.StartAsync("127.0.0.1", 8000);
 /// let counter = Counter.Spawn(system, "counter", 10);                    // host it here, under a name
 /// let remote = Counter.Connect(system, "127.0.0.1:8000", "counter");     // or reach one hosted elsewhere
-/// remote.Increment(5);  Print(await remote.Get());
+/// remote.Increment(5);  PrintLine(await remote.Get());
 /// </code>
 /// It's rewritten into ordinary Piper:
 /// <list type="bullet">

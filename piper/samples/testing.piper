@@ -17,7 +17,7 @@ fn ParseAge(text: string) => Result<int, string> {
 }
 
 fn Main() {
-    Print($"{WordCount("the quick brown fox")} words, initials {Initials("Grace Brewster Hopper")}");
+    PrintLine($"{WordCount("the quick brown fox")} words, initials {Initials("Grace Brewster Hopper")}");
 }
 
 test "counts words, ignoring extra spaces" {

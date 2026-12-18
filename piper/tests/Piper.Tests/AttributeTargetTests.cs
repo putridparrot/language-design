@@ -15,7 +15,7 @@ public class AttributeTargetTests
         var result = Compilation.Compile(CodeAnalysis + """
             [return: NotNullIfNotNull("text")]
             fn Trimmed(text: string) => string = text.Trim();
-            fn Main() { Print(Trimmed("  hi  ")); }
+            fn Main() { PrintLine(Trimmed("  hi  ")); }
             """);
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
         Assert.Contains("[return: global::System.Diagnostics.CodeAnalysis.NotNullIfNotNullAttribute(\"text\")]", result.CSharp);
@@ -102,8 +102,8 @@ public class AttributeTargetTests
                 Shape.Round(r) => r * r,
             };
             fn Main() {
-                Print(Area(Shape.Round(1.0)));
-                Print(Light.Parse("Red"));
+                PrintLine(Area(Shape.Round(1.0)));
+                PrintLine(Light.Parse("Red"));
             }
             """);
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));

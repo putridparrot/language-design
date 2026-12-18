@@ -21,7 +21,7 @@ public sealed class __PASCAL__Plugin : IPiperPlugin
         // A plugin can also add decorators: attributes that rewrite the function they're on, at compile time. This one
         // would make `[Hello] fn F() { … }` print "hello" before F's body (see "Decorators" in docs/plugins.md):
         //
-        // new Decorator("Hello", d => d.WithPrologue([d.Template.Statement("Print(\"hello\");")])),
+        // new Decorator("Hello", d => d.WithPrologue([d.Template.Statement("PrintLine(\"hello\");")])),
     ];
 
     // repeat = "repeat" expression block ;

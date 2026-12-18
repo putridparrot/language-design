@@ -36,27 +36,27 @@ fn Initial(shape: Shape) => char {
 
 fn Main() {
     let shapes = Shape.Rect(2.0, 3.0);
-    Print(Area(Shape.Circle(2.0)));
-    Print(Area(shapes));
-    Print(Area(Shape.Empty));
-    Print(Describe(Shape.Circle(20.0)));
-    Print(Describe(Shape.Circle(1.0)));
-    Print(Describe(Shape.Rect(4.0, 4.0)));
-    Print(Describe(shapes));
-    Print(Describe(Shape.Empty));
-    Print($"{Initial(shapes)}{Initial(Shape.Circle(1.0))}{Initial(Shape.Empty)}");
-    Print(Shape.Rect(2.0, 3.0) == shapes);
-    Print(shapes);
+    PrintLine(Area(Shape.Circle(2.0)));
+    PrintLine(Area(shapes));
+    PrintLine(Area(Shape.Empty));
+    PrintLine(Describe(Shape.Circle(20.0)));
+    PrintLine(Describe(Shape.Circle(1.0)));
+    PrintLine(Describe(Shape.Rect(4.0, 4.0)));
+    PrintLine(Describe(shapes));
+    PrintLine(Describe(Shape.Empty));
+    PrintLine($"{Initial(shapes)}{Initial(Shape.Circle(1.0))}{Initial(Shape.Empty)}");
+    PrintLine(Shape.Rect(2.0, 3.0) == shapes);
+    PrintLine(shapes);
 
     // A match used as a statement; its arms run for their effect.
     match shapes {
-        Rect(w, _) if w > 1.0 => Print("wide"),
+        Rect(w, _) if w > 1.0 => PrintLine("wide"),
         _ => {}
     }
 
     // Every enum names its variants; one without fields lists them and parses their names.
-    Print($"{Shape.Circle(1.0).Name} {Shape.Empty.Name}");
-    Print(string.Join(", ", Light.Values));
-    Print($"{Light.Parse("Amber")} {Light.Parse("Blue")}");
-    Print(Shape.Rect(2.0, 3.0));
+    PrintLine($"{Shape.Circle(1.0).Name} {Shape.Empty.Name}");
+    PrintLine(string.Join(", ", Light.Values));
+    PrintLine($"{Light.Parse("Amber")} {Light.Parse("Blue")}");
+    PrintLine(Shape.Rect(2.0, 3.0));
 }

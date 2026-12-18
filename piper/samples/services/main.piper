@@ -48,9 +48,9 @@ fn Main() {
     second.Remind("drink water");
 
     // Two Reminders, one Log: transient services are made each time, singletons once.
-    Print($"{Object.ReferenceEquals(first, second)} {Object.ReferenceEquals(provider.GetRequiredService<Log>(), provider.GetRequiredService<Log>())}");
+    PrintLine($"{Object.ReferenceEquals(first, second)} {Object.ReferenceEquals(provider.GetRequiredService<Log>(), provider.GetRequiredService<Log>())}");
     for line in provider.GetRequiredService<Log>().Lines() {
-        Print(line);
+        PrintLine(line);
     }
 }
 

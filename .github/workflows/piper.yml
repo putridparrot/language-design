@@ -1,6 +1,7 @@
 # Piper: the compiler's tests and the apps' on every push and pull request that touches piper/, on Linux and Windows;
-# and, for a tag such as piper-v1.1.0, the packages of that release (the tool, Piper.Build and Piper.Runtime) as the
-# run's artifact. Publishing them anywhere is left to a person.
+# and, for a tag such as piper-v0.2.0, the packages of that release (the PiperLang tool, PiperLang.Build,
+# PiperLang.Runtime and the VS Code extension) as the run's artifacts, published to nuget.org (by trusted publishing)
+# and the Marketplace once a reviewer approves the `release` environment.
 name: piper
 
 on:
@@ -75,7 +76,7 @@ jobs:
       - name: Pack, as the tag's version
         shell: bash
         run: |
-          # piper-v1.1.0 packs 1.1.0 (assemblies 1.1.0.0); piper-v1.1.0-beta.1 packs 1.1.0-beta.1.
+          # piper-v0.2.0 packs 0.2.0 (assemblies 0.2.0.0); piper-v0.2.0-beta.1 packs 0.2.0-beta.1.
           version="${GITHUB_REF_NAME#piper-v}"
           prefix="${version%%-*}"
           suffix=""
@@ -88,3 +89,69 @@ jobs:
           name: piper-packages
           path: piper/packages/*.nupkg
           if-no-files-found: error
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Package the VS Code extension, as the tag's version
+        working-directory: piper/editors/vscode
+        shell: bash
+        run: |
+          npm ci
+          npm version "${GITHUB_REF_NAME#piper-v}" --no-git-tag-version --allow-same-version
+          npx @vscode/vsce package -o ../../packages/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: piper-vscode
+          path: piper/packages/*.vsix
+          if-no-files-found: error
+
+  # Publishing waits for a person: the `release` environment (Settings > Environments) has required reviewers, and holds
+  # the NUGET_USER (the nuget.org profile name) and VSCE_PAT secrets. Approving the run publishes what the pack job
+  # built, unchanged. NuGet uses trusted publishing: nuget.org's policy for this repository, piper.yml and the `release`
+  # environment exchanges the job's GitHub OIDC token for an API key that lasts an hour, so no NuGet key is stored.
+  publish:
+    name: publish the release
+    if: startsWith(github.ref, 'refs/tags/piper-v')
+    needs: pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+      id-token: write          # the OIDC token nuget.org's trusted publishing exchanges for a key
+    defaults:
+      run:
+        working-directory: packages
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: piper-packages
+          path: packages
+      - uses: actions/download-artifact@v4
+        with:
+          name: piper-vscode
+          path: packages
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: NuGet login (trusted publishing)
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+      - name: NuGet (PiperLang, PiperLang.Build, PiperLang.Runtime)
+        run: dotnet nuget push "*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: VS Code Marketplace (skipped until the release environment has a VSCE_PAT)
+        shell: bash
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          if [ -z "$VSCE_PAT" ]; then
+            echo "::notice::No VSCE_PAT, so the extension isn't published; the .vsix is in the piper-vscode artifact."
+            exit 0
+          fi
+          npx --yes @vscode/vsce publish --packagePath *.vsix --pat "$VSCE_PAT"

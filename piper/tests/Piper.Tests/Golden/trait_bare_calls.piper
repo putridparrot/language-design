@@ -15,4 +15,4 @@ extend Person: Titled {
     fn Name() => string = this.name;
     fn Title() => string = "Dr";
 }
-fn Main() { let p = Person("Ada"); Print(p.Formal()); Print(p.Shout()); }
+fn Main() { let p = Person("Ada"); PrintLine(p.Formal()); PrintLine(p.Shout()); }

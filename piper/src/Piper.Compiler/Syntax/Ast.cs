@@ -716,7 +716,11 @@ public sealed record CollectionInitializerSyntax(TextSpan Span, ImmutableArray<C
 public sealed record CollectionElementSyntax(TextSpan Span, ImmutableArray<ExpressionSyntax> Arguments) : SyntaxNode(Span);
 
 /// <summary>`y: 5`, or `height` alone (<see cref="Value"/> null) for `height: height`.</summary>
-public sealed record FieldUpdateSyntax(TextSpan Span, Token Name, ExpressionSyntax? Value) : SyntaxNode(Span);
+public sealed record FieldUpdateSyntax(TextSpan Span, Token Name, ExpressionSyntax? Value) : SyntaxNode(Span)
+{
+    /// <summary>In a spread, the fields after <see cref="Name"/> in <c>address.city: "Leeds"</c> (<c>city</c>); empty for a plain update.</summary>
+    public ImmutableArray<Token> Path { get; init; } = [];
+}
 
 /// <summary><c>[1, 2, 3]</c>: a <c>List&lt;T&gt;</c> (or another collection the context expects).</summary>
 public sealed record CollectionExpressionSyntax(TextSpan Span, ImmutableArray<ExpressionSyntax> Elements) : ExpressionSyntax(Span);

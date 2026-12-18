@@ -31,19 +31,19 @@ fn FirstTwo(xs: List<int>) => string = match xs {
 };
 
 fn Main() {
-    for n in [-5, 0, 7, 42, 1000] { Print(Describe(n)); }
-    Print($"{IsIdentifierStart('q')} {IsIdentifierStart('_')} {IsIdentifierStart('5')}");
-    Print($"{Warm(Color.Red)} {Warm(Color.Blue)}");
+    for n in [-5, 0, 7, 42, 1000] { PrintLine(Describe(n)); }
+    PrintLine($"{IsIdentifierStart('q')} {IsIdentifierStart('_')} {IsIdentifierStart('5')}");
+    PrintLine($"{Warm(Color.Red)} {Warm(Color.Blue)}");
     let name: string? = "Piper";
-    Print($"{Presence(name)}, {Presence(null)}");
+    PrintLine($"{Presence(name)}, {Presence(null)}");
     if name is not null and not Some("") {
-        Print("a name");
+        PrintLine("a name");
     }
-    Print(Size(Shape.Square(2.0)));
-    Print(Size(Shape.Circle(3.0)));
-    Print(Size(Shape.Circle(0.5)));
-    Print(Size(Shape.Dot));
-    Print(FirstTwo([1, 2, 3]));
-    Print(FirstTwo([1]));
-    Print(5 is not (1 | 2 | 3));
+    PrintLine(Size(Shape.Square(2.0)));
+    PrintLine(Size(Shape.Circle(3.0)));
+    PrintLine(Size(Shape.Circle(0.5)));
+    PrintLine(Size(Shape.Dot));
+    PrintLine(FirstTwo([1, 2, 3]));
+    PrintLine(FirstTwo([1]));
+    PrintLine(5 is not (1 | 2 | 3));
 }

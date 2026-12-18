@@ -32,65 +32,65 @@ record Range<T>(low: T, high: T, steps: int) requires steps > 0;
 
 fn Main() {
     // Options: Some is the value, None is null, and a missing field reads as None.
-    Print(JsonSerializer.Serialize(Todo(1, Some("milk"), None)));
-    Print(JsonSerializer.Deserialize<Todo>("{\"id\":2,\"note\":null,\"due\":5}"));
-    Print(JsonSerializer.Deserialize<Todo>("{\"id\":3}"));
+    PrintLine(JsonSerializer.Serialize(Todo(1, Some("milk"), None)));
+    PrintLine(JsonSerializer.Deserialize<Todo>("{\"id\":2,\"note\":null,\"due\":5}"));
+    PrintLine(JsonSerializer.Deserialize<Todo>("{\"id\":3}"));
 
     // Enums: a variant without fields is its name; one with fields an object with "kind".
-    Print(JsonSerializer.Serialize(Status.Open));
-    Print(JsonSerializer.Serialize(Status.Closed("done")));
-    Print(JsonSerializer.Deserialize<Order>("{\"id\":1,\"status\":{\"kind\":\"Closed\",\"reason\":\"late\"}}"));
-    Print(JsonSerializer.Serialize(JsonSerializer.Deserialize<Order>("{\"id\":2,\"status\":\"Open\",\"tags\":[\"a\",\"b\"]}")));
-    Print(JsonSerializer.Serialize(Order(3, Status.Open, Some(["x"]))));
+    PrintLine(JsonSerializer.Serialize(Status.Open));
+    PrintLine(JsonSerializer.Serialize(Status.Closed("done")));
+    PrintLine(JsonSerializer.Deserialize<Order>("{\"id\":1,\"status\":{\"kind\":\"Closed\",\"reason\":\"late\"}}"));
+    PrintLine(JsonSerializer.Serialize(JsonSerializer.Deserialize<Order>("{\"id\":2,\"status\":\"Open\",\"tags\":[\"a\",\"b\"]}")));
+    PrintLine(JsonSerializer.Serialize(Order(3, Status.Open, Some(["x"]))));
 
     let tree: Tree<int> = Tree.Node(1, Tree.Leaf, Tree.Node(2, Tree.Leaf, Tree.Leaf));
     let text = JsonSerializer.Serialize(tree);
-    Print(text);
-    Print(JsonSerializer.Deserialize<Tree<int>>(text) == Some(tree));
+    PrintLine(text);
+    PrintLine(JsonSerializer.Deserialize<Tree<int>>(text) == Some(tree));
 
     // Invariants: valid JSON reads as usual; what they reject is a JsonException, so a web API answers 400.
-    Print(JsonSerializer.Serialize(Quantity(2)));
-    Print(JsonSerializer.Deserialize<Quantity>("{\"amount\":5}"));
+    PrintLine(JsonSerializer.Serialize(Quantity(2)));
+    PrintLine(JsonSerializer.Deserialize<Quantity>("{\"amount\":5}"));
     try {
         JsonSerializer.Deserialize<Quantity>("{\"amount\":0}");
     } catch (e: JsonException) {
-        Print($"rejected: {e.Message}");
+        PrintLine($"rejected: {e.Message}");
     }
 
     // A renamed field, an ignored one, a missing one taking its default, and the serializer's naming policy.
-    Print(JsonSerializer.Serialize(Line("A-1", 2, "kept out")));
-    Print(JsonSerializer.Deserialize<Line>("{\"sku\":\"B-2\"}"));
+    PrintLine(JsonSerializer.Serialize(Line("A-1", 2, "kept out")));
+    PrintLine(JsonSerializer.Deserialize<Line>("{\"sku\":\"B-2\"}"));
     let upper = JsonSerializerOptions() { PropertyNamingPolicy: JsonNamingPolicy.SnakeCaseUpper };
-    Print(JsonSerializer.Serialize(Line("C-3", 4, ""), upper));
+    PrintLine(JsonSerializer.Serialize(Line("C-3", 4, ""), upper));
     try {
         JsonSerializer.Deserialize<Line>("{\"sku\":\"D-4\",\"quantity\":0}");
     } catch (e: JsonException) {
-        Print($"rejected: {e.Message}");
+        PrintLine($"rejected: {e.Message}");
     }
-    Print(JsonSerializer.Deserialize<Line>("null"));
+    PrintLine(JsonSerializer.Deserialize<Line>("null"));
 
     // A generic record.
-    Print(JsonSerializer.Serialize(Range(1.5, 2.5, 4)));
-    Print(JsonSerializer.Deserialize<Range<int>>("{\"low\":1,\"high\":9,\"steps\":3}"));
+    PrintLine(JsonSerializer.Serialize(Range(1.5, 2.5, 4)));
+    PrintLine(JsonSerializer.Deserialize<Range<int>>("{\"low\":1,\"high\":9,\"steps\":3}"));
     try {
         JsonSerializer.Deserialize<Range<int>>("{\"low\":1,\"high\":9,\"steps\":0}");
     } catch (e: JsonException) {
-        Print($"rejected: {e.Message}");
+        PrintLine($"rejected: {e.Message}");
     }
 
     try {
         JsonSerializer.Serialize(Shape.Tagged("x"));
     } catch (e: InvalidOperationException) {
-        Print($"clash: {e.Message}");
+        PrintLine($"clash: {e.Message}");
     }
     let label = JsonSerializer.Serialize(Label.Tagged("x"));
-    Print(label);
-    Print(JsonSerializer.Deserialize<Label>(label));
+    PrintLine(label);
+    PrintLine(JsonSerializer.Deserialize<Label>(label));
 
     // A name that isn't a variant.
     try {
         JsonSerializer.Deserialize<Status>("\"Pending\"");
     } catch (e: JsonException) {
-        Print($"rejected: {e.Message}");
+        PrintLine($"rejected: {e.Message}");
     }
 }

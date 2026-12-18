@@ -85,9 +85,9 @@ async fn ConnectWorkers(system: ActorSystem, address: string) => Task<List<Worke
         let node = Node.Connect(system, address, "node").WithTimeout(System.TimeSpan.FromSeconds(2));
         let count = await node.Workers();
         workers.AddRange(Enumerable.Range(0, count).Select(i => Worker.Connect(system, address, $"worker-{i}")));
-        Print($"{address}: {count} workers");
+        PrintLine($"{address}: {count} workers");
     } catch (e: System.Exception) {
-        Print($"{address}: can't be reached, so it's left out");
+        PrintLine($"{address}: can't be reached, so it's left out");
     }
     workers
 }
@@ -101,7 +101,7 @@ async fn Drain(worker: Worker, queue: ConcurrentQueue<Chunk>, results: Concurren
             results[result.id] = result;
         } catch (e: System.Exception) {
             queue.Enqueue(chunk);
-            Print($"a worker failed ({e.GetType().Name}), so chunk {chunk.id} goes back in the queue");
+            PrintLine($"a worker failed ({e.GetType().Name}), so chunk {chunk.id} goes back in the queue");
             return false;
         }
     }
@@ -133,9 +133,9 @@ async fn Run(system: ActorSystem, addresses: List<string>, limit: long, chunks: 
         workers = [...workers.Where((_, i) => alive[i])];
     }
 
-    Print($"{chunks} chunks in {clock.ElapsedMilliseconds}ms:");
+    PrintLine($"{chunks} chunks in {clock.ElapsedMilliseconds}ms:");
     for group in results.Values.GroupBy(r => r.worker).OrderBy(g => g.Key) {
-        Print($"  {group.Key} did {group.Count()}");
+        PrintLine($"  {group.Key} did {group.Count()}");
     }
     results.Values.Sum(r => r.primes)
 }
@@ -145,13 +145,13 @@ async fn Main(args: string[]) {
         let node = await StartNode(int.Parse(args[1]));
         let count = if args.Length >= 3 { int.Parse(args[2]) } else { System.Environment.ProcessorCount };
         HostWorkers(node, count);
-        Print($"{count} workers at {node.Address}; press Enter to stop.");
+        PrintLine($"{count} workers at {node.Address}; press Enter to stop.");
         System.Console.ReadLine();
         await node.StopAsync();
     } else if args.Length >= 3 && args[0] == "coordinator" {
         let node = await StartNode(int.Parse(args[1]));
         let primes = await Run(node, [...args.Skip(2)], 10_000_000L, 200);
-        Print($"primes below 10,000,000: {primes}");
+        PrintLine($"primes below 10,000,000: {primes}");
         await node.StopAsync();
     } else {
         // Three worker nodes in this process, each on its own port, so the work still travels over the network. The third
@@ -164,7 +164,7 @@ async fn Main(args: string[]) {
         }
         let coordinator = await StartNode(0);
         let primes = await Run(coordinator, [...nodes.Select(n => n.Address), "127.0.0.1:1"], 1_000_000L, 20);
-        Print($"primes below 1,000,000: {primes}");
+        PrintLine($"primes below 1,000,000: {primes}");
 
         await coordinator.StopAsync();
         for node in nodes {

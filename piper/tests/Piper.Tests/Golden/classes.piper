@@ -28,7 +28,7 @@ class Account(owner: string, opening: decimal) {
         to.balance += amount;
     }
 
-    private fn Log(message: string) { Print($"{owner}: {message}"); }
+    private fn Log(message: string) { PrintLine($"{owner}: {message}"); }
 
     static fn Empty(owner: string) => Account = Account(owner, 0m);
 }
@@ -76,7 +76,7 @@ class Recording: Collection<string> {
     public mut inserted = 0;
     override fn InsertItem(index: int, item: string) {
         inserted += 1;
-        Print($"inserting {item} at {index}");
+        PrintLine($"inserting {item} at {index}");
         base.InsertItem(index, item.ToUpper());
     }
 }
@@ -109,47 +109,47 @@ class Version(major: int): System.IComparable<Version> {
 fn Main() {
     let ada = Account("Ada", 100m);
     ada.Deposit(25m);
-    Print(ada.Balance());
-    Print(ada.name);
+    PrintLine(ada.Balance());
+    PrintLine(ada.name);
     ada.deposits = 10;
-    Print(ada.deposits);
-    Print(ada.Rename("Lovelace"));
+    PrintLine(ada.deposits);
+    PrintLine(ada.Rename("Lovelace"));
     let bob = Account.Empty("Bob");
     ada.Transfer(bob, 50m);
-    Print($"{ada.Balance()} {bob.Balance()}");
+    PrintLine($"{ada.Balance()} {bob.Balance()}");
     let same = ada;
-    Print(same == ada);
+    PrintLine(same == ada);
 
     let shapes: List<Shape> = [Square(2.0), Circle(1.0)];
     for shape in shapes {
-        Print(shape.Describe());
+        PrintLine(shape.Describe());
     }
 
     try {
         throw NotFound(7);
     } catch (e: NotFound) {
-        Print($"{e.Message} ({e.item})");
+        PrintLine($"{e.Message} ({e.item})");
     }
-    Print(Point(1, 2));
+    PrintLine(Point(1, 2));
 
     let recording = Recording();
     recording.Add("a");
-    Print($"{recording.inserted} inserted, {recording.Count} kept: {recording[0]}");
+    PrintLine($"{recording.inserted} inserted, {recording.Count} kept: {recording[0]}");
 
     let more: List<Shape> = [Square(1.0), Circle(0.5), Circle(2.0), Ring(1.0, 0.25)];
     for shape in more {
-        Print(Classify(shape));
+        PrintLine(Classify(shape));
     }
     let something: object = Ring(3.0, 1.0);
     if something is c: Circle && c.Radius() > 2.0 {
-        Print($"an object holding a circle of radius {c.Radius()}");
+        PrintLine($"an object holding a circle of radius {c.Radius()}");
     }
     let circle = (Circle)shapes[1];
-    Print(circle.Radius());
+    PrintLine(circle.Radius());
 
-    Print(Greet(Dog("Rex")));
-    Print(Greet(Cat()));
+    PrintLine(Greet(Dog("Rex")));
+    PrintLine(Greet(Cat()));
     let versions = [Version(3), Version(1), Version(2)];
     versions.Sort();
-    Print(string.Join(",", versions.ConvertAll(v => v.number)));
+    PrintLine(string.Join(",", versions.ConvertAll(v => v.number)));
 }

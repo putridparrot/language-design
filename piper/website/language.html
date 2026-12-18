@@ -58,13 +58,15 @@ fn Square(x: int) => int = x * x;
 fn Main() {
     // A line comment.
     /* A block comment. /* They nest. */ */
-    Print(Square(7));
+    PrintLine(Square(7));
 }
 </code></pre>
 
 <ul>
   <li><code>using</code> imports a .NET or Piper namespace, as in C#.</li>
-  <li><code>Print(value)</code> writes a value and a newline, using its <code>ToString</code>.</li>
+  <li><code>PrintLine(value)</code> writes a value and a newline, and <code>Print(value)</code> writes it without one,
+    as C#'s <code>Console.WriteLine</code> and <code>Console.Write</code>; both use its <code>ToString</code>.
+    <code>PrintLine()</code> alone ends a line.</li>
   <li>Statements end with <code>;</code>. Constructs that end in a block (<code>if</code>, <code>match</code>,
     <code>for</code>, <code>while</code>, a trailing closure) don't need one.</li>
   <li><code>Main</code> may take <code>args: string[]</code>, and may be <code>async fn Main()</code>.</li>
@@ -116,7 +118,7 @@ fn Greet(name: string, times: int = 1) => string {  // a block: its last express
 }
 
 fn Log(message: string) {                          // no "=> Type": returns nothing
-    Print($"[log] {message}");
+    PrintLine($"[log] {message}");
 }
 
 Greet("Ada");
@@ -152,9 +154,9 @@ let grade = {
 <h3>Loops</h3>
 
 <pre><code class="lang-piper">
-for i in 1..5 { Print(i); }              // 1 to 5, including 5
+for i in 1..5 { PrintLine(i); }          // 1 to 5, including 5
 for i in 0..&lt;items.Count { … }           // 0 up to, but not including, Count
-for name in names { Print(name); }        // anything enumerable
+for name in names { PrintLine(name); }    // anything enumerable
 for (key, value) in ages { … }            // deconstructing each item
 
 while n != 1 {
@@ -246,13 +248,22 @@ let raw: int = IssueId(5).value;
 record Point(x: double, y: double);
 
 let p = Point(1.0, 2.0);
-Print(p.x);
-Print(p == Point(1.0, 2.0));       // true: compared by value
-let q = { ...p, y: 5.0 };          // a copy with y changed
-Print(q);                          // Point { x = 1, y = 5 }
+PrintLine(p.x);
+PrintLine(p == Point(1.0, 2.0));     // true: compared by value
+let q = { ...p, y: 5.0 };            // a copy with y changed
+PrintLine(q);                        // Point { x = 1, y = 5 }
 
 record struct Vec(x: double, y: double);   // a value type: copied, and allocates nothing
 record Pair&lt;A, B&gt;(first: A, second: B);    // generic
+</code></pre>
+
+<p>A spread can change a field of a record inside the record, copying each record along the way:</p>
+
+<pre><code class="lang-piper">
+record Address(street: string, city: string);
+record Order(id: int, address: Address);
+
+let moved = { ...order, address.city: "Leeds" };   // { ...order, address: { ...order.address, city: "Leeds" } }
 </code></pre>
 
 <p>Add methods to a record with <a href="#traits-and-extend"><code>extend</code></a>. Records can also have
@@ -272,7 +283,7 @@ enum Shape {
 
 let c = Shape.Circle(2.0);
 let e = Shape.Empty;
-Print(c.Name);                     // "Circle"
+PrintLine(c.Name);                 // "Circle"
 
 enum Expr {                        // enums can be recursive
     Num(value: int),
@@ -326,7 +337,7 @@ reached is a warning.</p>
 <p>Patterns also work with <code>is</code>, outside a match:</p>
 
 <pre><code class="lang-piper">
-if shape is Circle(r) &amp;&amp; r > 10.0 { Print($"big circle, radius {r}"); }
+if shape is Circle(r) &amp;&amp; r > 10.0 { PrintLine($"big circle, radius {r}"); }
 let digit = c is >= '0' and &lt;= '9';
 </code></pre>
 
@@ -348,9 +359,9 @@ fn Find(names: List&lt;string&gt;, prefix: string) => string? {
 }
 
 let found = Find(names, "Gr");
-Print(found ?? "nobody");                    // the value, or a fallback
-Print(found?.Length ?? 0);                   // ?. skips the rest when there's no value
-if found is Some(name) { Print($"found {name}"); }
+PrintLine(found ?? "nobody");                // the value, or a fallback
+PrintLine(found?.Length ?? 0);               // ?. skips the rest when there's no value
+if found is Some(name) { PrintLine($"found {name}"); }
 
 mut cache: string? = null;
 cache ??= Load();                            // only calls Load when cache is empty
@@ -395,8 +406,8 @@ fn Connect(host: string, portText: string) => Result&lt;string, string&gt; {
 }
 
 match Connect("example.com", "80") {
-    Ok(address) => Print($"connecting to {address}"),
-    Err(message) => Print($"can't connect: {message}"),
+    Ok(address) => PrintLine($"connecting to {address}"),
+    Err(message) => PrintLine($"can't connect: {message}"),
 }
 </code></pre>
 
@@ -408,11 +419,11 @@ match Connect("example.com", "80") {
 
 <pre><code class="lang-piper">
 try {
-    Print(File.ReadAllText(path));
+    PrintLine(File.ReadAllText(path));
 } catch (e: FileNotFoundException) {
-    Print($"missing: {e.Message}");
+    PrintLine($"missing: {e.Message}");
 } finally {
-    Print("done");
+    PrintLine("done");
 }
 </code></pre>
 
@@ -420,7 +431,7 @@ try {
 
 <pre><code class="lang-piper">
 using let reader = File.OpenText("notes.txt");   // disposed when the block ends
-defer Print("leaving");                           // runs when the block ends, however it ends
+defer PrintLine("leaving");                       // runs when the block ends, however it ends
 </code></pre>
 
 <h2>Traits and extend</h2>
@@ -449,8 +460,8 @@ extend Point {
     override fn ToString() => string = $"({this.x}, {this.y})";   // how it prints
 }
 
-Print(Point(1.0, 2.0).Shout());
-Print(4.IsEven());
+PrintLine(Point(1.0, 2.0).Shout());
+PrintLine(4.IsEven());
 </code></pre>
 
 <ul>
@@ -528,7 +539,7 @@ class Account(owner: string, opening: decimal) {
 
 let account = Account("Ada", 100m);
 account.Deposit(25m);
-Print(account.Balance);
+PrintLine(account.Balance);
 </code></pre>
 
 <pre><code class="lang-piper">
@@ -615,7 +626,7 @@ fn Divide(a: int, b: int) => (quotient: int, remainder: int) = (a / b, a % b);
 
 let (q, r) = Divide(17, 5);                  // deconstruction
 let result = Divide(9, 2);
-Print(result.quotient);
+PrintLine(result.quotient);
 let (_, remainder) = Divide(9, 2);           // _ discards
 </code></pre>
 
@@ -635,7 +646,7 @@ async fn PageLength(client: HttpClient, url: string) => Task&lt;int&gt; {
 
 async fn Main() {
     using let client = HttpClient();
-    Print(await PageLength(client, "https://example.com"));
+    PrintLine(await PageLength(client, "https://example.com"));
 }
 </code></pre>
 
@@ -651,7 +662,7 @@ fn Evens() => IEnumerable&lt;int&gt; {
     }
 }
 
-Print(string.Join(", ", Evens().Take(5)));   // 0, 2, 4, 6, 8
+PrintLine(string.Join(", ", Evens().Take(5)));   // 0, 2, 4, 6, 8
 </code></pre>
 
 <p><code>await for</code> loops over an <code>IAsyncEnumerable</code>, and <code>await using</code> disposes
@@ -665,6 +676,7 @@ like ASP.NET Core. Import namespaces with <code>using</code> and call types as y
 
 <pre><code class="lang-piper">
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -677,11 +689,14 @@ while reader.ReadLine() is Some(line) {          // ReadLine may return null, so
     builder.Append(line.Length).Append(' ');
 }
 
-if int.TryParse(text, out let n) { Print(n * 2); }   // out parameters, as in C#
+if int.TryParse(text, out let n) { PrintLine(n * 2); }   // out parameters, as in C#
 Interlocked.Increment(ref counter);                  // ref parameters too
 
 record Person([JsonPropertyName("first_name")] first: string, age: int);   // attributes, as in C#
-Print(JsonSerializer.Serialize(Person("Ada", 36)));  // {"first_name":"Ada","age":36}
+PrintLine(JsonSerializer.Serialize(Person("Ada", 36)));  // {"first_name":"Ada","age":36}
+
+[return: NotNullIfNotNull("text")]                // a target says where an attribute goes, as in C#
+fn Trimmed(text: string?) => string? = text?.Trim();
 </code></pre>
 
 <p>Going the other way, Piper functions are static methods of a class named after their file, and records, enums and
@@ -763,7 +778,9 @@ private fn Square(x: double) => double = x * x;  // visible only in this file
   <tr><td><code>var x = 1;</code> / <code>readonly</code></td><td><code>mut x = 1;</code> / <code>let x = 1;</code></td></tr>
   <tr><td><code>int Add(int a, int b) =&gt; a + b;</code></td><td><code>fn Add(a: int, b: int) =&gt; int = a + b;</code></td></tr>
   <tr><td><code>new Point(1, 2)</code></td><td><code>Point(1, 2)</code></td></tr>
+  <tr><td><code>Console.Write(x)</code>, <code>Console.WriteLine(x)</code></td><td><code>Print(x)</code>, <code>PrintLine(x)</code></td></tr>
   <tr><td><code>p with { Y = 5 }</code></td><td><code>{ ...p, y: 5 }</code></td></tr>
+  <tr><td><code>o with { Address = o.Address with { City = "Leeds" } }</code></td><td><code>{ ...o, address.city: "Leeds" }</code></td></tr>
   <tr><td><code>c ? a : b</code></td><td><code>if c { a } else { b }</code> (or <code>c ? a : b</code>)</td></tr>
   <tr><td><code>switch</code> expression</td><td><code>match</code>, checked for exhaustiveness</td></tr>
   <tr><td><code>string?</code> (a nullable reference)</td><td><code>string?</code> (an <code>Option&lt;string&gt;</code>: checked)</td></tr>

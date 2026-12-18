@@ -31,19 +31,19 @@ extend Money {
 fn Main() {
     let a = Vector(1.0, 2.0);
     let b = Vector(3.0, 4.0);
-    Print(a + b);
-    Print(b - a);
-    Print(-a);
-    Print(2 * a);                      // the int widens to double, as in C#
-    Print($"length of a + b: {Math.Round((a + b).Length(), 3)}");
+    PrintLine(a + b);
+    PrintLine(b - a);
+    PrintLine(-a);
+    PrintLine(2 * a);                  // the int widens to double, as in C#
+    PrintLine($"length of a + b: {Math.Round((a + b).Length(), 3)}");
 
     // Compound assignment uses the operator too.
     mut position = Vector(0.0, 0.0);
     for step in [a, b, -a] {
         position += step;
     }
-    Print($"ended at {position}");
+    PrintLine($"ended at {position}");
 
     let bill = Money.Of(12.50m) * 3 + Money.Of(4.99m);
-    Print($"bill {bill.Format()}, split three ways: {(bill / 3).Format()} each and {(bill % 3).Format()} over");
+    PrintLine($"bill {bill.Format()}, split three ways: {(bill / 3).Format()} each and {(bill % 3).Format()} over");
 }

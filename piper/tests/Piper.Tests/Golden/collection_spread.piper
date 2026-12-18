@@ -13,27 +13,27 @@ fn Evens(limit: int) => System.Collections.Generic.IEnumerable<int> {
 fn Main() {
     let xs = [1, 2, 3];
     let more = [0, ...xs, 4];
-    Print(string.Join(",", more));
+    PrintLine(string.Join(",", more));
 
     // Several spreads, of lists, arrays, LINQ results and iterators.
     let arr: int[] = [10, 20];
     let all = [...xs, ...arr, ...xs.Select(x => x * 100), ...Evens(5)];
-    Print(string.Join(",", all));
+    PrintLine(string.Join(",", all));
 
     // The target type decides what is built, and items widen as C# allows.
     let longs: long[] = [...xs, 99];
-    Print($"{longs.GetType().Name} {string.Join(",", longs)}");
+    PrintLine($"{longs.GetType().Name} {string.Join(",", longs)}");
 
     // A string is a sequence of chars.
     let letters = [..."abc", 'd'];
-    Print(string.Join("-", letters));
+    PrintLine(string.Join("-", letters));
 
     // Spread an empty sequence, and nest collection literals.
     let none: int[] = [];
-    Print([...none, ...[7, 8]].Count);
+    PrintLine([...none, ...[7, 8]].Count);
 
     // Evaluated left to right, once each.
     mut calls = 0;
     let counted = [...{ calls += 1; xs }, calls];
-    Print($"{string.Join(",", counted)} {calls}");
+    PrintLine($"{string.Join(",", counted)} {calls}");
 }

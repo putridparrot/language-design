@@ -72,36 +72,36 @@ fn Size(text: string) => string = match text {
 };
 
 fn Main() {
-    Print(Describe([]));
-    Print(Describe([7]));
-    Print(Describe([1, 2]));
-    Print(Describe([1, 2, 3, 4]));
-    Print(Ends([]));
-    Print(Ends([5]));
-    Print(Ends([1, 2, 3, 9]));
-    Print(Sum([1, 2, 3, 4]));
-    Print(Initials("Ada"));
-    Print(Initials("A"));
-    Print(Initials(""));
-    Print($"{Sign(-3)} {Sign(0)} {Sign(8)}");
-    Print($"{Grade(95.0)} {Grade(80.0)} {Grade(10.0)}");
-    Print($"{Half(3)} {Half(200)}");
-    Print(OnAxis(Point(0, 0)));
-    Print(OnAxis(Point(0, 4)));
-    Print(OnAxis(Point(3, 0)));
-    Print(OnAxis(Point(1, 1)));
-    Print(Kind(Shape.Circle(0.5)));
-    Print(Kind(Shape.Circle(2.0)));
-    Print(Kind(Shape.Rect(2.0, 2.0)));
-    Print(Kind(Shape.Rect(2.0, 3.0)));
-    Print($"{Size("")} {Size("abc")} {Size("abcdef")}");
+    PrintLine(Describe([]));
+    PrintLine(Describe([7]));
+    PrintLine(Describe([1, 2]));
+    PrintLine(Describe([1, 2, 3, 4]));
+    PrintLine(Ends([]));
+    PrintLine(Ends([5]));
+    PrintLine(Ends([1, 2, 3, 9]));
+    PrintLine(Sum([1, 2, 3, 4]));
+    PrintLine(Initials("Ada"));
+    PrintLine(Initials("A"));
+    PrintLine(Initials(""));
+    PrintLine($"{Sign(-3)} {Sign(0)} {Sign(8)}");
+    PrintLine($"{Grade(95.0)} {Grade(80.0)} {Grade(10.0)}");
+    PrintLine($"{Half(3)} {Half(200)}");
+    PrintLine(OnAxis(Point(0, 0)));
+    PrintLine(OnAxis(Point(0, 4)));
+    PrintLine(OnAxis(Point(3, 0)));
+    PrintLine(OnAxis(Point(1, 1)));
+    PrintLine(Kind(Shape.Circle(0.5)));
+    PrintLine(Kind(Shape.Circle(2.0)));
+    PrintLine(Kind(Shape.Rect(2.0, 2.0)));
+    PrintLine(Kind(Shape.Rect(2.0, 3.0)));
+    PrintLine($"{Size("")} {Size("abc")} {Size("abcdef")}");
 
     let builder = StringBuilder("hi");
     if builder is { Length: > 1 } {
-        Print($"a builder with {builder.Length} characters");
+        PrintLine($"a builder with {builder.Length} characters");
     }
     let words = ["alpha", "beta"];
     if words is [first, ...] {
-        Print($"starts with {first}");
+        PrintLine($"starts with {first}");
     }
 }

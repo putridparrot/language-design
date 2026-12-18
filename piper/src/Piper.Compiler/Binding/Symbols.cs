@@ -316,9 +316,20 @@ public sealed class MethodSymbol(
 
 public static class BuiltinFunctions
 {
-    /// <summary><c>Print(value)</c> accepts a single argument of any type, so its parameter is typed as Error (accepts anything).</summary>
+    /// <summary>
+    /// <c>Print(value)</c> writes a value without a newline, as C#'s <c>Console.Write</c>. It accepts a single argument
+    /// of any type, so its parameter is typed as Error (accepts anything).
+    /// </summary>
     public static readonly FunctionSymbol Print = new(
         "Print",
+        [],
+        [new VariableSymbol("value", TypeSymbol.Error, isMutable: false, VariableKind.Parameter)],
+        TypeSymbol.Unit,
+        declaration: null);
+
+    /// <summary><c>PrintLine(value)</c> writes a value and a newline, as C#'s <c>Console.WriteLine</c>; <c>PrintLine()</c> a newline alone.</summary>
+    public static readonly FunctionSymbol PrintLine = new(
+        "PrintLine",
         [],
         [new VariableSymbol("value", TypeSymbol.Error, isMutable: false, VariableKind.Parameter)],
         TypeSymbol.Unit,
@@ -346,7 +357,7 @@ public static class BuiltinFunctions
         TypeSymbol.Unit,
         declaration: null);
 
-    public static readonly ImmutableArray<FunctionSymbol> All = [Print, Assert, AssertEqual];
+    public static readonly ImmutableArray<FunctionSymbol> All = [Print, PrintLine, Assert, AssertEqual];
 
     /// <summary>
     /// The check of a `requires` condition, put at the start of a function's body (it isn't in scope, so it can't be

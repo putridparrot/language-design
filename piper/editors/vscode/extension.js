@@ -16,7 +16,7 @@ function programRoot(file) {
         try {
             const entries = fs.readdirSync(dir);
             if (entries.includes("piper.json") ||
-                entries.some(e => e.endsWith(".csproj") && fs.readFileSync(path.join(dir, e), "utf8").includes("Piper.Build"))) {
+                entries.some(e => e.endsWith(".csproj") && /Piper(Lang)?\.Build/i.test(fs.readFileSync(path.join(dir, e), "utf8")))) {
                 return dir;
             }
         } catch {
@@ -233,7 +233,7 @@ function piperCommand() {
         return { command: "dotnet", args: [repoPiperDll] };
     }
     vscode.window.showErrorMessage(
-        "The `piper` command wasn't found. Install it with `dotnet tool install -g Piper`, " +
+        "The `piper` command wasn't found. Install it with `dotnet tool install -g PiperLang`, " +
         "build the compiler in this repository (`dotnet build`), or set `piper.server.path`.");
     return null;
 }
@@ -290,7 +290,7 @@ async function start() {
     } catch (error) {
         vscode.window.showErrorMessage(
             `Couldn't start the Piper language server (${error.message ?? error}). ` +
-            "Install it with `dotnet tool install -g Piper`, or set `piper.server.path`.");
+            "Install it with `dotnet tool install -g PiperLang`, or set `piper.server.path`.");
     }
 }
 

@@ -12,8 +12,8 @@ public class LineMappingTests
         }
 
         fn Main() {
-            Print(check(1));
-            Print(check(-5));
+            PrintLine(check(1));
+            PrintLine(check(-5));
         }
         """;
 

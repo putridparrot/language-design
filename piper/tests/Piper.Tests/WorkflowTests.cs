@@ -92,7 +92,7 @@ public class WorkflowTests
             }
 
             fn Main() {
-                Print(PiperSimulation.Run(1, Restarted));
+                PrintLine(PiperSimulation.Run(1, Restarted));
             }
             """);
         Assert.Equal(
@@ -136,7 +136,7 @@ public class WorkflowTests
             }
 
             fn Main() {
-                Print(PiperSimulation.Run(1, Pay));
+                PrintLine(PiperSimulation.Run(1, Pay));
             }
             """);
         Assert.Equal(
@@ -178,7 +178,7 @@ public class WorkflowTests
             }
 
             fn Main() {
-                Print(PiperSimulation.Run(1, Pay));
+                PrintLine(PiperSimulation.Run(1, Pay));
             }
             """);
         Assert.Equal("Err(Declined) after 2 | Err(Busy) after 3\n", output);
@@ -214,7 +214,7 @@ public class WorkflowTests
             }
 
             fn Main() {
-                Print(PiperSimulation.Run(1, Changed));
+                PrintLine(PiperSimulation.Run(1, Changed));
             }
             """);
         Assert.StartsWith("Replaying Fulfil 'o-2', step 1 asked for the activity CheckStock, but its history has the activity Charge.", output);
@@ -250,7 +250,7 @@ public class WorkflowTests
 
             fn Main() {
                 PiperSimulation.Explore(30, AnyMoment, 1);
-                Print("held");
+                PrintLine("held");
             }
             """);
         Assert.Equal("held\n", output);

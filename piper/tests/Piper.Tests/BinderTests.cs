@@ -30,15 +30,15 @@ public class BinderTests
     [InlineData("PIP0284", "fn f(x: int?) => int? { defer { let y = x?; } x }")]
     [InlineData("PIP0284", "fn f(x: int?) => int? { try { } finally { let y = x?; } x }")]
     [InlineData("PIP0306", "using System.Collections.Generic; fn f() => IEnumerable<int> { defer { yield return 1; } }")]
-    [InlineData("PIP0200", "fn f() { defer Print(x); let x = 1; }")]
+    [InlineData("PIP0200", "fn f() { defer PrintLine(x); let x = 1; }")]
     [InlineData("PIP0263", "fn f(r: Result<int, string>) => int = r?.CompareTo(0);")]
-    [InlineData("PIP0200", "using System.Collections.Generic; fn f(d: Dictionary<string, string>) { if !d.TryGetValue(\"k\", out let v) { Print(v); return; } }")]
-    [InlineData("PIP0261", "using System.Collections.Generic; fn f(d: Dictionary<string, string>) { if d.TryGetValue(\"k\", out let v) { Print(v ?? \"\"); } }")]
-    [InlineData("PIP0212", "using System.Collections.Generic; fn f(d: Dictionary<string, string>) { if !d.TryGetValue(\"k\", out let v) { Print(1); } Print(v.Length); }")]
+    [InlineData("PIP0200", "using System.Collections.Generic; fn f(d: Dictionary<string, string>) { if !d.TryGetValue(\"k\", out let v) { PrintLine(v); return; } }")]
+    [InlineData("PIP0261", "using System.Collections.Generic; fn f(d: Dictionary<string, string>) { if d.TryGetValue(\"k\", out let v) { PrintLine(v ?? \"\"); } }")]
+    [InlineData("PIP0212", "using System.Collections.Generic; fn f(d: Dictionary<string, string>) { if !d.TryGetValue(\"k\", out let v) { PrintLine(1); } PrintLine(v.Length); }")]
     [InlineData("PIP0312", "fn f() { let n = 0; System.Threading.Interlocked.Increment(ref n); }")]
     [InlineData("PIP0311", "fn g(x: int) { } fn f() { mut n = 0; g(ref n); }")]
     [InlineData("PIP0313", "fn f(c: System.Collections.ObjectModel.ObservableCollection<int>) { let h = c.CollectionChanged; }")]
-    [InlineData("PIP0313", "fn f(c: System.Collections.ObjectModel.ObservableCollection<int>) { c.CollectionChanged = (s, e) => Print(1); }")]
+    [InlineData("PIP0313", "fn f(c: System.Collections.ObjectModel.ObservableCollection<int>) { c.CollectionChanged = (s, e) => PrintLine(1); }")]
     [InlineData("PIP0309", "fn f() { let xs = [1, ...5]; }")]
     [InlineData("PIP0310", "fn f(xs: string[]) { let ys: int[] = [...xs]; }")]
     [InlineData("PIP0310", "fn f(xs: int[]) { let ys: int?[] = [...xs]; }")]
@@ -67,8 +67,8 @@ public class BinderTests
 
     [Theory]
     // `async` and `await` are contextual, as in C#: still usable as names.
-    [InlineData("fn f() { let async = 1; let await = async + 1; Print(await); }")]
-    [InlineData("fn f() { let yield = 1; Print(yield); }")]
+    [InlineData("fn f() { let async = 1; let await = async + 1; PrintLine(await); }")]
+    [InlineData("fn f() { let yield = 1; PrintLine(yield); }")]
     [InlineData("fn await(x: int) => int = x; fn f() => int = await(2) + 1;")]
     // An async main.
     [InlineData("using System.Threading.Tasks; async fn Main() { await Task.Delay(1); }")]
@@ -94,7 +94,7 @@ public class BinderTests
     }
 
     [Theory]
-    [InlineData("PIP0200", "fn Main() { Print(y); }")]
+    [InlineData("PIP0200", "fn Main() { PrintLine(y); }")]
     [InlineData("PIP0201", "fn Main() { let a = 1; let a = 2; }")]
     [InlineData("PIP0201", "fn f() {} fn f() {}")]
     [InlineData("PIP0201", "record P(x: int, x: int);")]
@@ -116,9 +116,9 @@ public class BinderTests
     [InlineData("PIP0210", "fn Main() { if 1 { } }")]
     [InlineData("PIP0210", "fn Main() { while \"yes\" { } }")]
     [InlineData("PIP0211", "fn f(a: Foo) {}")]
-    [InlineData("PIP0212", "record P(x: int); fn Main() { let p = P(1); Print(p.y); }")]
+    [InlineData("PIP0212", "record P(x: int); fn Main() { let p = P(1); PrintLine(p.y); }")]
     [InlineData("PIP0213", "fn Main() { break; }")]
-    [InlineData("PIP0214", "fn Main() { let a = Print(1); }")]
+    [InlineData("PIP0214", "fn Main() { let a = PrintLine(1); }")]
     [InlineData("PIP0214", "fn f(a: unit) {}")]
     [InlineData("PIP0215", "fn Main() { return 1; }")]
     [InlineData("PIP0215", "fn f() => int { return; }")]
@@ -176,7 +176,7 @@ public class BinderTests
     [InlineData("PIP0385", "class A { event E: (int) => int; } fn Main() { }")]
     [InlineData("PIP0386", "class A { event E: System.EventHandler; } fn Main() { let a = A(); a.E(a, System.EventArgs.Empty); }")]
     [InlineData("PIP0313", "class A { event E: System.EventHandler; fn F() { let h = E; } } fn Main() { }")]
-    [InlineData("PIP0313", "class A { event E: System.EventHandler; } fn Main() { let a = A(); a.E = (s, e) => Print(1); }")]
+    [InlineData("PIP0313", "class A { event E: System.EventHandler; } fn Main() { let a = A(); a.E = (s, e) => PrintLine(1); }")]
     [InlineData("PIP0245", "class A: System.ComponentModel.INotifyPropertyChanged { } fn Main() { }")]
     [InlineData("PIP0246", "class A: System.ComponentModel.INotifyPropertyChanged { event PropertyChanged: System.EventHandler; } fn Main() { }")]
     [InlineData("PIP0200", "fn Main() { let n = nameof(nope); }")]
@@ -197,9 +197,9 @@ public class BinderTests
     [InlineData("PIP0294", "fn Main() { using let s = \"text\"; }")]
     [InlineData("PIP0294", "fn Main() { using (1) { } }")]
     [InlineData("PIP0294", "fn Main() { let s: string? = None; using let t = s; }")]
-    [InlineData("PIP0407", "fn Main() { let s = Piper.Runtime.Secret<string>(\"x\"); Print($\"key {s}\"); }")]
-    [InlineData("PIP0407", "fn Main() { let s: Piper.Runtime.Secret<int>? = None; Print($\"pin {s}\"); }")]
-    [InlineData("PIP0407", "fn Main() { let s = Piper.Runtime.Secret<double>(1.5); Print($\"{s:F2}\"); }")]
+    [InlineData("PIP0407", "fn Main() { let s = Piper.Runtime.Secret<string>(\"x\"); PrintLine($\"key {s}\"); }")]
+    [InlineData("PIP0407", "fn Main() { let s: Piper.Runtime.Secret<int>? = None; PrintLine($\"pin {s}\"); }")]
+    [InlineData("PIP0407", "fn Main() { let s = Piper.Runtime.Secret<double>(1.5); PrintLine($\"{s:F2}\"); }")]
     [InlineData("PIP0207", "fn Main() { using mut s = System.IO.MemoryStream(); s = System.IO.MemoryStream(); }")]
     [InlineData("PIP0108", "fn Main() { using let (a, b) = (1, 2); }")]
     [InlineData("PIP0292", "fn Main() { let x = int.MaxValue + 1; }")]
@@ -225,7 +225,7 @@ public class BinderTests
     [InlineData("PIP0202", "fn Main() { let xs: int[] = [1]; let s: string[] = xs; }")]
     [InlineData("PIP0007", "fn Main() { let x = 3 - 2147483648; }")]
     [InlineData("PIP0240", "fn f<T>(x: T) {} fn Main() { let a = f; }")]
-    [InlineData("PIP0217", "fn Main() { let a = Print; }")]
+    [InlineData("PIP0217", "fn Main() { let a = PrintLine; }")]
     [InlineData("PIP0219", "fn Main(a: int) {}")]
     [InlineData("PIP0219", "fn Main(args: string[], more: int) {}")]
     [InlineData("PIP0219", "fn Main(args: int[]) {}")]
@@ -513,7 +513,7 @@ public class BinderTests
     [InlineData("let names: List<string> = []; Parallel.For(0, 10, i => { names.Add($\"{i}\"); });", true)]
     [InlineData("let seen: Dictionary<int, int> = Dictionary<int, int>(); Parallel.For(0, 10, i => { seen[i] = i; });", true)]
     [InlineData("mut a = 0; Task.WaitAll(Task.Run(() => { a = 1; }), Task.Run(() => { a = 2; }));", true)]
-    [InlineData("mut a = 0; Task.WaitAll(Task.Run(() => { a = 1; }), Task.Run(() => { Print(a); }));", true)]
+    [InlineData("mut a = 0; Task.WaitAll(Task.Run(() => { a = 1; }), Task.Run(() => { PrintLine(a); }));", true)]
     [InlineData("mut total = 0; let gate = Lock(); Parallel.For(0, 10, i => { lock gate { total += i; } });", false)]
     [InlineData("mut total = 0; Parallel.For(0, 10, i => { Interlocked.Add(ref total, i); });", false)]
     [InlineData("Parallel.For(0, 10, i => { mut mine = 0; mine += i; let local: List<int> = []; local.Add(i); });", false)]
@@ -625,8 +625,8 @@ public class BinderTests
             record Old(x: int);
 
             fn Main() {
-                Print(size());
-                Print(Old(1).x);
+                PrintLine(size());
+                PrintLine(Old(1).x);
             }
             """);
         Assert.True(result.Success, string.Join("\n", result.Diagnostics));
@@ -710,7 +710,7 @@ public class BinderTests
     public void Calls_that_meet_or_cant_be_checked_are_fine(string program) => AssertNoErrors(Contracts + program);
 
     [Theory]
-    [InlineData("PIP0343", "fn F(x: int?) => int { let Some(v) = x else { Print(0); }; v }")]
+    [InlineData("PIP0343", "fn F(x: int?) => int { let Some(v) = x else { PrintLine(0); }; v }")]
     [InlineData("PIP0343", "fn F(x: int?) => int { mut Some(v) = x else { return 0; }; v }")]
     [InlineData("PIP0200", "fn F(x: int?) => int { let Some(v) = x else { return v; }; v }")]
     [InlineData("PIP0347", "fn F(x: int?) => int { let Some(v) = x; v }")]
@@ -888,7 +888,7 @@ public class BinderTests
                 let e: O<bool> = O.empty();
                 let s = O.S(R(1)).either("yes", "no");
                 let t: T = if d > 0.0 { R(1) } else { R(2) };
-                Print(useBound(B(R(3))) + t.m());
+                PrintLine(useBound(B(R(3))) + t.m());
             }
             """);
     }
@@ -1041,7 +1041,7 @@ public class BinderTests
         var diagnostics = CompileFiles(
             "namespace Geo.Shapes; record Point(x: int, y: int); private fn secret() => int = 1; fn origin() => Point = Point(secret(), 0);",
             "namespace Geo.Shapes; fn far() => Point = Point(100, 100);",
-            "namespace App; using Geo.Shapes; fn Main() { let a: Geo.Shapes.Point = origin(); let b = Geo.Shapes.far(); Print(a == b); }");
+            "namespace App; using Geo.Shapes; fn Main() { let a: Geo.Shapes.Point = origin(); let b = Geo.Shapes.far(); PrintLine(a == b); }");
         Assert.Empty(diagnostics);
     }
 
@@ -1057,7 +1057,7 @@ public class BinderTests
             fn b() => double = Math.Max(1, 2.5) + Math.Sqrt(2);
             fn c() => int = "abc".IndexOf('b') + "x".Length;
             fn d() => string = TimeSpan.FromSeconds(90).ToString();
-            fn e() { let sb = StringBuilder(); sb.line("hi"); let xs: List<int> = List(); xs.Add(1); Print(xs.Count); }
+            fn e() { let sb = StringBuilder(); sb.line("hi"); let xs: List<int> = List(); xs.Add(1); PrintLine(xs.Count); }
             fn g() => string? = Environment.GetEnvironmentVariable("HOME");
             fn h() => long = Math.Abs(-3L) + int.MaxValue;
             """);
@@ -1066,14 +1066,14 @@ public class BinderTests
     [Fact]
     public void Errors_do_not_cascade()
     {
-        AssertSingleError("PIP0200", "fn Main() { let a = missing + 1; let b = a * 2; Print(b); }");
+        AssertSingleError("PIP0200", "fn Main() { let a = missing + 1; let b = a * 2; PrintLine(b); }");
     }
 
     [Fact]
     public void Declarations_can_appear_in_any_order()
     {
         AssertNoErrors("""
-            fn Main() { Print(isEven(10)); let l = Line(Point(0, 0), Point(1, 1)); }
+            fn Main() { PrintLine(isEven(10)); let l = Line(Point(0, 0), Point(1, 1)); }
             fn isEven(n: int) => bool = if n == 0 { true } else { isOdd(n - 1) };
             fn isOdd(n: int) => bool = if n == 0 { false } else { isEven(n - 1) };
             record Line(start: Point, end: Point);
@@ -1092,7 +1092,7 @@ public class BinderTests
     {
         AssertNoErrors("""
             fn f(a: double) => double = a;
-            fn Main() { let l: long = 1; let d: double = l; mut x = 1L; x += 1; Print(f(2) + d); let m = if true { 1 } else { 2.5 }; }
+            fn Main() { let l: long = 1; let d: double = l; mut x = 1L; x += 1; PrintLine(f(2) + d); let m = if true { 1 } else { 2.5 }; }
             """);
     }
 
@@ -1139,7 +1139,7 @@ public class BinderTests
     [InlineData("PIP0349", "class A: System.IComparable<int>, System.Exception { fn CompareTo(other: int) => int = 0; } fn Main() { }")]
     [InlineData("PIP0349", "class A: B { } class B: A { } fn Main() { }")]
     [InlineData("PIP0350", "abstract class A { } fn Main() { let a = A(); }")]
-    [InlineData("PIP0351", "class A { mut x = 1; } fn Main() { Print(A().x); }")]
+    [InlineData("PIP0351", "class A { mut x = 1; } fn Main() { PrintLine(A().x); }")]
     [InlineData("PIP0351", "class A { private fn F() { } } fn Main() { A().F(); }")]
     [InlineData("PIP0352", "class A { fn F() { } } class B: A { override fn F() { } } fn Main() { }")]
     [InlineData("PIP0352", "class A { virtual fn F() { } } class B: A { override fn F(x: int) { } } fn Main() { }")]
@@ -1157,7 +1157,7 @@ public class BinderTests
     [InlineData("PIP0207", "class A { let x = 1; fn F() { x = 2; } } fn Main() { }")]
     [InlineData("PIP0201", "class A { let x = 1; fn x() { } } fn Main() { }")]
     [InlineData("PIP0205", "class A(x: int) { } fn Main() { let a = A(); }")]
-    [InlineData("PIP0212", "class A: System.Collections.ObjectModel.Collection<int> { } fn Main() { Print(A().Items); }")]
+    [InlineData("PIP0212", "class A: System.Collections.ObjectModel.Collection<int> { } fn Main() { PrintLine(A().Items); }")]
     [InlineData("PIP0200", "class A: System.Exception { static fn F() => string = Message; } fn Main() { }")]
     public void Class_errors(string code, string program) => AssertSingleError(code, program);
 
@@ -1166,10 +1166,10 @@ public class BinderTests
     [InlineData("PIP0354", "class A { static let x = x; } fn Main() { }")]
     [InlineData("PIP0354", "class A(p: int) { static let x = p; } fn Main() { }")]
     [InlineData("PIP0354", "class A { let y = 1; static let x = y; } fn Main() { }")]
-    [InlineData("PIP0354", "class A { public static let x = 1; } fn Main() { Print(A().x); }")]
+    [InlineData("PIP0354", "class A { public static let x = 1; } fn Main() { PrintLine(A().x); }")]
     [InlineData("PIP0354", "class A { public static mut x = 1; } fn Main() { A().x = 2; }")]
-    [InlineData("PIP0354", "class A<T> { public static let x = 1; } fn Main() { Print(A.x); }")]
-    [InlineData("PIP0351", "class A { static let x = 1; } fn Main() { Print(A.x); }")]
+    [InlineData("PIP0354", "class A<T> { public static let x = 1; } fn Main() { PrintLine(A.x); }")]
+    [InlineData("PIP0351", "class A { static let x = 1; } fn Main() { PrintLine(A.x); }")]
     [InlineData("PIP0351", "class A { static mut x = 1; } fn Main() { A.x = 2; }")]
     [InlineData("PIP0351", "class A { static let x = 1; } class B: A { fn F() => int = A.x; } fn Main() { }")]
     [InlineData("PIP0207", "class A { public static let x = 1; } fn Main() { A.x = 2; }")]
@@ -1193,7 +1193,7 @@ public class BinderTests
     [InlineData("PIP0356", "class A { static prop X: int { get; private set; } = 0; } fn Main() { A.X += 1; }")]
     [InlineData("PIP0207", "class A { prop X => int = 1; } fn Main() { A().X = 2; }")]
     [InlineData("PIP0207", "class A { prop X => int = 1; fn F() { X = 2; } } fn Main() { }")]
-    [InlineData("PIP0351", "class A { private prop X => int = 1; } fn Main() { Print(A().X); }")]
+    [InlineData("PIP0351", "class A { private prop X => int = 1; } fn Main() { PrintLine(A().X); }")]
     [InlineData("PIP0354", "class A { prop X => int = 1; let y = X; } fn Main() { }")]
     [InlineData("PIP0354", "class A { prop X => int = 1; static fn F() => int = X; } fn Main() { }")]
     [InlineData("PIP0355", "class A { mut x = 0; prop X => int { set { x = value; } } } fn Main() { }")]
@@ -1241,7 +1241,7 @@ public class BinderTests
     /// <summary>An initializer sets each member as an assignment would, except that it can set `init` properties.</summary>
     [Theory]
     [InlineData("class A { prop X: int { get; init; } = 0; } fn Main() { let a = A() { X: 1 }; }")]
-    [InlineData("class A { prop X: int { get; set; } = 0; public mut y = 0; } fn Main() { let a = A() { X: 1, y: 2 }; Print(a.X + a.y); }")]
+    [InlineData("class A { prop X: int { get; set; } = 0; public mut y = 0; } fn Main() { let a = A() { X: 1, y: 2 }; PrintLine(a.X + a.y); }")]
     [InlineData("class A(n: int) { prop X: int { get; init; } = n; } fn Main() { let a = A(n: 1) { X: 2 }; }")]
     [InlineData("using System; fn Main() { let u = UriBuilder() { Host: \"x\" }; }")]
     [InlineData("class A { prop X: int { get; private set; } = 0; static fn Make() => A = A() { X: 1 }; } fn Main() { }")]
@@ -1346,10 +1346,10 @@ public class BinderTests
     [Theory]
     [InlineData("PIP0356", "class A { mut x = 0; prop this[i: int] => int { get = x; private set { x = value; } } } fn Main() { A()[0] = 1; }")]
     [InlineData("PIP0285", "class A { prop this[i: int] => int = i; } fn Main() { A()[0] = 1; }")]
-    [InlineData("PIP0351", "class A { private prop this[i: int] => int = i; } fn Main() { Print(A()[0]); }")]
-    [InlineData("PIP0274", "class A { prop this[i: int] => int = i; } fn Main() { Print(A()[1, 2]); }")]
-    [InlineData("PIP0202", "class A { prop this[i: int] => int = i; } fn Main() { Print(A()[\"x\"]); }")]
-    [InlineData("PIP0275", "class A { prop this[i: long] => int = 1; prop this[d: double] => int = 2; } fn Main() { Print(A()[1]); }")]
+    [InlineData("PIP0351", "class A { private prop this[i: int] => int = i; } fn Main() { PrintLine(A()[0]); }")]
+    [InlineData("PIP0274", "class A { prop this[i: int] => int = i; } fn Main() { PrintLine(A()[1, 2]); }")]
+    [InlineData("PIP0202", "class A { prop this[i: int] => int = i; } fn Main() { PrintLine(A()[\"x\"]); }")]
+    [InlineData("PIP0275", "class A { prop this[i: long] => int = 1; prop this[d: double] => int = 2; } fn Main() { PrintLine(A()[1]); }")]
     [InlineData("PIP0355", "class A { static prop this[i: int] => int = i; } fn Main() { }")]
     [InlineData("PIP0355", "class A { prop this[value: int] => int = value; } fn Main() { }")]
     [InlineData("PIP0355", "class A { prop this[i: int] => int { get; set; } } fn Main() { }")]
@@ -1362,11 +1362,11 @@ public class BinderTests
     private const string ProtectedBase = "class A { protected mut x = 1; protected fn F() => int = 1; protected prop P => int = 2; protected static fn S() => int = 3; prop Q: int { get; protected set; } = 0; protected prop this[i: int] => int = i; }\n";
 
     [Theory]
-    [InlineData("PIP0357", "fn Main() { Print(A().F()); }")]
-    [InlineData("PIP0357", "fn Main() { Print(A().P); }")]
-    [InlineData("PIP0357", "fn Main() { Print(A().x); }")]
-    [InlineData("PIP0357", "fn Main() { Print(A.S()); }")]
-    [InlineData("PIP0357", "fn Main() { Print(A()[0]); }")]
+    [InlineData("PIP0357", "fn Main() { PrintLine(A().F()); }")]
+    [InlineData("PIP0357", "fn Main() { PrintLine(A().P); }")]
+    [InlineData("PIP0357", "fn Main() { PrintLine(A().x); }")]
+    [InlineData("PIP0357", "fn Main() { PrintLine(A.S()); }")]
+    [InlineData("PIP0357", "fn Main() { PrintLine(A()[0]); }")]
     [InlineData("PIP0357", "class B: A { fn G(other: A) => int = other.F(); } fn Main() { }")]
     [InlineData("PIP0357", "class B: A { fn G(other: A) => int = other.x; } fn Main() { }")]
     [InlineData("PIP0357", "class C { fn G(a: A) => int = a.P; } fn Main() { }")]
@@ -1418,7 +1418,7 @@ public class BinderTests
     [InlineData("PIP0246", "trait T { prop X => int; } class C: T { public let X = \"\"; } fn Main() { }")]
     [InlineData("PIP0246", "trait T { prop X => int; } class C: T { let X = 1; } fn Main() { }")]
     [InlineData("PIP0246", "trait T { prop X => int; } record R(a: int); extend R: T { prop X => string = \"\"; } fn Main() { }")]
-    [InlineData("PIP0243", "extend int { prop X => int = 1; } fn Main() { Print(1.get_X()); }")]
+    [InlineData("PIP0243", "extend int { prop X => int = 1; } fn Main() { PrintLine(1.get_X()); }")]
     [InlineData("PIP0285", "extend int { static prop X => int = 1; } fn Main() { int.X = 2; }")]
     [InlineData("PIP0285", "extend int { prop X => int = 1; } fn Main() { let n = 1; n.X = 2; }")]
     public void Trait_and_extend_property_errors(string code, string program) => AssertSingleError(code, program);
@@ -1427,7 +1427,7 @@ public class BinderTests
     [InlineData("PIP0352", "abstract class A<T> { abstract fn F(x: T) => T; } class B: A<int> { override fn F(x: string) => string = x; } fn Main() { }")]
     [InlineData("PIP0352", "class A<T>(v: T) { virtual prop P => T = v; } class B: A<int>(1) { override prop P => string = \"\"; } fn Main() { }")]
     [InlineData("PIP0353", "abstract class A<T> { abstract fn F(x: T); } class B: A<int> { } fn Main() { }")]
-    [InlineData("PIP0357", "class A<T> { protected let x = 1; } class B: A<int> { } fn Main() { Print(B().x); }")]
+    [InlineData("PIP0357", "class A<T> { protected let x = 1; } class B: A<int> { } fn Main() { PrintLine(B().x); }")]
     [InlineData("PIP0202", "class A<T>(v: T) { public mut x: T = v; } class B: A<int>(1) { fn F() { x = \"s\"; } } fn Main() { }")]
     [InlineData("PIP0202", "class A<T>(v: T) { public mut x: T = v; } class B: A<int>(1) { } fn Main() { let b = B(); b.x = \"s\"; }")]
     [InlineData("PIP0202", "class A<T>(v: T) { fn Get() => T = v; } class B: A<int>(1) { fn F() => string = Get(); } fn Main() { }")]
@@ -1454,7 +1454,7 @@ public class BinderTests
     [InlineData("PIP0295", "fn Main() { let s = (string)System.DayOfWeek.Monday; }")]
     [InlineData("PIP0295", "fn Main() { let d = (System.DayOfWeek)\"Monday\"; }")]
     // None goes only where .NET takes null.
-    [InlineData("PIP0274", "fn Main() { Print(System.Math.Abs(None)); }")]
+    [InlineData("PIP0274", "fn Main() { PrintLine(System.Math.Abs(None)); }")]
     // Several overloads take it equally well, as in C#.
     [InlineData("PIP0275", "fn Main() { let sb = System.Text.StringBuilder(); sb.Append(None); }")]
     public void Enum_cast_and_none_argument_errors(string code, string program) => AssertSingleError(code, program);
@@ -1471,7 +1471,7 @@ public class BinderTests
     {
         var result = Compilation.Compile(
             "class A { prop P: int { get; init; } = 0; }\nclass B: A { B(x: int): this() { P = x; } }\n" +
-            "fn Main() { Print(B(4).P); }");
+            "fn Main() { PrintLine(B(4).P); }");
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
         var run = Runner.Run(result.Files);
         Assert.True(run.Success, string.Join("\n", run.Errors));
@@ -1495,7 +1495,7 @@ public class BinderTests
     {
         var result = Compilation.Compile(
             "class NotFound(id: int): System.Exception { override prop Message => string = $\"No item {id}\"; }\n" +
-            "fn Main() { try { throw NotFound(3); } catch (e: System.Exception) { Print(e.Message); } }");
+            "fn Main() { try { throw NotFound(3); } catch (e: System.Exception) { PrintLine(e.Message); } }");
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
         Assert.Equal("No item 3", Runner.Run(result.Files).Output.Trim());
     }
@@ -1523,7 +1523,7 @@ public class BinderTests
     {
         var result = Compilation.Compile(
             "record Limit(max: int?) requires (max ?? 0) >= 0;\n" +
-            "fn Main() { Print(Limit(Some(3)).max ?? 0); let bad = -1; try { Limit(Some(bad)); } catch (e: System.ArgumentException) { Print(e.Message); } }");
+            "fn Main() { PrintLine(Limit(Some(3)).max ?? 0); let bad = -1; try { Limit(Some(bad)); } catch (e: System.ArgumentException) { PrintLine(e.Message); } }");
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
         Assert.Equal("3\nInvariant failed: (max ?? 0) >= 0 (max = Some(-1))", Runner.Run(result.Files).Output.Trim().ReplaceLineEndings("\n"));
     }
@@ -1534,7 +1534,7 @@ public class BinderTests
         var result = Compilation.Compile(
             "record Money(amount: decimal);\nextend Money { override fn ToString() => string = $\"£{this.amount}\"; }\n" +
             "enum Suit { Hearts, Joker(n: int) }\nextend Suit { override fn ToString() => string = match this { Hearts => \"H\", Joker(n) => $\"J{n}\" }; }\n" +
-            "fn Main() { Print($\"{Money(2m)} {Suit.Hearts} {Suit.Joker(3)} {Option.Some(Money(1m))}\"); }");
+            "fn Main() { PrintLine($\"{Money(2m)} {Suit.Hearts} {Suit.Joker(3)} {Option.Some(Money(1m))}\"); }");
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
         Assert.Equal("£2 H J3 Some(£1)", Runner.Run(result.Files).Output.Trim());
     }
@@ -1550,7 +1550,7 @@ public class BinderTests
     [Theory]
     [InlineData("PIP0245", "record R(a: int); extend R: System.Collections.Generic.IEnumerable<int> { } fn Main() { }")]
     [InlineData("PIP0246", "record R(a: int); extend R: System.Collections.Generic.IEnumerable<int> { fn GetEnumerator() => System.Collections.Generic.IEnumerator<string> { yield return \"\"; } } fn Main() { }")]
-    [InlineData("PIP0203", "record V(a: int); fn Main() { Print(V(1) < V(2)); }")]
+    [InlineData("PIP0203", "record V(a: int); fn Main() { PrintLine(V(1) < V(2)); }")]
     public void Enumerable_and_comparison_errors(string code, string program) => AssertSingleError(code, program);
 
     [Theory]
@@ -1563,7 +1563,7 @@ public class BinderTests
     [Fact]
     public void Comparing_without_IComparable_suggests_it()
     {
-        var result = Compilation.Compile("record V(a: int); fn Main() { Print(V(1) < V(2)); }");
+        var result = Compilation.Compile("record V(a: int); fn Main() { PrintLine(V(1) < V(2)); }");
         Assert.Contains("Implement IComparable<V>", Assert.Single(result.Diagnostics).Message);
     }
     [Fact]
@@ -1572,7 +1572,7 @@ public class BinderTests
         var result = Compilation.Compile(
             "using System.Numerics;\nusing System.Xml.Linq;\nfn Twice(b: BigInteger) => BigInteger = b * 2;\n" +
             "fn Main() {\n    let big: BigInteger = 5;\n    let e = XElement(\"root\", XElement(\"child\", \"hi\"));\n" +
-            "    Print($\"{BigInteger.Pow(2, 70)} {big + 1} {Twice(21)} {e.Element(\"child\")?.Value ?? \"\"}\");\n}");
+            "    PrintLine($\"{BigInteger.Pow(2, 70)} {big + 1} {Twice(21)} {e.Element(\"child\")?.Value ?? \"\"}\");\n}");
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
         Assert.Equal("1180591620717411303424 6 42 hi", Runner.Run(result.Files).Output.Trim());
     }
@@ -1591,7 +1591,7 @@ public class BinderTests
             "class A { virtual fn Name() => string = \"A\"; }\n" +
             "class B: A { override fn Name() => string = \"B<\" + base.Name() + \">\"; }\n" +
             "fn Kind(o: object) => string = match o { b: B => b.Name(), _: A => \"plain A\", s: string => s, _ => \"?\" };\n" +
-            "fn Main() { let a: A = B(); Print($\"{Kind(a)} {Kind(A())} {Kind(\"s\")} {Kind(1)} {((B)a).Name()}\"); }");
+            "fn Main() { let a: A = B(); PrintLine($\"{Kind(a)} {Kind(A())} {Kind(\"s\")} {Kind(1)} {((B)a).Name()}\"); }");
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
         Assert.Equal("B<A> plain A s ? B<A>", Runner.Run(result.Files).Output.Trim());
     }
@@ -1599,7 +1599,7 @@ public class BinderTests
     public void A_class_names_inherited_dotnet_members_bare_including_protected_ones()
     {
         var result = Compilation.Compile(
-            "class Upper: System.Collections.ObjectModel.Collection<string> {\n    override fn InsertItem(index: int, item: string) { Items.Insert(index, item.ToUpper()); }\n    fn Size() => int = Count;\n}\nclass Oops: System.Exception(\"oops\") { fn Shout() => string = Message.ToUpper(); }\nfn Main() { let u = Upper(); u.Add(\"a\"); Print($\"{u[0]} {u.Size()} {Oops().Shout()}\"); }");
+            "class Upper: System.Collections.ObjectModel.Collection<string> {\n    override fn InsertItem(index: int, item: string) { Items.Insert(index, item.ToUpper()); }\n    fn Size() => int = Count;\n}\nclass Oops: System.Exception(\"oops\") { fn Shout() => string = Message.ToUpper(); }\nfn Main() { let u = Upper(); u.Add(\"a\"); PrintLine($\"{u[0]} {u.Size()} {Oops().Shout()}\"); }");
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
         Assert.Equal("A 1 OOPS", Runner.Run(result.Files).Output.Trim());
     }
@@ -1607,7 +1607,7 @@ public class BinderTests
     [Fact]    public void A_class_overrides_a_protected_dotnet_method_of_a_generic_base()
     {
         var result = Compilation.Compile(
-            "class Recording: System.Collections.ObjectModel.Collection<string> {\n    public mut inserted = 0;\n    override fn InsertItem(index: int, item: string) { inserted += 1; }\n}\nfn Main() { let r = Recording(); r.Add(\"a\"); r.Add(\"b\"); Print(r.inserted); }");
+            "class Recording: System.Collections.ObjectModel.Collection<string> {\n    public mut inserted = 0;\n    override fn InsertItem(index: int, item: string) { inserted += 1; }\n}\nfn Main() { let r = Recording(); r.Add(\"a\"); r.Add(\"b\"); PrintLine(r.inserted); }");
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
         Assert.Equal("2", Runner.Run(result.Files).Output.Trim());
     }
@@ -1616,14 +1616,14 @@ public class BinderTests
     public void An_interfaces_inherited_properties_can_be_read()
     {
         // IList<T>.Count is declared on ICollection<T>, which IList<T> inherits.
-        var result = Compilation.Compile("fn Count(xs: System.Collections.Generic.IList<int>) => int = xs.Count;\nfn Main() { Print(Count([1, 2, 3])); }");
+        var result = Compilation.Compile("fn Count(xs: System.Collections.Generic.IList<int>) => int = xs.Count;\nfn Main() { PrintLine(Count([1, 2, 3])); }");
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
         Assert.Equal("3", Runner.Run(result.Files).Output.Trim());
     }
 
     [Theory]
-    [InlineData("fn Main(args: string[]) { Print(string.Join(\"|\", args)); }")]
-    [InlineData("async fn Main(args: string[]) { await System.Threading.Tasks.Task.Yield(); Print(string.Join(\"|\", args)); }")]
+    [InlineData("fn Main(args: string[]) { PrintLine(string.Join(\"|\", args)); }")]
+    [InlineData("async fn Main(args: string[]) { await System.Threading.Tasks.Task.Yield(); PrintLine(string.Join(\"|\", args)); }")]
     public void Main_can_take_the_command_line_arguments(string program)
     {
         var result = Compilation.Compile(program);
@@ -1783,7 +1783,7 @@ public class BinderTests
                 let log = System.Collections.Generic.List<string>();
                 let defaults = ["port": "80", "host": "localhost"];
                 let config = [Log(log, "k1"): Log(log, "v1"), ...defaults, "port": Log(log, "v2")];
-                Print($"{string.Join(",", log)} {config.Count} {config["port"]}");
+                PrintLine($"{string.Join(",", log)} {config.Count} {config["port"]}");
             }
             """);
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
@@ -1820,7 +1820,7 @@ public class BinderTests
                 mut name: string? = null;
                 name ??= Next(log, "first");
                 name ??= Next(log, "second");
-                Print($"{name ?? ""} {string.Join(",", log)}");
+                PrintLine($"{name ?? ""} {string.Join(",", log)}");
             }
             """);
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
@@ -1830,9 +1830,9 @@ public class BinderTests
     [Fact]
     public void Diagnostics_are_formatted_with_file_line_and_column()
     {
-        var result = Compilation.Compile("fn Main() {\n    Print(y);\n}", "test.piper");
+        var result = Compilation.Compile("fn Main() {\n    PrintLine(y);\n}", "test.piper");
         Assert.Equal(
-            "test.piper(2,11): error PIP0200: The name 'y' does not exist in the current scope.",
+            "test.piper(2,15): error PIP0200: The name 'y' does not exist in the current scope.",
             Assert.Single(result.FormattedDiagnostics));
     }
 
@@ -1858,7 +1858,7 @@ public class BinderTests
     public void Let_underscore_discards()
     {
         AssertNoErrors("fn F() => int = 1; fn Main() { let _ = F(); let _ = F(); using let _ = System.IO.MemoryStream(); }");
-        AssertSingleError("PIP0200", "fn F() => int = 1; fn Main() { let _ = F(); Print(_); }");
+        AssertSingleError("PIP0200", "fn F() => int = 1; fn Main() { let _ = F(); PrintLine(_); }");
     }
 
     /// <summary>A .NET type's static property is assigned as C# assigns it; one without a public setter is reported.</summary>

@@ -23,15 +23,15 @@ class Account {
 fn Main() {
     let account = Account();
     Parallel.For(0, 1000, i => account.Deposit(1));
-    Print(account.Balance());
+    PrintLine(account.Balance());
 
     let names: System.Collections.Generic.List<string> = [];
     let lock = 3;
-    Print(lock + 1);
+    PrintLine(lock + 1);
     Parallel.ForEach(Enumerable.Range(0, 100), i => {
         lock names {
             names.Add($"{i}");
         }
     });
-    Print(names.Count);
+    PrintLine(names.Count);
 }

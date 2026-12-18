@@ -38,43 +38,43 @@ fn Describe(found: Option<int>) => string = match found {
 fn Main() {
     let p = Pair(1, "one");
     let q = Swap(p);
-    Print($"{q.first} {q.second}");
+    PrintLine($"{q.first} {q.second}");
 
     let some: Option<int> = Option.Some(42);
     let none: Option<int> = Option.None;
-    Print(UnwrapOr(some, 0));
-    Print(UnwrapOr(none, -1));
+    PrintLine(UnwrapOr(some, 0));
+    PrintLine(UnwrapOr(none, -1));
 
     let words = List.Cons("piper", List.Cons("is", List.Cons("generic", List.Nil)));
-    Print(Length(words));
-    Print(Describe(IndexOf(words, "generic", 0)));
-    Print(Describe(IndexOf(words, "rust", 0)));
+    PrintLine(Length(words));
+    PrintLine(Describe(IndexOf(words, "generic", 0)));
+    PrintLine(Describe(IndexOf(words, "rust", 0)));
 
     // Exhaustiveness looks through type arguments: Option<bool> has exactly three cases.
     let flag: Option<bool> = Option.Some(true);
-    Print(match flag { Some(true) => "yes", Some(false) => "no", None => "unknown" });
+    PrintLine(match flag { Some(true) => "yes", Some(false) => "no", None => "unknown" });
 
     let widened: Pair<long, double> = Pair(1, 2);
-    Print($"{widened.first} {widened.second}");
+    PrintLine($"{widened.first} {widened.second}");
 
     // Explicit type arguments, as in C#: where nothing can be inferred, or to choose the type.
     let nothing = Empty<string>();
-    Print(Length(nothing));
+    PrintLine(Length(nothing));
     let big = Identity<long>(3) * 1_000_000_000;
-    Print(big);
+    PrintLine(big);
     let pair = Pair<long, string>(1, "x");
-    Print(pair.first + 2_147_483_647);
-    Print(UnwrapOr(Option<int>.None, 7));
+    PrintLine(pair.first + 2_147_483_647);
+    PrintLine(UnwrapOr(Option<int>.None, 7));
 
     // Generic functions as values: type arguments written, or inferred from the expected function type.
     let twice: (int) => int = Identity;
-    Print(twice(5));
+    PrintLine(twice(5));
     let echo = Identity<string>;
-    Print(echo("echo"));
+    PrintLine(echo("echo"));
 
     // `<` and `>` stay comparisons unless the C# rule says otherwise.
     let a = 1;
     let b = 2;
     let c = 3;
-    Print(a < b == b > c);
+    PrintLine(a < b == b > c);
 }

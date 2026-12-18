@@ -61,10 +61,10 @@ public class ActorPluginTests
             async fn Main() {
                 await using let counter = Counter.Spawn(10);
                 counter.Increment(5);
-                Print(await counter.Get());
+                PrintLine(await counter.Get());
                 counter.Reset();
                 counter.Increment(2);
-                Print(await counter.Describe("now"));
+                PrintLine(await counter.Describe("now"));
             }
             """);
         Assert.Equal("15\nnow: 2\n", output);
@@ -100,10 +100,10 @@ public class ActorPluginTests
             }
             async fn Main() {
                 await using let ledger = Ledger.Spawn(100);
-                Print(await ledger.Deposit(70));
-                Print(await ledger.Deposit(50));
+                PrintLine(await ledger.Deposit(70));
+                PrintLine(await ledger.Deposit(50));
                 ledger.Withdraw(20);
-                Print(await ledger.Report());
+                PrintLine(await ledger.Report());
             }
             """);
         Assert.Equal("True\nFalse\n50 after 2\n", output);
@@ -136,7 +136,7 @@ public class ActorPluginTests
             async fn Main() {
                 let tally = Tally.Spawn();
                 await Task.WhenAll(Enumerable.Range(0, 500).Select(i => Task.Run(() => tally.Add())));
-                Print(await tally.Total());
+                PrintLine(await tally.Total());
                 await tally.Stop();
             }
             """);
@@ -166,9 +166,9 @@ public class ActorPluginTests
                 try {
                     await checker.Strict(-5);
                 } catch (e: System.ArgumentException) {
-                    Print($"caught: {e.Message}");
+                    PrintLine($"caught: {e.Message}");
                 }
-                Print(await checker.Seen());
+                PrintLine(await checker.Seen());
             }
             """);
         Assert.Equal("caught: no negatives\n2\n", output);
@@ -187,7 +187,7 @@ public class ActorPluginTests
                 try {
                     await box.Get();
                 } catch (e: System.InvalidOperationException) {
-                    Print(e.Message);
+                    PrintLine(e.Message);
                 }
             }
             """);
@@ -292,19 +292,19 @@ public class ActorPluginTests
                 let account = Account.Spawn("ada");
                 account.Deposit(10);
                 account.Deposit(-5);
-                Print(await account.Show());
+                PrintLine(await account.Show());
                 try {
                     await account.Withdraw(20);
                 } catch (e: InvalidOperationException) {
-                    Print(e.Message);
+                    PrintLine(e.Message);
                 }
-                Print(await account.Show());
-                Print(await account.Withdraw(4));
+                PrintLine(await account.Show());
+                PrintLine(await account.Withdraw(4));
 
                 let loose = Loose.Spawn();
                 loose.Add(3);
                 loose.Add(0);
-                Print(await loose.Get());
+                PrintLine(await loose.Get());
             }
             """);
         Assert.Equal("ada: 10 after deposit 10\noverdrawn\nada: 10 after deposit 10\n6\n3\n", output);
@@ -330,21 +330,21 @@ public class ActorPluginTests
             async fn Main() {
                 let counter = Counter.Spawn(5);
                 counter.Add(2);
-                Print(await counter.Get());
+                PrintLine(await counter.Get());
                 counter.Add(0);
-                Print(await counter.Get());
+                PrintLine(await counter.Get());
                 counter.Add(1);
                 counter.Add(0);
                 let waiting = counter.Get();
                 try {
-                    Print(await waiting);
+                    PrintLine(await waiting);
                 } catch (e: InvalidOperationException) {
-                    Print(e.Message);
+                    PrintLine(e.Message);
                 }
                 try {
                     counter.Add(1);
                 } catch (e: InvalidOperationException) {
-                    Print(e.Message);
+                    PrintLine(e.Message);
                 }
             }
             """);
@@ -364,9 +364,9 @@ public class ActorPluginTests
 
             async fn Main() {
                 let fragile = Fragile.Spawn();
-                Print(await fragile.Check(true));
-                try { await fragile.Check(false); } catch (e: InvalidOperationException) { Print(e.Message); }
-                try { await fragile.Check(true); } catch (e: InvalidOperationException) { Print(e.Message); }
+                PrintLine(await fragile.Check(true));
+                try { await fragile.Check(false); } catch (e: InvalidOperationException) { PrintLine(e.Message); }
+                try { await fragile.Check(true); } catch (e: InvalidOperationException) { PrintLine(e.Message); }
             }
             """);
         Assert.Equal("fine\nbroken\nFragile has stopped.\n", output);
@@ -431,18 +431,18 @@ public class ActorPluginTests
                 let store = MemoryEventStore();
                 let first = Shelf.Spawn(store, "tea");
                 first.Receive(10);
-                Print(await first.Reserve(4));
-                Print(await first.Reserve(20));
-                try { await first.Broken(100); } catch (e: InvalidOperationException) { Print(e.Message); }
-                Print(await first.Show());
+                PrintLine(await first.Reserve(4));
+                PrintLine(await first.Reserve(20));
+                try { await first.Broken(100); } catch (e: InvalidOperationException) { PrintLine(e.Message); }
+                PrintLine(await first.Show());
                 await first.Stop();
 
                 let again = Shelf.Spawn(store, "tea");
-                Print(await again.Show());
+                PrintLine(await again.Show());
                 let other = Shelf.Spawn(store, "milk");
-                Print(await other.Show());
-                Print(string.Join(", ", store.Streams));
-                Print(string.Join(" ", await store.LoadAsync("Shelf/tea")));
+                PrintLine(await other.Show());
+                PrintLine(string.Join(", ", store.Streams));
+                PrintLine(string.Join(" ", await store.LoadAsync("Shelf/tea")));
             }
             """);
         Assert.Equal(
@@ -463,12 +463,12 @@ public class ActorPluginTests
                 let store = MemoryEventStore();
                 let a = Shelf.Spawn(store, "tea");
                 let b = Shelf.Spawn(store, "tea");
-                Print(await a.Show());
-                Print(await b.Show());
+                PrintLine(await a.Show());
+                PrintLine(await b.Show());
                 a.Receive(5);
-                Print(await a.Show());
-                try { await b.Reserve(0); } catch (e: EventStreamConflictException) { Print("conflict"); }
-                Print(await b.Show());
+                PrintLine(await a.Show());
+                try { await b.Reserve(0); } catch (e: EventStreamConflictException) { PrintLine("conflict"); }
+                PrintLine(await b.Show());
             }
             """);
         Assert.Equal("tea: 0 on hand, 0 reserved\ntea: 0 on hand, 0 reserved\ntea: 5 on hand, 0 reserved\nconflict\ntea: 5 on hand, 0 reserved\n", output);
@@ -498,11 +498,11 @@ public class ActorPluginTests
                 let store = MemoryEventStore();
                 let first = Counter.Spawn(store, "c");
                 first.Add(5);
-                Print(await first.Ask());
-                try { await first.Broken(); } catch (e: InvalidOperationException) { Print(e.Message); }
-                Print(await first.Ask());
+                PrintLine(await first.Ask());
+                try { await first.Broken(); } catch (e: InvalidOperationException) { PrintLine(e.Message); }
+                PrintLine(await first.Ask());
                 await first.Stop();
-                Print(await Counter.Spawn(store, "c").Ask());
+                PrintLine(await Counter.Spawn(store, "c").Ask());
             }
             """);
         Assert.Equal("5 after 1 asks\nbroken\n5 after 2 asks\n5 after 1 asks\n", output);
@@ -537,24 +537,24 @@ public class ActorPluginTests
                 let store = MemoryEventStore();
                 let first = Counter.Spawn(store, "c");
                 for k in [1, 2, 3] { await first.Add(k); }
-                Print(await first.Show());
+                PrintLine(await first.Show());
                 await first.Stop();
                 match await store.LoadSnapshotAsync("Counter/c") {
-                    Some(kept) => Print($"snapshot after {kept.Version} events"),
-                    None => Print("no snapshot"),
+                    Some(kept) => PrintLine($"snapshot after {kept.Version} events"),
+                    None => PrintLine("no snapshot"),
                 }
-                Print(await Counter.Spawn(store, "c").Show());
+                PrintLine(await Counter.Spawn(store, "c").Show());
 
                 let planted = MemoryEventStore();
                 await planted.AppendAsync("Counter/c", 0, [...[1, 2, 3].Select(k => $"{{\"kind\":\"Added\",\"k\":{k}}}")]);
                 let state = PiperSnapshot().With("tally", Tally(100, ImmutableList.Create("planted"))).Write();
                 await planted.SaveSnapshotAsync("Counter/c", StoredSnapshot(2, state));
-                Print(await Counter.Spawn(planted, "c").Show());
+                PrintLine(await Counter.Spawn(planted, "c").Show());
 
                 let other = MemoryEventStore();
                 await Counter.Spawn(other, "c").Add(5);
                 await other.SaveSnapshotAsync("Counter/c", StoredSnapshot(1, PiperSnapshot().With("tally", 100).Write()));
-                Print(await Counter.Spawn(other, "c").Show());
+                PrintLine(await Counter.Spawn(other, "c").Show());
             }
             """);
         Assert.Equal(
@@ -596,16 +596,16 @@ public class ActorPluginTests
                 ]);
                 let till = Till.Spawn(store, "t");
                 till.Pay(1, "GBP");
-                Print(await till.Show());
+                PrintLine(await till.Show());
                 await till.Stop();
-                Print((await store.LoadAsync("Till/t")).Last());
+                PrintLine((await store.LoadAsync("Till/t")).Last());
 
                 let later = MemoryEventStore();
                 await later.AppendAsync("Till/t", 0, ["{\"kind\":\"Paid\",\"$version\":4,\"pence\":1}"]);
                 try {
-                    Print(await Till.Spawn(later, "t").Show());
+                    PrintLine(await Till.Spawn(later, "t").Show());
                 } catch (e: Exception) {
-                    Print(e.Message.Contains("version 4, saved by a later version of the program") ? "refused" : e.Message);
+                    PrintLine(e.Message.Contains("version 4, saved by a later version of the program") ? "refused" : e.Message);
                 }
             }
             """);

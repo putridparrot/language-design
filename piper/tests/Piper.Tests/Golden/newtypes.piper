@@ -29,49 +29,49 @@ fn Main() {
     let project = ProjectId(42);
 
     // It is its value when printed or interpolated, and its value is `value`.
-    Print(id);
-    Print(Describe(id));
-    Print(id.value == project.value);
-    Print(id.Next());
-    Print($"{IssueId(7):D4} costs {Price(2.5m) + Price(1.25m):F2}");
+    PrintLine(id);
+    PrintLine(Describe(id));
+    PrintLine(id.value == project.value);
+    PrintLine(id.Next());
+    PrintLine($"{IssueId(7):D4} costs {Price(2.5m) + Price(1.25m):F2}");
 
     // Equality, patterns, sorting and dictionary keys work as for any record struct.
-    Print(id == IssueId(42));
-    Print(match id {
+    PrintLine(id == IssueId(42));
+    PrintLine(match id {
         IssueId(42) => "the answer",
         _ => "another",
     });
     let ids = [IssueId(3), IssueId(1), IssueId(2)];
-    Print(string.Join(",", ids.OrderBy(i => i)));
+    PrintLine(string.Join(",", ids.OrderBy(i => i)));
     let titles = [IssueId(1): "Crash on save"];
-    Print(titles[IssueId(1)]);
+    PrintLine(titles[IssueId(1)]);
 
     // In JSON it's its value, not an object holding it.
     let issue = Issue(IssueId(7), ProjectId(2), Email("ada@example.com"));
     let text = JsonSerializer.Serialize(issue);
-    Print(text);
-    Print(JsonSerializer.Deserialize<Issue>(text) == Some(issue));
-    Print(JsonSerializer.Serialize(Ticket(Guid.Empty)));
+    PrintLine(text);
+    PrintLine(JsonSerializer.Deserialize<Issue>(text) == Some(issue));
+    PrintLine(JsonSerializer.Serialize(Ticket(Guid.Empty)));
     try {
         JsonSerializer.Deserialize<Issue>("""{"id":1,"project":2,"reporter":"nobody"}""");
     } catch (e: JsonException) {
-        Print($"JSON rejected: {e.Message}");
+        PrintLine($"JSON rejected: {e.Message}");
     }
 
     // Parsing from text, as its value parses: None for text that isn't one, or that its invariants reject.
-    Print(IssueId.Parse("12") == Some(IssueId(12)));
-    Print(IssueId.Parse("twelve") == None);
-    Print(Email.Parse("ada@example.com") == Some(Email("ada@example.com")));
-    Print(Email.Parse("nobody") == None);
-    Print(Ticket.Parse("00000000-0000-0000-0000-000000000001") is Some(_));
-    Print(Price.Parse("2.50") == Some(Price(2.5m)));
+    PrintLine(IssueId.Parse("12") == Some(IssueId(12)));
+    PrintLine(IssueId.Parse("twelve") == None);
+    PrintLine(Email.Parse("ada@example.com") == Some(Email("ada@example.com")));
+    PrintLine(Email.Parse("nobody") == None);
+    PrintLine(Ticket.Parse("00000000-0000-0000-0000-000000000001") is Some(_));
+    PrintLine(Price.Parse("2.50") == Some(Price(2.5m)));
     try {
         Email("nobody");
     } catch (e: ArgumentException) {
-        Print($"rejected: {e.Message}");
+        PrintLine($"rejected: {e.Message}");
     }
 
     // One whose value compares has <, <=, > and >=, by its value.
-    Print(IssueId(3) < IssueId(10));
-    Print(Email("b@x") >= Email("a@x"));
+    PrintLine(IssueId(3) < IssueId(10));
+    PrintLine(Email("b@x") >= Email("a@x"));
 }

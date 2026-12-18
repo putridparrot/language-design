@@ -323,7 +323,7 @@ public sealed class PiperLanguageServer
         if (errors.Any(e => e.Message.Contains("isn't one that comes with piper", StringComparison.Ordinal)))
         {
             said += $" The editor's language server is piper {PiperVersion.Current} ({Environment.ProcessPath}): if this program's plugins come " +
-                    "with a newer piper, update the tool (dotnet tool update -g Piper, adding --add-source for a local pack; close the editor " +
+                    "with a newer piper, update the tool (dotnet tool update -g PiperLang, adding --add-source for a local pack; close the editor " +
                     "first, as its server holds the tool's files), or point the piper.server.path setting at the newer one.";
         }
         return said;

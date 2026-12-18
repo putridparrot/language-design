@@ -37,26 +37,26 @@ fn Main() {
     for i in 1..5 {
         total += Square(i);
     }
-    Print($"{name}: the squares of 1 to 5 add up to {total}");
+    PrintLine($"{name}: the squares of 1 to 5 add up to {total}");
 
     let words = List<string>();
     for n in 1..15 {
         words.Add(Fizzbuzz(n));
     }
-    Print(string.Join(" ", words));
+    PrintLine(string.Join(" ", words));
 
     let (min, max) = MinMax([7, 3, 9, 1, 4]);
-    Print($"min {min}, max {max}");
+    PrintLine($"min {min}, max {max}");
 
     // Blocks are expressions too: their value is the last expression.
     let grade = {
         let score = 82;
         if score >= 90 { 'A' } else if score >= 75 { 'B' } else { 'C' }
     };
-    Print($"grade {grade}");
+    PrintLine($"grade {grade}");
 
     // C#'s numeric types and rules: integer division, casts, decimal.
-    Print($"{7 / 2} {7 % 2} {(double)7 / 2} {(int)3.9} {0.1m + 0.2m}");
+    PrintLine($"{7 / 2} {7 % 2} {(double)7 / 2} {(int)3.9} {0.1m + 0.2m}");
 
     // `while` loops as in C#; `if` gives a value, so it can be assigned.
     mut n = 27;
@@ -65,14 +65,14 @@ fn Main() {
         n = if n % 2 == 0 { n / 2 } else { 3 * n + 1 };
         steps += 1;
     }
-    Print($"27 reaches 1 in {steps} steps");
+    PrintLine($"27 reaches 1 in {steps} steps");
 
-    Print(Describe("Ada"));
-    Print(Describe("Grace", 85, title: "Rear Admiral "));
-    Print(Describe(age: 41, name: "Linus"));
+    PrintLine(Describe("Ada"));
+    PrintLine(Describe("Grace", 85, title: "Rear Admiral "));
+    PrintLine(Describe(age: 41, name: "Linus"));
 
     // $"…" interpolates, with C#'s alignment and formats; other strings, and raw strings, keep braces as they are.
-    Print($"{name.ToUpper()} has {name.Length} letters");
-    Print($"[{name,-8}] [{3.14159:F2}] [{1234567:N0}]");
-    Print("""{"json": true}""");
+    PrintLine($"{name.ToUpper()} has {name.Length} letters");
+    PrintLine($"[{name,-8}] [{3.14159:F2}] [{1234567:N0}]");
+    PrintLine("""{"json": true}""");
 }

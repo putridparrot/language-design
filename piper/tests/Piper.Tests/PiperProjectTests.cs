@@ -285,7 +285,7 @@ public class PiperProjectTests
                 """);
             Write("app/piper.json", """{ "projects": ["../contract"] }""");
             Write("app/main.piper", """
-                fn Main() { Print(Label(Price("tea", Pence(250)))); }
+                fn Main() { PrintLine(Label(Price("tea", Pence(250)))); }
                 test "the app's test" { AssertEqual("tea: £2.50", Label(Price("tea", Pence(250)))); }
                 """);
 

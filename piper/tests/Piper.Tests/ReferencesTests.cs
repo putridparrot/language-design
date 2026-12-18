@@ -61,7 +61,7 @@ public sealed class ReferencesTests : IDisposable
 
     private const string UsesGreetings = """
         using Greetings;
-        fn Main() { Print(Greeter.Hello("Ada")); }
+        fn Main() { PrintLine(Greeter.Hello("Ada")); }
         """;
 
     [Fact]
@@ -97,7 +97,7 @@ public sealed class ReferencesTests : IDisposable
             fn Main() {
                 let services = ServiceCollection();
                 services.AddSingleton<Clock>(Clock("noon"));
-                Print(services.BuildServiceProvider().GetRequiredService<Clock>().time);
+                PrintLine(services.BuildServiceProvider().GetRequiredService<Clock>().time);
             }
             """);
         Assert.Equal("noon\n", Run(folder));
@@ -170,7 +170,7 @@ public sealed class ReferencesTests : IDisposable
         var folder = Program("""{ "plugins": ["ServicesPlugin.dll"] }""", """
             fn Main() {
                 services registry;
-                Print(registry.Count);
+                PrintLine(registry.Count);
             }
             """);
         File.WriteAllBytes(Path.Combine(folder, "ServicesPlugin.dll"), plugin.Assembly!);

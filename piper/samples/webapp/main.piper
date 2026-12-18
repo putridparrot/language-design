@@ -39,8 +39,8 @@ services AppServices {
     scoped Greeter => FriendlyGreeter;      // a trait, and the type implementing it, which DI constructs
 }
 
-// Becomes `fn Api(app: IEndpointRouteBuilder)`, mapping each route under /api. Routes are written as ASP.NET Core
-// documents them: {name} is a route parameter, and the handler takes it by name. Other parameters come from the query
+// Becomes `fn Api(app: IEndpointRouteBuilder)`, mapping each route under /api. Routes use ASP.NET Core's
+// route syntax: {name} is a route parameter, and the handler takes it by name. Other parameters come from the query
 // string or, like `greeter`, from the services.
 endpoints Api "/api" {
     get "/hello/{name}" (name: string, greeter: Greeter) => greeter.Greet(name);
@@ -84,13 +84,13 @@ async fn Main() {
     let address = app.Urls.First();
     using let client = HttpClient(HttpClientHandler() { AllowAutoRedirect: false });
     for path in ["/api/hello/Ada", "/api/time", "/api/add?a=2&b=40", "/api/todos/7"] {
-        Print($"{path} → {await client.GetStringAsync(address + path)}");
+        PrintLine($"{path} → {await client.GetStringAsync(address + path)}");
     }
     // Not signed in, so /admin/stats is refused (the cookie scheme redirects to its sign-in page); the third search
     // in a minute is over the limit.
     for path in ["/admin/stats", "/admin/ping", "/admin/search?q=a", "/admin/search?q=b", "/admin/search?q=c"] {
         let response = await client.GetAsync(address + path);
-        Print($"{path} → {(int)response.StatusCode}");
+        PrintLine($"{path} → {(int)response.StatusCode}");
     }
     await app.StopAsync();
 }

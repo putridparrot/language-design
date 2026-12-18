@@ -25,22 +25,22 @@ async fn Two() => Task<int> {
 
 async fn Main() {
     let point = Point(1, 2);
-    Print(nameof(point));
-    Print(nameof(point.x));
-    Print(nameof(Point));
-    Print(nameof(Point.y));
-    Print(nameof(Area));
-    Print(nameof(Colour.Green));
-    Print(nameof(System.Console));
-    Print(nameof(String.Length));
-    Print(typeof(Point).Name);
-    Print(typeof(int).FullName);
-    Print(typeof(List<string>).Name);
-    Print(typeof(Shape).GetCustomAttributes(false).Length);
+    PrintLine(nameof(point));
+    PrintLine(nameof(point.x));
+    PrintLine(nameof(Point));
+    PrintLine(nameof(Point.y));
+    PrintLine(nameof(Area));
+    PrintLine(nameof(Colour.Green));
+    PrintLine(nameof(System.Console));
+    PrintLine(nameof(String.Length));
+    PrintLine(typeof(Point).Name);
+    PrintLine(typeof(int).FullName);
+    PrintLine(typeof(List<string>).Name);
+    PrintLine(typeof(Shape).GetCustomAttributes(false).Length);
     let points = [Point(1, 1), Point(2, 2), Point(3, 3)];
-    Print(points[^1]);
-    Print(points[1..].Count);
+    PrintLine(points[^1]);
+    PrintLine(points[1..].Count);
     let xs = [1, 2, 3, 4, 5];
-    Print(string.Join(",", xs[await Two()..]));
-    Print(string.Join(",", xs[1..await Two()]));
+    PrintLine(string.Join(",", xs[await Two()..]));
+    PrintLine(string.Join(",", xs[1..await Two()]));
 }

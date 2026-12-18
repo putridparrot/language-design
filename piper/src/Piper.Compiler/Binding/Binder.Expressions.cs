@@ -100,30 +100,98 @@ public sealed partial class Binder
         var record = source.Type.OriginalDefinition as RecordSymbol;
         if (record is null && source.Type != TypeSymbol.Error)
             _diagnostics.ReportSpreadNotRecord(syntax.Source.Span, source.Type);
-
-        var updates = ImmutableArray.CreateBuilder<(FieldSymbol, BoundExpression)>();
-        var seen = new HashSet<string>();
-        foreach (var update in syntax.Updates)
+        if (record is null)
         {
-            // `height` alone means `height: height`.
-            var valueSyntax = update.Value ?? new NameExpressionSyntax(update.Name.Span, update.Name);
-            var field = update.Name.IsMissing ? null : record?.Fields.FirstOrDefault(f => f.Name == update.Name.Text);
-            if (field is null)
-            {
-                BindExpression(valueSyntax);
-                if (record is not null && !update.Name.IsMissing)
-                    _diagnostics.ReportUnknownMember(update.Name.Span, source.Type, update.Name.Text);
-                continue;
-            }
-            if (!seen.Add(field.Name))
-                _diagnostics.ReportFieldUpdatedTwice(update.Name.Span, field.Name);
-
-            var fieldType = TypeSubstitution.FieldType(field, source.Type);
-            var value = RequireValue(BindExpression(valueSyntax, fieldType), valueSyntax.Span);
-            updates.Add((field, Convert(value, fieldType, valueSyntax.Span)));
+            foreach (var update in syntax.Updates)
+                BindUpdateValueForDiagnostics(update);
+            return new BoundErrorExpression();
         }
 
-        return record is null ? new BoundErrorExpression() : new BoundRecordSpreadExpression(source, updates.ToImmutable());
+        // `address.city: x` reads the source's address to copy it, so a source that isn't a variable is held in one,
+        // to be evaluated once.
+        BoundVariableDeclaration? held = null;
+        var receiver = source;
+        if (syntax.Updates.Any(u => !u.Path.IsEmpty) && source is not BoundVariableExpression)
+        {
+            var variable = new VariableSymbol("spread", source.Type, isMutable: false, VariableKind.Temporary);
+            held = new BoundVariableDeclaration(variable, source);
+            receiver = new BoundVariableExpression(variable);
+        }
+        var copy = BindSpreadUpdates(receiver, record, [.. syntax.Updates.Select(u => (u, 0))]);
+        return held is null ? copy : new BoundBlockExpression([held], copy, copy.Type);
+    }
+
+    /// <summary>
+    /// A copy of <paramref name="receiver"/>, a <paramref name="record"/>, with the fields its updates name at
+    /// <c>Depth</c> along their paths changed: <c>address.city: x</c> at depth 0 changes <c>address</c> to a copy of
+    /// <c>receiver.address</c> with <c>city: x</c>, so updates of one record within it share a copy.
+    /// </summary>
+    private BoundRecordSpreadExpression BindSpreadUpdates(BoundExpression receiver, RecordSymbol record,
+        List<(FieldUpdateSyntax Update, int Depth)> updates)
+    {
+        static Token At((FieldUpdateSyntax Update, int Depth) u) => u.Depth == 0 ? u.Update.Name : u.Update.Path[u.Depth - 1];
+        static bool IsLast((FieldUpdateSyntax Update, int Depth) u) => u.Depth == u.Update.Path.Length;
+
+        var changed = ImmutableArray.CreateBuilder<(FieldSymbol, BoundExpression)>();
+        foreach (var group in updates.GroupBy(u => At(u).Text))
+        {
+            var name = At(group.First());
+            var field = name.IsMissing ? null : record.Fields.FirstOrDefault(f => f.Name == name.Text);
+            if (field is null)
+            {
+                if (!name.IsMissing)
+                    _diagnostics.ReportUnknownMember(name.Span, receiver.Type, name.Text);
+                foreach (var (update, _) in group)
+                    BindUpdateValueForDiagnostics(update);
+                continue;
+            }
+
+            // A field is set once: by a value, or by updates of the record in it, not both.
+            var members = group.ToList();
+            var first = members.FindIndex(IsLast) is var whole and >= 0 ? whole : 0;
+            foreach (var (other, i) in members.Select((m, i) => (m, i)).Where(p => p.i != first && (IsLast(p.m) || IsLast(members[first]))))
+            {
+                _diagnostics.ReportFieldUpdatedTwice(At(other).Span, field.Name);
+                BindUpdateValueForDiagnostics(other.Update);
+            }
+
+            var fieldType = TypeSubstitution.FieldType(field, receiver.Type);
+            if (IsLast(members[first]))
+            {
+                var update = members[first].Update;
+                // `height` alone means `height: height`; `address.city` alone has no variable to mean.
+                if (update.Value is null && !update.Path.IsEmpty)
+                {
+                    _diagnostics.ReportNestedUpdateNeedsValue(update.Span, string.Join(".", [update.Name.Text, .. update.Path.Select(p => p.Text)]));
+                    continue;
+                }
+                var valueSyntax = update.Value ?? new NameExpressionSyntax(update.Name.Span, update.Name);
+                var value = RequireValue(BindExpression(valueSyntax, fieldType), valueSyntax.Span);
+                changed.Add((field, Convert(value, fieldType, valueSyntax.Span)));
+                continue;
+            }
+
+            if (fieldType.OriginalDefinition is not RecordSymbol inner)
+            {
+                if (fieldType != TypeSymbol.Error)
+                    _diagnostics.ReportNestedUpdateNotRecord(name.Span, field.Name, fieldType);
+                foreach (var (update, _) in members)
+                    BindUpdateValueForDiagnostics(update);
+                continue;
+            }
+            var current = new BoundFieldAccessExpression(receiver, field, fieldType);
+            changed.Add((field, BindSpreadUpdates(current, inner, [.. members.Select(m => (m.Update, m.Depth + 1))])));
+        }
+        return new BoundRecordSpreadExpression(receiver, changed.ToImmutable());
+    }
+
+    /// <summary>Binds an update's value that has nowhere to go, for its own errors.</summary>
+    private void BindUpdateValueForDiagnostics(FieldUpdateSyntax update)
+    {
+        if (update.Value is { } value)
+            BindExpression(value);
+        else if (update.Path.IsEmpty && !update.Name.IsMissing)
+            BindExpression(new NameExpressionSyntax(update.Name.Span, update.Name));
     }
 
     /// <summary>
@@ -923,8 +991,11 @@ public sealed partial class Binder
                 _diagnostics.ReportNotGeneric(syntax.Callee.Span, calleeName);
                 return new BoundErrorExpression();
 
-            case FunctionSymbol function when function == BuiltinFunctions.Print:
+            case FunctionSymbol function when function == BuiltinFunctions.Print || function == BuiltinFunctions.PrintLine:
             {
+                // `PrintLine()` alone ends the line, as C#'s `Console.WriteLine()`.
+                if (syntax.Arguments.Length == 0 && function == BuiltinFunctions.PrintLine)
+                    return new BoundCallExpression(function, [], [], TypeSymbol.Unit);
                 if (syntax.Arguments.Length != 1)
                 {
                     BindArgumentsForDiagnostics(syntax.Arguments);

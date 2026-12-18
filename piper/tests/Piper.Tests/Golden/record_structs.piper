@@ -30,29 +30,29 @@ fn Total<T: Shape>(items: List<T>) => double {
 fn Main() {
     let a = Vec(1.0, 2.0);
     let b = { ...a, y: 6.0 };
-    Print(a + b);
-    Print((a + b).Length());
-    Print(a == Vec(1.0, 2.0));
+    PrintLine(a + b);
+    PrintLine((a + b).Length());
+    PrintLine(a == Vec(1.0, 2.0));
     let points = Vec[3];
-    Print(points[0]);
+    PrintLine(points[0]);
     let s: Shape = Size(2.0, 3.0);
-    Print($"{s.Area()} {s.Label}");
-    Print(Total([Size(1.0, 1.0), Size(2.0, 2.0)]));
-    match b { Vec(1.0, y) => Print($"y is {y}"), _ => Print("other") }
+    PrintLine($"{s.Area()} {s.Label}");
+    PrintLine(Total([Size(1.0, 1.0), Size(2.0, 2.0)]));
+    match b { Vec(1.0, y) => PrintLine($"y is {y}"), _ => PrintLine("other") }
     let maybe: Vec? = null;
-    Print(maybe ?? Vec(0.0, 0.0));
+    PrintLine(maybe ?? Vec(0.0, 0.0));
     let p = Pair("one", 1);
     let (name, n) = p;
-    Print($"{name} {n}");
-    Print(Version(1, 2) < Version(1, 10));
+    PrintLine($"{name} {n}");
+    PrintLine(Version(1, 2) < Version(1, 10));
     let seen = HashSet<Vec>();
     seen.Add(a); seen.Add(Vec(1.0, 2.0));
-    Print(seen.Count);
+    PrintLine(seen.Count);
     let json = JsonSerializer.Serialize(Size(1.5, 2.0));
-    Print(json);
-    Print(JsonSerializer.Deserialize<Size>(json));
-    try { let bad = JsonSerializer.Deserialize<Size>("""{"w":-1,"h":1}"""); } catch (e: JsonException) { Print("rejected"); }
-    try { let w = -a.x; let bad = Size(w, 1.0); } catch (e: System.ArgumentException) { Print("invariant"); }
+    PrintLine(json);
+    PrintLine(JsonSerializer.Deserialize<Size>(json));
+    try { let bad = JsonSerializer.Deserialize<Size>("""{"w":-1,"h":1}"""); } catch (e: JsonException) { PrintLine("rejected"); }
+    try { let w = -a.x; let bad = Size(w, 1.0); } catch (e: System.ArgumentException) { PrintLine("invariant"); }
     let o: object = a;
-    if o is Vec(x, _) { Print($"boxed {x}"); }
+    if o is Vec(x, _) { PrintLine($"boxed {x}"); }
 }

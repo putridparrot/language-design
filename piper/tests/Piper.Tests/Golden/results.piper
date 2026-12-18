@@ -35,22 +35,22 @@ fn Show(result: Result<int, MathError>) => string = match result {
 };
 
 fn Main() {
-    Print(Show(Compute(100, 4)));
-    Print(Show(Compute(1, 0)));
-    Print(Show(Compute(-50, 2)));
-    Print(Divide(7, 2));
-    Print(Root(-1));
+    PrintLine(Show(Compute(100, 4)));
+    PrintLine(Show(Compute(1, 0)));
+    PrintLine(Show(Compute(-50, 2)));
+    PrintLine(Divide(7, 2));
+    PrintLine(Root(-1));
 
-    if Compute(64, 1) is Ok(v) { Print($"64 -> {v}"); }
-    Print(Show(Digits(12345, 1)));
-    Print(Show(Digits(1, 0)));
+    if Compute(64, 1) is Ok(v) { PrintLine($"64 -> {v}"); }
+    PrintLine(Show(Digits(12345, 1)));
+    PrintLine(Show(Digits(1, 0)));
 
     // Branches building a Result or Option say its type between them, with nothing else saying it.
     let parsed = Compute(64, 1);
     let mapped = match parsed { Ok(v) => Ok(v * 2), Err(e) => Err(e) };
-    Print(mapped);
+    PrintLine(mapped);
     let swapped = match parsed { Ok(v) => Err(v), Err(e) => Ok(e) };
-    Print(swapped);
+    PrintLine(swapped);
     let first = if parsed is Ok(v) { Some(v) } else { None };
-    Print(first);
+    PrintLine(first);
 }

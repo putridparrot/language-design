@@ -10,28 +10,28 @@ fn Describe(elapsed: TimeSpan) => string = match elapsed {
 
 fn Main() {
     let timeout = 30s;
-    Print(timeout);
-    Print(500ms);
-    Print(1.5s);
-    Print(5min);
-    Print(2h);
-    Print(1day);
-    Print(3days);
-    Print(0s);
+    PrintLine(timeout);
+    PrintLine(500ms);
+    PrintLine(1.5s);
+    PrintLine(5min);
+    PrintLine(2h);
+    PrintLine(1day);
+    PrintLine(3days);
+    PrintLine(0s);
 
     // TimeSpan's own operators work on them.
-    Print(1h + 30min);
-    Print(2 * 45s);
-    Print(-10s);
-    Print(90s > 1min);
-    Print(timeout.TotalMilliseconds);
+    PrintLine(1h + 30min);
+    PrintLine(2 * 45s);
+    PrintLine(-10s);
+    PrintLine(90s > 1min);
+    PrintLine(timeout.TotalMilliseconds);
 
-    Print(Describe(50ms));
-    Print(Describe(250ms));
-    Print(Describe(1000ms));
-    Print(Describe(2s));
+    PrintLine(Describe(50ms));
+    PrintLine(Describe(250ms));
+    PrintLine(Describe(1000ms));
+    PrintLine(Describe(2s));
 
     // Negative literals in patterns.
     let drift = -2s;
-    Print(match drift { -2s => "two seconds behind", _ => "something else" });
+    PrintLine(match drift { -2s => "two seconds behind", _ => "something else" });
 }

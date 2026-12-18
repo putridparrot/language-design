@@ -12,12 +12,12 @@ fn Describe(o: object) => string {
     }
 }
 fn Main() {
-    Print(Describe(Point(1, 2)));
-    Print(Describe(Message.Add(3)));
-    Print(Describe(Message.Get));
-    Print(Describe("hi"));
-    Print(Kind(Square(2.0)));
-    Print(Check(Point(1, 9)));
+    PrintLine(Describe(Point(1, 2)));
+    PrintLine(Describe(Message.Add(3)));
+    PrintLine(Describe(Message.Get));
+    PrintLine(Describe("hi"));
+    PrintLine(Kind(Square(2.0)));
+    PrintLine(Check(Point(1, 9)));
 }
 trait Shape { fn Area() => double; }
 record Square(side: double);

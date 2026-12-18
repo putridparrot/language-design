@@ -131,7 +131,7 @@ public class ConstantTests
     [Fact]
     public void Constants_are_written_for_whoever_may_name_them()
     {
-        const string program = "public const A = 1; const B = 2; private const C = 3; fn Main() { Print(A + B + C); }";
+        const string program = "public const A = 1; const B = 2; private const C = 3; fn Main() { PrintLine(A + B + C); }";
         Assert.Matches(new Regex("public const int A = 1;\\s+internal const int B = 2;"), CSharp(program));
         Assert.DoesNotContain(" C = ", CSharp(program));
         Assert.DoesNotContain(" B = ", CSharp(program, ProgramRoots.Exported));

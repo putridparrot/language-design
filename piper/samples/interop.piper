@@ -26,46 +26,46 @@ fn Main() {
     let builder = StringBuilder();
     builder.Append("Piper").Append(' ').Append(1.0);
     builder.Length -= 2;
-    Print($"{builder} has {builder.Length} characters");
+    PrintLine($"{builder} has {builder.Length} characters");
 
     // .NET APIs that may return null give optionals.
     let reader = StringReader("first\nsecond");
     while reader.ReadLine() is Some(line) {
-        Print($"read '{line}'");
+        PrintLine($"read '{line}'");
     }
-    Print($"then {reader.ReadLine() ?? "nothing"}");
+    PrintLine($"then {reader.ReadLine() ?? "nothing"}");
 
     // `out` parameters, statics, and C#'s format specifiers in interpolation.
     if DateTime.TryParse("2026-03-14", CultureInfo.InvariantCulture, DateTimeStyles.None, out let date) {
-        Print($"{date:yyyy-MM-dd} is a {date.DayOfWeek}");
+        PrintLine($"{date:yyyy-MM-dd} is a {date.DayOfWeek}");
     }
-    Print($"pi to 3 places: {Math.PI:F3}, max int: {int.MaxValue:N0}");
+    PrintLine($"pi to 3 places: {Math.PI:F3}, max int: {int.MaxValue:N0}");
 
     // Events: `+=` subscribes a lambda.
     let names = ObservableCollection<string>();
-    names.CollectionChanged += (sender, change) => Print($"collection: {change.Action}");
+    names.CollectionChanged += (sender, change) => PrintLine($"collection: {change.Action}");
     names.Add("Ada");
     names.Clear();
 
     // Sorting with a Piper type as the comparer.
     let books = [Book("Dune", 1965, 5), Book("Neuromancer", 1984, 0), Book("Foundation", 1951, 4)];
     books.Sort(ByYear());
-    Print(string.Join(", ", books.ConvertAll(b => b.name)));
+    PrintLine(string.Join(", ", books.ConvertAll(b => b.name)));
 
     // JSON round trip, using the attributes above.
     let json = JsonSerializer.Serialize(books[2]);
-    Print(json);
+    PrintLine(json);
     match JsonSerializer.Deserialize<Book>("""{"title": "Hyperion", "year": 1989, "rating": 5}""") {
-        Some(book) => Print($"{book.name} ({book.year}), rated {book.rating}"),
-        None => Print("no book"),
+        Some(book) => PrintLine($"{book.name} ({book.year}), rated {book.rating}"),
+        None => PrintLine("no book"),
     }
 
     // Exceptions, caught by type.
     try {
         let size = File.ReadAllText(Path.Combine(Path.GetTempPath(), "no-such-piper-file.txt")).Length;
-        Print($"{size} bytes");
+        PrintLine($"{size} bytes");
     } catch (e: FileNotFoundException) {
         // FileName may be null, and GetFileName gives null for null ([NotNullIfNotNull]), so its result is optional too.
-        Print($"not found: {Path.GetFileName(e.FileName) ?? "?"}");
+        PrintLine($"not found: {Path.GetFileName(e.FileName) ?? "?"}");
     }
 }

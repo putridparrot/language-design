@@ -156,9 +156,9 @@ public class SqlCheckTests
                 db.Orders.Add(Order(OrderId(1), "ann", 30m, None, DateTime(2026, 1, 2)));
                 db.Orders.Add(Order(OrderId(2), "bob", 5m, Some("gift"), DateTime(2026, 1, 3)));
                 db.SaveChanges();
-                Print(db.Orders.Query(sql$"select * from Orders where customer = {"bob"}").Single().total);
-                Print(db.Query<Summary>(sql$"select customer, sum(total) as spent from Orders group by customer order by spent").First().customer);
-                Print(db.Execute(sql$"update Orders set note = {"rush"} where id = {OrderId(1)}"));
+                PrintLine(db.Orders.Query(sql$"select * from Orders where customer = {"bob"}").Single().total);
+                PrintLine(db.Query<Summary>(sql$"select customer, sum(total) as spent from Orders group by customer order by spent").First().customer);
+                PrintLine(db.Execute(sql$"update Orders set note = {"rush"} where id = {OrderId(1)}"));
             }
             """);
         Assert.Equal("5\nbob\n1\n", output);

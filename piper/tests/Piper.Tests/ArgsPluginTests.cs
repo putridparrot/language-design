@@ -44,7 +44,7 @@ public class ArgsPluginTests
     /// <summary>What Show gives for each command line, one per line.</summary>
     private static string[] Run(params string[][] commandLines)
     {
-        var calls = string.Join("\n", commandLines.Select(line => $"    Print(Show([{string.Join(", ", line.Select(a => $"\"{a}\""))}]));"));
+        var calls = string.Join("\n", commandLines.Select(line => $"    PrintLine(Show([{string.Join(", ", line.Select(a => $"\"{a}\""))}]));"));
         var result = Compile(Declaration + $"fn Main() {{\n{calls}\n}}\n");
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
         Assert.Empty(result.Diagnostics);
@@ -85,8 +85,8 @@ public class ArgsPluginTests
         var result = Compile(Declaration + """
             fn Main() {
                 match Options.Parse(["--help"]) {
-                    Ok(_) => Print("parsed"),
-                    Err(usage) => Print(usage),
+                    Ok(_) => PrintLine("parsed"),
+                    Err(usage) => PrintLine(usage),
                 }
             }
             """);
@@ -110,8 +110,8 @@ public class ArgsPluginTests
                 let lines: string[][] = [[], ["--port", "1", "extra"], ["--port", "8"]];
                 for args in lines {
                     match Options.Parse(args) {
-                        Ok(o) => Print($"port {o.port}"),
-                        Err(e) => Print(e.Split('\n')[0]),
+                        Ok(o) => PrintLine($"port {o.port}"),
+                        Err(e) => PrintLine(e.Split('\n')[0]),
                     }
                 }
             }

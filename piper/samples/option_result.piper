@@ -78,17 +78,17 @@ fn Main() {
             Some(address) => address,
             None => "(no email)",
         };
-        Print($"{id}: {FindUser(id)?.name ?? "nobody"}, {email}, managed by {ManagerName(id)}");
+        PrintLine($"{id}: {FindUser(id)?.name ?? "nobody"}, {email}, managed by {ManagerName(id)}");
     }
-    Print($"Linus's manager's email: {ManagerEmail(2) ?? "unknown"}");
+    PrintLine($"Linus's manager's email: {ManagerEmail(2) ?? "unknown"}");
     for id in [0, 1, 7] {
-        Print(Greeting(id));
+        PrintLine(Greeting(id));
     }
 
     for input in [["50", "75", "100"], ["50", "lots"], ["50", "150"], ["", "1"]] {
         match Average(input) {
-            Ok(average) => Print($"average {average}"),
-            Err(error) => Print($"can't average: {Explain(error)}"),
+            Ok(average) => PrintLine($"average {average}"),
+            Err(error) => PrintLine($"can't average: {Explain(error)}"),
         }
     }
 }

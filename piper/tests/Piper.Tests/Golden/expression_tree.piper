@@ -40,10 +40,10 @@ fn Main() {
     let e = Expr.Add(
         Expr.Mul(Expr.Add(Expr.Num(2), Expr.Num(3)), Expr.Neg(Expr.Neg(Expr.Num(4)))),
         Expr.Mul(Expr.Num(0), Expr.Num(7)));
-    Print(Show(e));
-    Print(Eval(e));
+    PrintLine(Show(e));
+    PrintLine(Eval(e));
     let simple = Simplify(e);
-    Print(Show(simple));
-    Print(Eval(simple));
-    Print(Show(Simplify(Expr.Mul(Expr.Num(1), Expr.Num(-5)))));
+    PrintLine(Show(simple));
+    PrintLine(Eval(simple));
+    PrintLine(Show(Simplify(Expr.Mul(Expr.Num(1), Expr.Num(-5)))));
 }

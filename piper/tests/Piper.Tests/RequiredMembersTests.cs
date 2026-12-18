@@ -56,11 +56,11 @@ public sealed class RequiredMembersTests : IDisposable
                 let ada = Person() { Name: "Ada", Age: 36, Nick: "A" };
                 let bob = Person("Bob", 40);
                 let team = Team() { Members: ["Ada", "Bob"] };
-                Print($"{ada.Name} {ada.Age} {bob.Name} {team.Members.Count}");
+                PrintLine($"{ada.Name} {ada.Age} {bob.Name} {team.Members.Count}");
                 // A class whose base constructor sets them sets them too, through any of its constructors.
-                Print($"{Named().Id} {Labelled().Id} {Labelled().Label}");
+                PrintLine($"{Named().Id} {Labelled().Id} {Labelled().Label}");
                 // One whose base constructor doesn't has them set when it's made.
-                Print(Plain() { Id: "plain" }.Id);
+                PrintLine(Plain() { Id: "plain" }.Id);
             }
             """);
         Assert.Equal("Ada 36 Bob 2\nfixed labelled none\nplain\n", LibraryPrograms.Run(result));

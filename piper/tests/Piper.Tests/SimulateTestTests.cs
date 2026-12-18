@@ -177,10 +177,10 @@ public class SimulateTestTests
                 try {
                     PiperSimulation.Run(3, Twenty);
                 } catch (e: SimulationFailedException) {
-                    Print(e.Departures);
-                    Print(e.Shrinks > 0);
-                    Print(e.Timeline.Count(line => line.Contains("LOST")));
-                    Print(e.InnerException?.Message ?? "");
+                    PrintLine(e.Departures);
+                    PrintLine(e.Shrinks > 0);
+                    PrintLine(e.Timeline.Count(line => line.Contains("LOST")));
+                    PrintLine(e.InnerException?.Message ?? "");
                 }
             }
             """, "shrink.piper", new CompilationOptions(LineDirectives: true) with { Plugins = RemoteActors.Value.Plugins, References = RemoteActors.Value.References });

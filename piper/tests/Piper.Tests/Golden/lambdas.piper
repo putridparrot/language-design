@@ -13,24 +13,24 @@ fn Twice(f: (int) => int) => (int) => int = x => f(f(x));
 fn Main() {
     // Parameter types come from the expected function type...
     let increment: (int) => int = x => x + 1;
-    Print(increment(41));
-    Print(Apply(x => x * x, 7));
+    PrintLine(increment(41));
+    PrintLine(Apply(x => x * x, 7));
 
     // ...or from annotations, giving the lambda its natural type.
     let add = (a: int, b: int) => a + b;
-    Print(add(2, 3));
+    PrintLine(add(2, 3));
 
     // Top-level functions are values too.
-    Print(Apply(Doubled, 21));
+    PrintLine(Apply(Doubled, 21));
     let quadruple = Twice(Doubled);
-    Print(quadruple(5));
+    PrintLine(quadruple(5));
 
     // Block bodies, captured variables, and lambdas returning unit.
     mut total = 0;
     let accumulate: (int) => unit = n => { total += n; };
     accumulate(10);
     accumulate(5);
-    Print(total);
+    PrintLine(total);
 
     let classify = (n: int) => {
         if n < 0 {
@@ -38,23 +38,23 @@ fn Main() {
         }
         if n == 0 { "zero" } else { "positive" }
     };
-    Print(classify(-3));
-    Print(classify(0));
-    Print(classify(8));
+    PrintLine(classify(-3));
+    PrintLine(classify(0));
+    PrintLine(classify(8));
 
     // LINQ, with type arguments inferred from the lambdas.
     let numbers = [5, 3, 8, 1, 9, 2];
     let evens = numbers.Where(n => n % 2 == 0).Select(n => n * 10).ToList();
-    Print(string.Join(", ", evens));
-    Print(numbers.Any(n => n > 8));
-    Print(numbers.Sum());
-    Print(string.Join(" ", numbers.OrderBy(n => n).Select(n => $"<{n}>")));
+    PrintLine(string.Join(", ", evens));
+    PrintLine(numbers.Any(n => n > 8));
+    PrintLine(numbers.Sum());
+    PrintLine(string.Join(" ", numbers.OrderBy(n => n).Select(n => $"<{n}>")));
 
     // .NET delegate types other than Func/Action.
     let names: List<string> = ["Grace", "Ada", "Linus"];
     names.Sort((a, b) => a.Length - b.Length);
-    Print(string.Join(", ", names));
-    Print(names.Exists(name => name.StartsWith("L")));
+    PrintLine(string.Join(", ", names));
+    PrintLine(names.Exists(name => name.StartsWith("L")));
 
     // Each iteration of a loop has its own variable, so lambdas capture that iteration's value, over a range too.
     let captured: List<() => int> = [];
@@ -64,10 +64,10 @@ fn Main() {
     for n in [7, 8] {
         captured.Add(() => n);
     }
-    Print(string.Join(" ", captured.Select(f => f())));
+    PrintLine(string.Join(" ", captured.Select(f => f())));
 
     // `_` parameters bind nothing, so there can be several.
     let neither: (int, int) => string = (_, _) => "ignored";
-    Print(neither(1, 2));
-    Print(string.Join(" ", names.Select((_, i) => i)));
+    PrintLine(neither(1, 2));
+    PrintLine(string.Join(" ", names.Select((_, i) => i)));
 }

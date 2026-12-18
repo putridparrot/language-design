@@ -12,30 +12,30 @@ extend English: Greeter {
 fn Connect(host: string, port: int = 80, retries: int = 3, timeout: double = 1.5) => string =
     $"{host}:{port} retries={retries} timeout={timeout}";
 
-fn Log(tag: string) => string { Print($"evaluating {tag}"); tag }
+fn Log(tag: string) => string { PrintLine($"evaluating {tag}"); tag }
 
 fn GreetAll<T: Greeter>(g: T) => string = g.Greet("generic");
 
 fn Positive(n: int = 1) => int requires n > 0 = n;
 
 fn Main() {
-    Print(Connect("a"));
-    Print(Connect("b", 8080));
-    Print(Connect("c", retries: 5));
-    Print(Connect(timeout: 9.0, host: "d"));
-    Print(Options("example.com"));
-    Print(Options("x", secure: false, label: "test"));
-    Print(English().Greet("Ada"));
-    Print(English().Greet(punctuation: "?", name: "Grace"));
-    Print(GreetAll(English()));
+    PrintLine(Connect("a"));
+    PrintLine(Connect("b", 8080));
+    PrintLine(Connect("c", retries: 5));
+    PrintLine(Connect(timeout: 9.0, host: "d"));
+    PrintLine(Options("example.com"));
+    PrintLine(Options("x", secure: false, label: "test"));
+    PrintLine(English().Greet("Ada"));
+    PrintLine(English().Greet(punctuation: "?", name: "Grace"));
+    PrintLine(GreetAll(English()));
     // Arguments are evaluated in the order written.
-    Print(Connect(port: Log("port").Length, host: Log("host")));
-    Print(Positive());
+    PrintLine(Connect(port: Log("port").Length, host: Log("host")));
+    PrintLine(Positive());
     DotNet();
 }
 
 fn DotNet() {
-    Print(System.Math.Round(2.567, digits: 2));
-    Print(string.Join(separator: "-", values: ["a", "b"]));
-    Print(System.DateTime(year: 2026, month: 3, day: 14).DayOfWeek);
+    PrintLine(System.Math.Round(2.567, digits: 2));
+    PrintLine(string.Join(separator: "-", values: ["a", "b"]));
+    PrintLine(System.DateTime(year: 2026, month: 3, day: 14).DayOfWeek);
 }

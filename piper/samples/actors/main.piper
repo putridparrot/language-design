@@ -65,15 +65,15 @@ async fn Main() {
     // A hundred tasks deposit at once; the actor handles their messages one by one, so none is lost.
     let deposits = Enumerable.Range(1, 100).Select(i => Task.Run(() => account.Deposit(1m, "tip")));
     await Task.WhenAll(deposits);
-    Print($"after tips: {await account.Balance()}");
+    PrintLine($"after tips: {await account.Balance()}");
 
-    Print($"after rent: {await account.Withdraw(150m, "rent")}");
+    PrintLine($"after rent: {await account.Withdraw(150m, "rent")}");
     try {
         await account.Withdraw(1000m, "car");
     } catch (e: System.InvalidOperationException) {
-        Print($"refused: {e.Message}");
+        PrintLine($"refused: {e.Message}");
     }
-    Print(await account.Statement());
+    PrintLine(await account.Statement());
 
     // Its events, in memory here; a program chooses its store by configuration (see docs/plugins.md, Providers).
     let store = MemoryEventStore();
@@ -81,7 +81,7 @@ async fn Main() {
     for from in ["search", "news", "search", "mail"] {
         await home.Visit(from);
     }
-    Print(await home.Report());
+    PrintLine(await home.Report());
     await home.Stop();
-    Print(await Visits.Spawn(store, "home").Report());   // as after a restart: the visits, from its events
+    PrintLine(await Visits.Spawn(store, "home").Report());   // as after a restart: the visits, from its events
 }

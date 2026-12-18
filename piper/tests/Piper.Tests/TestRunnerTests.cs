@@ -29,7 +29,7 @@ public class TestRunnerTests
 
         test "throws" {
             let zero = 0;
-            Print(1 / zero);
+            PrintLine(1 / zero);
         }
 
         async test "awaits" {
@@ -124,7 +124,7 @@ public class TestRunnerTests
 
             test "divides" {
                 let zero = 0;
-                Print(Divide(1, zero));
+                PrintLine(Divide(1, zero));
             }
             """);
         var failure = Assert.Single(run.Results).Failure!;

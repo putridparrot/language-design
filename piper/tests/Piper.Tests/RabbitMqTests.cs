@@ -174,9 +174,9 @@ public class RabbitMqTests(RabbitMqBroker broker, ITestOutputHelper output)
                 await bus.Send(PlaceOrder(2, 0));
                 await Until(log, 3);
                 await Task.Delay(300);
-                Print(string.Join("\n", log.lines.Order()));
+                PrintLine(string.Join("\n", log.lines.Order()));
                 let dead = await transport.TakeDeadLettersAsync(Subscription("orders-$unique", DestinationKind.Queue, "Orders"));
-                Print(string.Join(", ", dead.Select(d => $"{d.Envelope.Type} {d.Envelope.Body}: {d.Reason}")));
+                PrintLine(string.Join(", ", dead.Select(d => $"{d.Envelope.Type} {d.Envelope.Body}: {d.Reason}")));
                 await transport.DisposeAsync();
             }
             """);
@@ -210,7 +210,7 @@ public class RabbitMqTests(RabbitMqBroker broker, ITestOutputHelper output)
                 await bus.Send(Ping(1));                                   // retried once, 400 ms later
                 await bus.Send(Ping(2), Some(TimeSpan.FromMilliseconds(500)));   // sent with a delay
                 await Until(log, 2);
-                Print(string.Join("\n", log.lines.Order()));
+                PrintLine(string.Join("\n", log.lines.Order()));
                 await transport.DisposeAsync();
             }
             """);
@@ -243,8 +243,8 @@ public class RabbitMqTests(RabbitMqBroker broker, ITestOutputHelper output)
                 await Until(log, 40);
                 await Task.Delay(300);
                 let handled = log.lines.Select(line => int.Parse(line)).ToList();
-                Print(handled.Count);
-                Print(handled.Distinct().Count());
+                PrintLine(handled.Count);
+                PrintLine(handled.Distinct().Count());
                 await first.DisposeAsync();
                 await second.DisposeAsync();
             }

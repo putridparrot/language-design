@@ -73,17 +73,17 @@ class Upper: Collection<string> {
 fn Main() {
     let rect = Rect(2.0, 3.0);
     rect.Double();
-    Print(rect.Describe());
+    PrintLine(rect.Describe());
     let small = Circle(1.0);
-    Print($"{small.Describe()}; bigger than a circle of 2: {small.Bigger(Circle(2.0))}");
+    PrintLine($"{small.Describe()}; bigger than a circle of 2: {small.Bigger(Circle(2.0))}");
 
     let readings = Smoothed();
     readings.Add(1.0);
     readings.Add(2.0);
     readings.Record(6.0);
-    Print($"latest {readings.Latest}, average of all {readings.Average(3)}");
+    PrintLine($"latest {readings.Latest}, average of all {readings.Average(3)}");
 
     let upper = Upper();
     upper.Add("piper");
-    Print(upper[0]);
+    PrintLine(upper[0]);
 }

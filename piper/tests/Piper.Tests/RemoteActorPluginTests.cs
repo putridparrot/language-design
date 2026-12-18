@@ -52,13 +52,13 @@ public class RemoteActorPluginTests
                 Counter.Spawn(host, "counter", 10);
                 let counter = Counter.Connect(client, host.Address, "counter");
                 counter.Increment(5);
-                Print(await counter.Get());
+                PrintLine(await counter.Get());
                 counter.Reset();
-                Print(await counter.Get());
+                PrintLine(await counter.Get());
                 try {
                     await counter.Fail();
                 } catch (e: System.InvalidOperationException) {
-                    Print($"fault: {e.Message}");
+                    PrintLine($"fault: {e.Message}");
                 }
                 await counter.Stop();
                 await client.StopAsync();
@@ -122,23 +122,23 @@ public class RemoteActorPluginTests
                     Counter.Spawn(node, "counter", started);
                     started += 1;
                 }, ClusterOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromMinutes(1)));
-                Print(await Line(cluster, [(0, 1), (1, 2), (2, 0)]));
+                PrintLine(await Line(cluster, [(0, 1), (1, 2), (2, 0)]));
                 cluster.Isolate(1);
-                Print(await Line(cluster, [(0, 1), (2, 1), (1, 0), (1, 1), (0, 2)]));
+                PrintLine(await Line(cluster, [(0, 1), (2, 1), (1, 0), (1, 1), (0, 2)]));
                 cluster.Heal();
                 cluster.Partition(0, 2);
-                Print(await Line(cluster, [(0, 2), (2, 0), (1, 2)]));
+                PrintLine(await Line(cluster, [(0, 2), (2, 0), (1, 2)]));
                 cluster.Heal();
                 cluster.Drop(0, 1);
-                Print(await Line(cluster, [(0, 1), (1, 0)]));
+                PrintLine(await Line(cluster, [(0, 1), (1, 0)]));
                 cluster.Heal();
                 cluster.Slow(2, TimeSpan.FromSeconds(2));       // longer than an ask waits
-                Print(await Line(cluster, [(0, 2)]));
+                PrintLine(await Line(cluster, [(0, 2)]));
                 cluster.Heal();
                 await cluster.StopAsync(2);
                 let added = await cluster.AddNodeAsync();
-                Print(await Line(cluster, [(0, 2), (0, 3)]));
-                Print(cluster.Nodes.Count);
+                PrintLine(await Line(cluster, [(0, 2), (0, 3)]));
+                PrintLine(cluster.Nodes.Count);
                 await cluster.StopAsync();
             }
             """);
@@ -171,9 +171,9 @@ public class RemoteActorPluginTests
             async fn Main() {
                 let host = await StartNode();
                 let ledger = Ledger.Spawn(host, "ledger", 100);
-                Print(await ledger.Deposit(70));
-                Print(await ledger.Deposit(50));
-                Print(await ledger.Balance());
+                PrintLine(await ledger.Deposit(70));
+                PrintLine(await ledger.Deposit(50));
+                PrintLine(await ledger.Balance());
                 await ledger.Stop();
                 await host.StopAsync();
             }
@@ -198,12 +198,12 @@ public class RemoteActorPluginTests
                 try {
                     await slow.Get();
                 } catch (e: System.TimeoutException) {
-                    Print("timed out");
+                    PrintLine("timed out");
                 }
                 try {
                     await Slow.Connect(client, host.Address, "nobody").Get();
                 } catch (e: DeadLetterException) {
-                    Print("no such actor");
+                    PrintLine("no such actor");
                 }
                 await client.StopAsync();
                 await host.StopAsync();
@@ -297,18 +297,18 @@ public class RemoteActorPluginTests
                 Front.Spawn(a, "front", Back.Connect(a, b.Address, "back"));
                 let front = Front.Connect(client, a.Address, "front");
                 using let root = System.Diagnostics.ActivitySource("TraceTest").StartActivity("request");
-                Print($"{Trace()}|{await front.Where()}");
+                PrintLine($"{Trace()}|{await front.Where()}");
                 // Within a trace an ask is sent with its headers, and still fails at once for an actor that isn't there.
                 try {
                     await Back.Connect(client, b.Address, "nobody").Where();
                 } catch (e: DeadLetterException) {
-                    Print("no such actor");
+                    PrintLine("no such actor");
                 }
                 // Within a trace an ask is sent with its headers, and still fails at once for an actor that isn't there.
                 try {
                     await Back.Connect(client, b.Address, "nobody").Where();
                 } catch (e: DeadLetterException) {
-                    Print("no such actor");
+                    PrintLine("no such actor");
                 }
                 await System.Threading.Tasks.Task.Delay(200);
                 await client.StopAsync();
@@ -365,15 +365,15 @@ public class RemoteActorPluginTests
                 Shelf.Spawn(host, "shelf");
                 Fuse.Spawn(host, "fuse");
                 let shelf = Shelf.Connect(client, host.Address, "shelf");
-                Print(await shelf.Put(3));
-                try { await shelf.Take(5); } catch (e: System.InvalidOperationException) { Print(e.Message); }
-                Print(await shelf.Take(1));
+                PrintLine(await shelf.Put(3));
+                try { await shelf.Take(5); } catch (e: System.InvalidOperationException) { PrintLine(e.Message); }
+                PrintLine(await shelf.Take(1));
 
                 let fuse = Fuse.Connect(client, host.Address, "fuse");
-                Print(await fuse.Check(true));
-                try { await fuse.Check(false); } catch (e: System.InvalidOperationException) { Print(e.Message); }
+                PrintLine(await fuse.Check(true));
+                try { await fuse.Check(false); } catch (e: System.InvalidOperationException) { PrintLine(e.Message); }
                 await Task.Delay(100);
-                try { await fuse.Check(true); } catch (e: DeadLetterException) { Print("stopped"); }
+                try { await fuse.Check(true); } catch (e: DeadLetterException) { PrintLine("stopped"); }
                 await client.StopAsync();
                 await host.StopAsync();
             }
@@ -413,13 +413,13 @@ public class RemoteActorPluginTests
 
                 let here = Tally.Spawn(first, "tally", store, "visits");
                 let tally = Tally.Connect(client, first.Address, "tally");
-                Print(await tally.Add(3));
-                Print(await tally.Add(4));
-                try { await tally.Add(-100); } catch (e: System.InvalidOperationException) { Print(e.Message); }
+                PrintLine(await tally.Add(3));
+                PrintLine(await tally.Add(4));
+                try { await tally.Add(-100); } catch (e: System.InvalidOperationException) { PrintLine(e.Message); }
                 await here.Stop();
 
                 Tally.Spawn(second, "tally", store, "visits");
-                Print(await Tally.Connect(client, second.Address, "tally").Total());
+                PrintLine(await Tally.Connect(client, second.Address, "tally").Total());
                 await client.StopAsync();
                 await first.StopAsync();
                 await second.StopAsync();
@@ -452,8 +452,8 @@ public class RemoteActorPluginTests
                 await store.AppendAsync("Tally/visits", 0, ["{\"kind\":\"Added\",\"pounds\":2}"]);
                 let node = await StartNode();
                 Tally.Spawn(node, "tally", store, "visits");
-                Print(await Tally.Connect(node, node.Address, "tally").Add(5));
-                Print(System.Linq.Enumerable.Last(await store.LoadAsync("Tally/visits")));
+                PrintLine(await Tally.Connect(node, node.Address, "tally").Add(5));
+                PrintLine(System.Linq.Enumerable.Last(await store.LoadAsync("Tally/visits")));
                 await node.StopAsync();
             }
             """);
@@ -496,10 +496,10 @@ public class RemoteActorPluginTests
                     Counter.Spawn(host, "counter", 10);
                     let counter = Counter.Connect(client, host.Address, "counter");
                     counter.Increment(5);
-                    Print(await counter.Get());
-                    try { await counter.Fail(); } catch (e: System.InvalidOperationException) { Print($"fault: {e.Message}"); }
-                    try { await Counter.Connect(client, host.Address, "nobody").Get(); } catch (e: DeadLetterException) { Print("no such actor"); }
-                    Print(string.Join(", ", PiperProviders.Names<IActorTransport>()));
+                    PrintLine(await counter.Get());
+                    try { await counter.Fail(); } catch (e: System.InvalidOperationException) { PrintLine($"fault: {e.Message}"); }
+                    try { await Counter.Connect(client, host.Address, "nobody").Get(); } catch (e: DeadLetterException) { PrintLine("no such actor"); }
+                    PrintLine(string.Join(", ", PiperProviders.Names<IActorTransport>()));
                     await client.StopAsync();
                     await host.StopAsync();
                 }
@@ -537,14 +537,14 @@ public class RemoteActorPluginTests
                 let client = await StartNode();
                 Shop.Spawn(host, "shop");
                 let shop = Shop.Connect(client, host.Address, "shop");
-                Print(await shop.Find("tea"));
-                Print(await shop.Find("cheese"));
-                Print(await shop.Reserve(2));
-                Print(await shop.Reserve(9));
-                Print(string.Join(", ", await shop.Lines()));
-                Print(await shop.Pair());
-                Print(await shop.Status(true));
-                Print(await shop.Status(false));
+                PrintLine(await shop.Find("tea"));
+                PrintLine(await shop.Find("cheese"));
+                PrintLine(await shop.Reserve(2));
+                PrintLine(await shop.Reserve(9));
+                PrintLine(string.Join(", ", await shop.Lines()));
+                PrintLine(await shop.Pair());
+                PrintLine(await shop.Status(true));
+                PrintLine(await shop.Status(false));
                 await client.StopAsync();
                 await host.StopAsync();
             }
@@ -642,7 +642,7 @@ public class RemoteActorPluginTests
 
             fn Main() {
                 PiperSimulation.Explore(20, ComeAndGo, 1);
-                Print("held");
+                PrintLine("held");
             }
             """);
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
@@ -742,7 +742,7 @@ public class RemoteActorPluginTests
 
             fn Main() {
                 PiperSimulation.Explore(30, ComeAndGo, 1);
-                Print("held");
+                PrintLine("held");
             }
             """);
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
@@ -763,23 +763,23 @@ public class RemoteActorPluginTests
             async fn Main() {
                 let cluster = await Start(MemoryEventStore());
                 let key = [...Enumerable.Range(0, 200).Select(i => $"key-{i}")].First(k => cluster[0].Cluster.OwnerOf($"Tally/{k}") == cluster.Addresses[2]);
-                Print(await Tally.InCluster(cluster[0], key).Add(1));
+                PrintLine(await Tally.InCluster(cluster[0], key).Add(1));
 
                 cluster.Isolate(2);
                 await cluster.WaitForMembersAsync(0, 2);
                 await cluster.WaitForMembersAsync(2, 1);
-                Print(await Tally.InCluster(cluster[0], key).Add(10));
+                PrintLine(await Tally.InCluster(cluster[0], key).Add(10));
                 try {
                     await Tally.InCluster(cluster[2], key).Add(100);
                 } catch (e: InvalidOperationException) {
-                    Print(if e.Message.StartsWith("The events of") { "refused" } else { e.Message });
+                    PrintLine(if e.Message.StartsWith("The events of") { "refused" } else { e.Message });
                 }
 
                 cluster.Heal();
                 await cluster.WaitForMembersAsync(0, 3);
                 await cluster.WaitForMembersAsync(2, 3);
-                Print(await Tally.InCluster(cluster[2], key).Add(1));
-                Print(Where(cluster, key).SequenceEqual([2]));
+                PrintLine(await Tally.InCluster(cluster[2], key).Add(1));
+                PrintLine(Where(cluster, key).SequenceEqual([2]));
                 await cluster.StopAsync();
             }
             """);

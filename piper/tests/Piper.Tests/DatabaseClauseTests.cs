@@ -71,13 +71,13 @@ public class DatabaseClauseTests
             // Scoped: one per scope, the same within it.
             using let scope = first.Services.CreateScope();
             let a = scope.ServiceProvider.GetRequiredService<Shop>();
-            Print($"{a.Database.ProviderName ?? ""} {a.Items.Count()} {object.ReferenceEquals(a, scope.ServiceProvider.GetRequiredService<Shop>())}");
+            PrintLine($"{a.Database.ProviderName ?? ""} {a.Items.Count()} {object.ReferenceEquals(a, scope.ServiceProvider.GetRequiredService<Shop>())}");
             using let other = first.Services.CreateScope();
-            Print(object.ReferenceEquals(a, other.ServiceProvider.GetRequiredService<Shop>()));
+            PrintLine(object.ReferenceEquals(a, other.ServiceProvider.GetRequiredService<Shop>()));
 
             using let second = FromSettings("sqlite", Environment.GetEnvironmentVariable("Database__Connection") ?? "");
             using let again = second.Services.CreateScope();
-            Print(again.ServiceProvider.GetRequiredService<Shop>().Items.Single().name);
+            PrintLine(again.ServiceProvider.GetRequiredService<Shop>().Items.Single().name);
         }
         """;
 

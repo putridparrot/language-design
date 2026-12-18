@@ -183,14 +183,14 @@ public class MigrationTests
 
         fn Main() {
             using let migrated = Open("migrated");
-            Print(string.Join(", ", migrated.Migrate()));
-            Print(migrated.Migrate().Count);
+            PrintLine(string.Join(", ", migrated.Migrate()));
+            PrintLine(migrated.Migrate().Count);
             using let created = Open("created");
             created.Database.EnsureCreated();
-            Print(Schema(migrated) == Schema(created));
-            Print(Schema(migrated).Contains("Orders.id INTEGER 1 1 0"));
+            PrintLine(Schema(migrated) == Schema(created));
+            PrintLine(Schema(migrated).Contains("Orders.id INTEGER 1 1 0"));
             for status in migrated.MigrationStatus() {
-                Print($"{status.Id} {status.Applied is Some(_)}");
+                PrintLine($"{status.Id} {status.Applied is Some(_)}");
             }
         }
         """;
@@ -310,9 +310,9 @@ public class MigrationTests
                 db.Orders.Add(Order(OrderId(0), "ann", 12.5m, Status.Placed, None, DateTime.UtcNow));
                 db.SaveChanges();
                 db.Database.ExecuteSqlRaw("DROP TABLE PiperOutbox");
-                Print(string.Join(", ", db.Migrate()));
-                Print(db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM sqlite_master WHERE type = 'table' AND name = 'PiperOutbox'").ToList().Count);
-                Print(db.Orders.Count());
+                PrintLine(string.Join(", ", db.Migrate()));
+                PrintLine(db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM sqlite_master WHERE type = 'table' AND name = 'PiperOutbox'").ToList().Count);
+                PrintLine(db.Orders.Count());
             }
             """)));
         Assert.Equal("0001-baseline\n1\n1\n", output);
@@ -329,9 +329,9 @@ public class MigrationTests
             fn Main() {
                 using let db = Shop(DbContextOptionsBuilder<Shop>().UseSqlite("Data Source={{database}};Pooling=False").Options);
                 try {
-                    Print(string.Join(", ", db.Migrate()));
+                    PrintLine(string.Join(", ", db.Migrate()));
                 } catch (e: InvalidOperationException) {
-                    Print(e.Message);
+                    PrintLine(e.Message);
                 }
             }
             """;
@@ -377,7 +377,7 @@ public class MigrationTests
                 try {
                     db.Migrate();
                 } catch (e: InvalidOperationException) {
-                    Print(e.Message);
+                    PrintLine(e.Message);
                 }
             }
             """)));
@@ -401,8 +401,8 @@ public class MigrationTests
                 using let app = App("Data Source={{database}};Pooling=False");
                 using let scope = app.Services.CreateScope();
                 let shop = scope.ServiceProvider.GetRequiredService<Shop>();
-                Print(shop.Orders.Count());
-                Print(string.Join(", ", shop.MigrationStatus().Select(s => s.Id)));
+                PrintLine(shop.Orders.Count());
+                PrintLine(string.Join(", ", shop.MigrationStatus().Select(s => s.Id)));
             }
             """)));
         Assert.Equal("0\n0001-baseline\n", output);

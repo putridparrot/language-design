@@ -46,20 +46,20 @@ statemachine Turnstile {
 
 fn Main() {
     let order = Order("order-42", 30m);
-    Print($"{order.State}, can do: {string.Join(", ", order.Events)}");
+    PrintLine($"{order.State}, can do: {string.Join(", ", order.Events)}");
     order.Pay(10m);
-    Print($"{order.State} after paying 10");
+    PrintLine($"{order.State} after paying 10");
     order.Pay(20m);
-    Print($"{order.State} after paying 20, can do: {string.Join(", ", order.Events)}");
+    PrintLine($"{order.State} after paying 20, can do: {string.Join(", ", order.Events)}");
     order.Ship("TRK-1");
-    Print($"{order.State}, tracking {order.tracking}, finished: {order.IsFinal}");
+    PrintLine($"{order.State}, tracking {order.tracking}, finished: {order.IsFinal}");
     try {
         order.Cancel("too late");
     } catch (e: InvalidOperationException) {
-        Print($"refused: {e.Message}");
+        PrintLine($"refused: {e.Message}");
     }
     for line in order.log {
-        Print($"  {line}");
+        PrintLine($"  {line}");
     }
 
     // Events are data too: stored, sent to another process, then replayed to rebuild the order.
@@ -68,14 +68,14 @@ fn Main() {
     for event in history {
         replayed.Fire(event);
     }
-    Print($"replayed: {replayed.State}, {replayed.log[replayed.log.Count - 1]}");
+    PrintLine($"replayed: {replayed.State}, {replayed.log[replayed.log.Count - 1]}");
 
     let gate = Turnstile();
     gate.Push();
     gate.Coin();
-    Print($"{gate.State} after a coin; can push: {gate.CanPush()}");
+    PrintLine($"{gate.State} after a coin; can push: {gate.CanPush()}");
     gate.Push();
-    Print($"{gate.State} after a push, {gate.coins} coins taken");
+    PrintLine($"{gate.State} after a push, {gate.coins} coins taken");
 }
 
 test "a guard picks between transitions" {

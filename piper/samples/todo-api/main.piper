@@ -180,7 +180,7 @@ async fn Main(args: string[]) {
     let app = TodoServer(urls, quiet: !serve);
 
     if serve {
-        Print($"Serving on {string.Join(" and ", urls)} (try /api/todos, /api/stats, /api/hello?name=Ada, /openapi/v1.json). Ctrl+C to stop.");
+        PrintLine($"Serving on {string.Join(" and ", urls)} (try /api/todos, /api/stats, /api/hello?name=Ada, /openapi/v1.json). Ctrl+C to stop.");
         await app.RunAsync();
         return;
     }
@@ -192,7 +192,7 @@ async fn Main(args: string[]) {
 
     async fn Show(what: string, response: HttpResponseMessage) {
         let body = await response.Content.ReadAsStringAsync();
-        Print($"{what} → {(int)response.StatusCode} {response.StatusCode} {body}");
+        PrintLine($"{what} → {(int)response.StatusCode} {response.StatusCode} {body}");
     }
 
     await Show("POST /api/todos", await client.PostAsJsonAsync("/api/todos", NewTodo("Write a Piper server", Some(Priority.High), None)));
@@ -210,17 +210,17 @@ async fn Main(args: string[]) {
     await Show("GET /api/hello?name=Ada", await client.GetAsync("/api/hello?name=Ada"));
     await Show("GET /api/hello", await client.GetAsync("/api/hello"));
     // GetFromJsonAsync gives None for a JSON null, so a missing body is dealt with here.
-    let Some(stats) = await client.GetFromJsonAsync<Stats>("/api/stats") else { Print("GET /api/stats → nothing"); return; };
-    Print($"GET /api/stats → {stats.total} total, {stats.done} done, {stats.open} open");
+    let Some(stats) = await client.GetFromJsonAsync<Stats>("/api/stats") else { PrintLine("GET /api/stats → nothing"); return; };
+    PrintLine($"GET /api/stats → {stats.total} total, {stats.done} done, {stats.open} open");
 
     // What the OpenAPI document says of each endpoint: its tags, and the statuses it answers.
-    Print("GET /openapi/v1.json →");
+    PrintLine("GET /openapi/v1.json →");
     using let document = JsonDocument.Parse(await client.GetStringAsync("/openapi/v1.json"));
     for path in document.RootElement.GetProperty("paths").EnumerateObject() {
         for operation in path.Value.EnumerateObject() {
             let tags = string.Join(", ", operation.Value.GetProperty("tags").EnumerateArray().Select(t => t.GetString() ?? ""));
             let statuses = string.Join(", ", operation.Value.GetProperty("responses").EnumerateObject().Select(r => r.Name));
-            Print($"  {operation.Name.ToUpperInvariant()} {path.Name} [{tags}] → {statuses}");
+            PrintLine($"  {operation.Name.ToUpperInvariant()} {path.Name} [{tags}] → {statuses}");
         }
     }
 

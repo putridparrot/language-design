@@ -66,24 +66,24 @@ class Range<T>(first: T, last: T) {
 }
 
 fn Main() {
-    Print(Account("Ada", 10m).Describe());
-    Print(Account("Bob").Describe());
-    Print(Account("Cy", 250, DateOnly(2026, 10, 26)).Describe());
+    PrintLine(Account("Ada", 10m).Describe());
+    PrintLine(Account("Bob").Describe());
+    PrintLine(Account("Cy", 250, DateOnly(2026, 10, 26)).Describe());
     try {
         let negative = -1m;
         Account("Di", negative);
     } catch (e: ArgumentException) {
-        Print(e.Message);
+        PrintLine(e.Message);
     }
 
-    Print(Math.Round(Temperature.FromFahrenheit(212.0).Celsius, 1));
+    PrintLine(Math.Round(Temperature.FromFahrenheit(212.0).Celsius, 1));
     let frost = Freezing("frost");
-    Print($"{frost.Label} at {frost.Celsius}");
+    PrintLine($"{frost.Label} at {frost.Celsius}");
 
     let counter = Counter(10);
     counter.Next();
-    Print($"{counter.Next()} {Counter().Next()}");
+    PrintLine($"{counter.Next()} {Counter().Next()}");
 
-    Print(Range(1, 5).Describe());
-    Print(Range(only: "x").Describe());
+    PrintLine(Range(1, 5).Describe());
+    PrintLine(Range(only: "x").Describe());
 }

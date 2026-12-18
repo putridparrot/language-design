@@ -69,21 +69,21 @@ fn Main() {
     grid[1, 1] = 5;
     grid[1, 1] += 2;
     grid[2, 0] = 9;
-    Print($"{grid[1, 1]} {grid["2,0"]}");
+    PrintLine($"{grid[1, 1]} {grid["2,0"]}");
     try {
         grid[5, 5] = 1;
     } catch (e: IndexOutOfRangeException) {
-        Print(e.Message);
+        PrintLine(e.Message);
     }
 
     let ring = Ring<string>(3);
     for word in ["a", "b", "c", "d", "e"] {
         ring.Add(word);
     }
-    Print($"{ring[0]} {ring.Count}: {string.Join(" ", ring)}");
+    PrintLine($"{ring[0]} {ring.Count}: {string.Join(" ", ring)}");
     let list: IReadOnlyList<string> = ring;
-    Print(list[2]);
+    PrintLine(list[2]);
 
     let lookup: Lookup = Upper();
-    Print($"{lookup["piper"] ?? "-"} {lookup[""] ?? "-"}");
+    PrintLine($"{lookup["piper"] ?? "-"} {lookup[""] ?? "-"}");
 }

@@ -214,8 +214,8 @@ fn Main() {
     ];
     for input in inputs {
         match Calculate(input, variables) {
-            Ok(result) => Print($"{input.PadRight(22)} → {result}"),
-            Err(message) => Print($"{input.PadRight(22)} ✗ {message}"),
+            Ok(result) => PrintLine($"{input.PadRight(22)} → {result}"),
+            Err(message) => PrintLine($"{input.PadRight(22)} ✗ {message}"),
         }
     }
 }

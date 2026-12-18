@@ -57,32 +57,32 @@ class Deck(suits: List<Suit>): IEnumerable<Suit> {
 fn Doubled(n: BigInteger) => BigInteger = n * 2;
 
 fn Main() {
-    Print(Money(2.5m));
-    Print($"{Suit.Hearts} {Suit.Joker(2)} {Option.Some(Money(1m))}");
+    PrintLine(Money(2.5m));
+    PrintLine($"{Suit.Hearts} {Suit.Joker(2)} {Option.Some(Money(1m))}");
 
     let versions = [Version(1, 5), Version(1, 2), Version(0, 9)];
-    Print(Version(1, 2) < Version(1, 3));
-    Print(Version(2, 0) >= Version(1, 9));
-    Print(string.Join(", ", versions.Order()));
+    PrintLine(Version(1, 2) < Version(1, 3));
+    PrintLine(Version(2, 0) >= Version(1, 9));
+    PrintLine(string.Join(", ", versions.Order()));
     versions.Sort();
-    Print(versions[0]);
-    Print(Score(5) > Score(3));
+    PrintLine(versions[0]);
+    PrintLine(Score(5) > Score(3));
 
     for n in Countdown(3) {
-        Print(n);
+        PrintLine(n);
     }
-    Print(Countdown(4).Sum());
-    Print(string.Join(" ", Countdown(5).Where(n => n % 2 == 1)));
+    PrintLine(Countdown(4).Sum());
+    PrintLine(string.Join(" ", Countdown(5).Where(n => n % 2 == 1)));
     let deck = Deck([Suit.Spades, Suit.Hearts]);
-    Print(deck.Count());
+    PrintLine(deck.Count());
     for suit in deck {
-        Print(suit);
+        PrintLine(suit);
     }
 
-    Print(BigInteger.Pow(2, 70));
+    PrintLine(BigInteger.Pow(2, 70));
     let big: BigInteger = 7;
-    Print(big + 1);
-    Print(Doubled(21));
+    PrintLine(big + 1);
+    PrintLine(Doubled(21));
     let root = XElement("root", XElement("child", "text"));
-    Print(root.Element("child")?.Value ?? "missing");
+    PrintLine(root.Element("child")?.Value ?? "missing");
 }

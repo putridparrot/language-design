@@ -13,7 +13,7 @@ namespace Piper.Plugins.Actors;
 ///     on Increment(by: int) { count += by; }      // a "tell": the caller sends it and carries on
 ///     on Get() => int { count }                   // an "ask": the caller awaits the reply
 /// }
-/// let counter = Counter.Spawn(10);  counter.Increment(5);  Print(await counter.Get());
+/// let counter = Counter.Spawn(10);  counter.Increment(5);  PrintLine(await counter.Get());
 /// </code>
 /// It's rewritten into ordinary Piper, on .NET's channels:
 /// <list type="bullet">

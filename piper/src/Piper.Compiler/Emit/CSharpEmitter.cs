@@ -2065,7 +2065,11 @@ public sealed partial class CSharpEmitter
     private string Call(BoundCallExpression call)
     {
         if (call.Function == BuiltinFunctions.Print)
-            return $"global::System.Console.WriteLine({Expr(call.Arguments[0], ConditionalPrecedence)})";
+            return $"global::System.Console.Write({Expr(call.Arguments[0], ConditionalPrecedence)})";
+        if (call.Function == BuiltinFunctions.PrintLine)
+            return call.Arguments.IsEmpty
+                ? "global::System.Console.WriteLine()"
+                : $"global::System.Console.WriteLine({Expr(call.Arguments[0], ConditionalPrecedence)})";
         if (call.Function == BuiltinFunctions.Assert)
             return $"global::Piper.Runtime.PiperAssert.True({Arguments(call.Arguments)})";
         if (call.Function == BuiltinFunctions.Require && call.Arguments.Length == 5)

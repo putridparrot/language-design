@@ -86,7 +86,7 @@ public class WorkflowSyntaxTests
             }
 
             fn Main() {
-                Print(PiperSimulation.Run(1, Restarted));
+                PrintLine(PiperSimulation.Run(1, Restarted));
             }
             """);
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
@@ -149,7 +149,7 @@ public class WorkflowSyntaxTests
             }
 
             fn Main() {
-                Print(PiperSimulation.Run(1, Saga));
+                PrintLine(PiperSimulation.Run(1, Saga));
             }
             """);
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
@@ -206,7 +206,7 @@ public class WorkflowSyntaxTests
 
             fn Main() {
                 PiperSimulation.Explore(20, Restarts, 1);
-                Print("held");
+                PrintLine("held");
             }
             """);
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
@@ -344,7 +344,7 @@ public class WorkflowSyntaxTests
             }
 
             fn Main() {
-                Print(PiperSimulation.Run(1, Upgrade));
+                PrintLine(PiperSimulation.Run(1, Upgrade));
             }
             """);
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));

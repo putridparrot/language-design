@@ -48,19 +48,19 @@ public class StateMachinePluginTests
             public mut opened = 0;
 
             state Closed {
-                enter { Print("enter Closed"); }
-                exit { Print("exit Closed"); }
-                on Open() => Opened { opened += 1; Print("action Open"); }
+                enter { PrintLine("enter Closed"); }
+                exit { PrintLine("exit Closed"); }
+                on Open() => Opened { opened += 1; PrintLine("action Open"); }
                 on Lock(code: int) => Locked if code > 0;
-                on Knock() => Closed { Print("knock"); }
+                on Knock() => Closed { PrintLine("knock"); }
             }
             state Opened {
-                enter { Print("enter Opened"); }
+                enter { PrintLine("enter Opened"); }
                 on Close() => Closed;
             }
             state Locked {
                 on Unlock(code: int) => Closed if code == 42;
-                on Unlock(code: int) => Locked { Print($"wrong code {code}"); }
+                on Unlock(code: int) => Locked { PrintLine($"wrong code {code}"); }
             }
         }
 
@@ -99,11 +99,11 @@ public class StateMachinePluginTests
                 let account = Account(10m);
                 account.Deposit(5m);
                 account.Pay(12m);
-                Print($"{account.State}: {account.Summary()}");
+                PrintLine($"{account.State}: {account.Summary()}");
                 account.Pay(20m);
-                Print($"{account.State}: {account.Summary()}");
+                PrintLine($"{account.State}: {account.Summary()}");
                 account.Deposit(30m);
-                Print($"{account.State}: {account.Summary()}");
+                PrintLine($"{account.State}: {account.Summary()}");
             }
             """);
         Assert.Equal("Open: -7 after 2\nFrozen: -27 after 3\nOpen: 3 after 4\n", output);
@@ -127,12 +127,12 @@ public class StateMachinePluginTests
         var output = Run(Door + """
             fn Main() {
                 let door = Door("front");
-                Print(door.State);
+                PrintLine(door.State);
                 door.Knock();
                 door.Open();
-                Print(door.State);
+                PrintLine(door.State);
                 door.Close();
-                Print($"{door.State}, opened {door.opened}");
+                PrintLine($"{door.State}, opened {door.opened}");
             }
             """);
         Assert.Equal("Closed\nknock\nexit Closed\naction Open\nenter Opened\nOpened\nenter Closed\nClosed, opened 1\n", output);
@@ -144,17 +144,17 @@ public class StateMachinePluginTests
         var output = Run(Door + """
             fn Main() {
                 let door = Door("front");
-                Print($"{door.CanLock(0)} {door.CanLock(1)} {string.Join(",", door.Events)}");
+                PrintLine($"{door.CanLock(0)} {door.CanLock(1)} {string.Join(",", door.Events)}");
                 door.Lock(1);
                 door.Unlock(7);
-                Print($"{door.State} {door.CanUnlock(7)} {door.CanOpen()}");
+                PrintLine($"{door.State} {door.CanUnlock(7)} {door.CanOpen()}");
                 try {
                     door.Open();
                 } catch (e: System.InvalidOperationException) {
-                    Print(e.Message);
+                    PrintLine(e.Message);
                 }
                 door.Unlock(42);
-                Print(door.State);
+                PrintLine(door.State);
             }
             """);
         Assert.Equal("False True Open,Lock,Knock\nexit Closed\nwrong code 7\nLocked True False\nDoor can't Open while Locked\nenter Closed\nClosed\n", output);
@@ -174,7 +174,7 @@ public class StateMachinePluginTests
                 for event in [JobEvent.Start("a"), JobEvent.Fail("crash"), JobEvent.Start("b"), JobEvent.Finish] {
                     job.Fire(event);
                 }
-                Print($"{job.State} {job.IsFinal} {job.Events.Count}");
+                PrintLine($"{job.State} {job.IsFinal} {job.Events.Count}");
             }
             """);
         Assert.Equal("Done True 0\n", output);
@@ -191,18 +191,18 @@ public class StateMachinePluginTests
             statemachine Job(name: string) {
                 state Queued { on Start(worker: string) => Running; }
                 state Running {
-                    enter { Print("entered Running"); }
+                    enter { PrintLine("entered Running"); }
                     on Finish() => Done;
                 }
                 state Done;
             }
             fn Main() {
                 let job = Job.Resume(JobState.Running, "build");
-                Print(job.State);
-                Print($"{job.CanFire(JobEvent.Start("a"))} {job.CanFire(JobEvent.Finish)}");
-                Print($"{JobEvent.Start("a").Name} {JobEvent.Finish.Name}");
+                PrintLine(job.State);
+                PrintLine($"{job.CanFire(JobEvent.Start("a"))} {job.CanFire(JobEvent.Finish)}");
+                PrintLine($"{JobEvent.Start("a").Name} {JobEvent.Finish.Name}");
                 job.Fire(JobEvent.Finish);
-                Print(job.IsFinal);
+                PrintLine(job.IsFinal);
             }
             """);
         Assert.Equal("Running\nFalse True\nStart Finish\nTrue\n", output);

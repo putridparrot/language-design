@@ -52,18 +52,18 @@ public class FormatterTests
         Assert.Equal("""
             fn Main() {
                 if true {
-                    Print("yes");
+                    PrintLine("yes");
                 } else {
-                    Print("no");
+                    PrintLine("no");
                 }
             }
 
             """, Format("""
             fn Main() {
             if true {
-                      Print("yes");
+                      PrintLine("yes");
               } else {
-            	Print("no");
+            	PrintLine("no");
             }
             }
             """));
@@ -183,13 +183,13 @@ public class FormatterTests
     [Fact]
     public void Windows_line_endings_are_kept()
     {
-        Assert.Equal("fn Main() {\r\n    Print(1);\r\n}\r\n", Format("fn Main() {\r\nPrint(1);\r\n}"));
+        Assert.Equal("fn Main() {\r\n    PrintLine(1);\r\n}\r\n", Format("fn Main() {\r\nPrintLine(1);\r\n}"));
     }
 
     [Fact]
     public void A_file_that_doesnt_lex_isnt_formatted()
     {
-        var (text, errors) = Formatter.Format(new SourceText("fn Main() { Print(\"open); }", "main.piper"));
+        var (text, errors) = Formatter.Format(new SourceText("fn Main() { PrintLine(\"open); }", "main.piper"));
         Assert.Null(text);
         Assert.NotEmpty(errors);
     }

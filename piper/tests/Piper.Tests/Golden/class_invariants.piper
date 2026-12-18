@@ -31,7 +31,7 @@ class Derived(n: int): Base(10 / n) requires n != 0 {
     let half = Half(n);
 
     static fn Half(n: int) => int {
-        Print("  initializing half");
+        PrintLine("  initializing half");
         n / 2
     }
 }
@@ -39,15 +39,15 @@ class Derived(n: int): Base(10 / n) requires n != 0 {
 fn Attempt(name: string, make: () => unit) {
     try {
         make();
-        Print($"{name}: ok");
+        PrintLine($"{name}: ok");
     } catch (e: ArgumentException) {
-        Print($"{name}: {e.Message}");
+        PrintLine($"{name}: {e.Message}");
     }
 }
 
 fn Main() {
-    Print(Account("Ada", 10m).Balance());
-    Print(Grid(4, 5, Some("map")).Cells());
+    PrintLine(Account("Ada", 10m).Balance());
+    PrintLine(Grid(4, 5, Some("map")).Cells());
 
     let empty = "";
     let negative = -1m;

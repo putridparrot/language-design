@@ -4,7 +4,7 @@
 record User(name: string, email: string?, age: int);
 
 extend User {
-    fn Greet() { Print($"Hello, {this.name}!"); }
+    fn Greet() { PrintLine($"Hello, {this.name}!"); }
 }
 
 fn Find(id: int) => User? {
@@ -37,24 +37,24 @@ extend Option {
 }
 
 fn Main() {
-    Print(Contact(1));
-    Print(Contact(2));
-    Print(Contact(3));
+    PrintLine(Contact(1));
+    PrintLine(Contact(2));
+    PrintLine(Contact(3));
 
-    Print(AgeNextYear(1));
-    Print(AgeNextYear(3));
+    PrintLine(AgeNextYear(1));
+    PrintLine(AgeNextYear(3));
 
     let maybe: int? = 5;
     if maybe is Some(n) && n > 3 {
-        Print($"big: {n}");
+        PrintLine($"big: {n}");
     }
-    if maybe != null { Print("has a value"); }
-    Print(maybe == 5);
+    if maybe != null { PrintLine("has a value"); }
+    PrintLine(maybe == 5);
 
     let nothing: int? = null;
-    Print(nothing == null);
-    Print(nothing.IsNone());
-    Print($"{Describe(maybe)}, {Describe(nothing)}, {Describe(-2)}");
+    PrintLine(nothing == null);
+    PrintLine(nothing.IsNone());
+    PrintLine($"{Describe(maybe)}, {Describe(nothing)}, {Describe(-2)}");
 
     // A statement-level ?. call only happens when there is a value.
     Find(1)?.Greet();
@@ -63,12 +63,12 @@ fn Main() {
     // ?? chains right to left; the last fallback makes the result non-optional.
     let first: string? = null;
     let second: string? = "second";
-    Print(first ?? second ?? "default");
+    PrintLine(first ?? second ?? "default");
 
     // while + is: loop as long as there is a next value.
     mut current: int? = 3;
     while current is Some(c) {
-        Print($"countdown {c}");
+        PrintLine($"countdown {c}");
         current = if c > 1 { c - 1 } else { null };
     }
 }

@@ -60,18 +60,18 @@ extend Animal: Speak {
 fn Main() {
     let c = Circle(1.0);
     let r = Rect(2.0, 3.0);
-    Print(c.Describe());
-    Print(r.Describe());
-    Print(Summary(Rect(2.0, 2.0)));
-    Print(Largest(c, Circle(2.0)).radius);
+    PrintLine(c.Describe());
+    PrintLine(r.Describe());
+    PrintLine(Summary(Rect(2.0, 2.0)));
+    PrintLine(Largest(c, Circle(2.0)).radius);
 
     let s: Shape = if r.Area() > c.Area() { r } else { c };
-    Print(s.Name());
+    PrintLine(s.Name());
 
     let shapes: List<Shape> = List.Cons(c, List.Cons(r, List.Cons(Rect(1.0, 1.0), List.Nil)));
-    Print(TotalArea(shapes));
+    PrintLine(TotalArea(shapes));
 
     let tom = Animal.Cat("Tom", 9);
-    Print($"{tom.Nickname()} {tom.Speak()}");
-    Print($"{Animal.Dog("Rex").Nickname()} {Animal.Dog("Rex").Speak()}");
+    PrintLine($"{tom.Nickname()} {tom.Speak()}");
+    PrintLine($"{Animal.Dog("Rex").Nickname()} {Animal.Dog("Rex").Speak()}");
 }

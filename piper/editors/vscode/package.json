@@ -2,7 +2,7 @@
   "name": "piper-language",
   "displayName": "Piper",
   "description": "Piper language support: syntax highlighting, running and debugging, and diagnostics, hover, go to definition, references, rename, completion and an outline from the Piper language server.",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "publisher": "putridparrot",
   "license": "MIT",
   "repository": {
@@ -137,7 +137,7 @@
         "piper.server.path": {
           "type": "string",
           "default": "piper",
-          "description": "The command that starts the language server: the `piper` tool (`dotnet tool install -g Piper`), or `dotnet` to run a built piper.dll."
+          "description": "The command that starts the language server: the `piper` tool (`dotnet tool install -g PiperLang`), or `dotnet` to run a built piper.dll."
         },
         "piper.server.args": {
           "type": "array",

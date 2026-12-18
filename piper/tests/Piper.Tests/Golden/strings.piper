@@ -1,26 +1,26 @@
 fn Main() {
     let name = "Piper";
     let version = 1.5;
-    Print($"Hello, {name}! Version {version}.");
-    Print("Braces: \{ and \}, quote: \", backslash: \\, tab:[\t]");
-    Print($"Nested: {$"inner {name}"}");
-    Print($"Math: {1 + 2 * 3}, conditional: {if version > 1.0 { "new" } else { "old" }}");
+    PrintLine($"Hello, {name}! Version {version}.");
+    PrintLine("Braces: \{ and \}, quote: \", backslash: \\, tab:[\t]");
+    PrintLine($"Nested: {$"inner {name}"}");
+    PrintLine($"Math: {1 + 2 * 3}, conditional: {if version > 1.0 { "new" } else { "old" }}");
     let c = 'P';
-    Print($"char: {c}, newline escape: [\n]");
-    Print("Unicode: \u{1F99C}");
-    Print(true);
-    Print($"bool in string: {1 < 2}");
-    Print("con" + "cat" + "enation");
-    Print(0.1 + 0.2);
-    Print(10 / 4);
-    Print(10.0 / 4.0);
-    Print('\'');
+    PrintLine($"char: {c}, newline escape: [\n]");
+    PrintLine("Unicode: \u{1F99C}");
+    PrintLine(true);
+    PrintLine($"bool in string: {1 < 2}");
+    PrintLine("con" + "cat" + "enation");
+    PrintLine(0.1 + 0.2);
+    PrintLine(10 / 4);
+    PrintLine(10.0 / 4.0);
+    PrintLine('\'');
 
     // Interpolated raw strings, as in C#: `$"""…{x}…"""`, and with `$$` two braces open a hole, so one is text (JSON).
     let who = "Ada";
-    Print($"""She said "hi" to {who}""");
-    Print($$"""{"name": "{{who}}", "letters": {{who.Length}}}""");
-    Print($$"""
+    PrintLine($"""She said "hi" to {who}""");
+    PrintLine($$"""{"name": "{{who}}", "letters": {{who.Length}}}""");
+    PrintLine($$"""
         {
             "greeting": "Hello, {{who}}"
         }

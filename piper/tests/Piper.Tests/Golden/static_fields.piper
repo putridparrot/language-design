@@ -36,7 +36,7 @@ class Config(name: string) {
 
 // A static field holding a function.
 class Hooks {
-    public static mut onEvent: (string) => unit = (s) => Print($"default: {s}");
+    public static mut onEvent: (string) => unit = (s) => PrintLine($"default: {s}");
 }
 
 // Each instantiation of a generic class has its own static fields.
@@ -63,20 +63,20 @@ class Derived: Base {
 
 fn Main() {
     let ada = Ticket("Ada");
-    Print(ada.Issue());
+    PrintLine(ada.Issue());
     let bob = Ticket("Bob");                         // made after one was issued
-    Print(bob.Issue());
-    Print($"{Ticket.Issued()} issued, prefix {Ticket.prefix}, pattern {Ticket.Pattern()}");
+    PrintLine(bob.Issue());
+    PrintLine($"{Ticket.Issued()} issued, prefix {Ticket.prefix}, pattern {Ticket.Pattern()}");
     Ticket.Reset();
-    Print(Ticket.Issued());
+    PrintLine(Ticket.Issued());
 
-    Print(Config.Default.label);
+    PrintLine(Config.Default.label);
     Config.created += 2;
     Config.Default.Touch();
-    Print(Config.created);
+    PrintLine(Config.created);
 
     Hooks.onEvent("first");
-    Hooks.onEvent = (s) => Print($"custom: {s}");
+    Hooks.onEvent = (s) => PrintLine($"custom: {s}");
     Hooks.onEvent("second");
 
     let ints = Pool<int>();
@@ -84,9 +84,9 @@ fn Main() {
     ints.Add(2);
     let words = Pool<string>();
     words.Add("a");
-    Print($"{Pool<int>.Made()} ints, {Pool<string>.Made()} strings");
+    PrintLine($"{Pool<int>.Made()} ints, {Pool<string>.Made()} strings");
 
     Derived().Bump();
     Base.total += 1;
-    Print(Derived.total);
+    PrintLine(Derived.total);
 }

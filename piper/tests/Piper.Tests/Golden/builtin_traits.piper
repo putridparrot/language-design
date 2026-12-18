@@ -44,28 +44,28 @@ fn Welcome<T: Named>(x: T) => string = x.Greet();
 fn AsShape<T: Shape>(x: T) => Shape = x;
 
 fn Main() {
-    Print(3.Area());
-    Print(3.Describe());
+    PrintLine(3.Area());
+    PrintLine(3.Describe());
     let shapes: List<Shape> = [Circle(1.0), 2, 3];
-    for s in shapes { Print(s.Describe()); }
-    Print(Total([1, 2, 3]));
-    Print(Total(shapes));
-    Print(Concat([1, 2, 3]));
-    Print(Concat(["a", "b", "c"]));
-    Print(int.Label());                // a static default, through the type
-    Print("Ann".Greet());
-    Print(Welcome("Bob"));
-    Print(Welcome(StringBuilder("sb")));
+    for s in shapes { PrintLine(s.Describe()); }
+    PrintLine(Total([1, 2, 3]));
+    PrintLine(Total(shapes));
+    PrintLine(Concat([1, 2, 3]));
+    PrintLine(Concat(["a", "b", "c"]));
+    PrintLine(int.Label());                // a static default, through the type
+    PrintLine("Ann".Greet());
+    PrintLine(Welcome("Bob"));
+    PrintLine(Welcome(StringBuilder("sb")));
     let n: Named = "Cy";
-    Print(n.Greet());
-    Print(Option.Some(4).Convert());
+    PrintLine(n.Greet());
+    PrintLine(Option.Some(4).Convert());
     let o: Option<int> = None;
-    Print(o.MapTo((s) => s.Length));
-    Print(Holder(5).Area());
+    PrintLine(o.MapTo((s) => s.Length));
+    PrintLine(Holder(5).Area());
     let s: Shape = 7;
-    Print(s);
+    PrintLine(s);
     let back = (int)s;                 // a cast back from the trait
-    Print(back + 1);
-    Print(AsShape(9).Area());
-    Print(s == AsShape(7));
+    PrintLine(back + 1);
+    PrintLine(AsShape(9).Area());
+    PrintLine(s == AsShape(7));
 }

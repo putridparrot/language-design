@@ -45,7 +45,7 @@ async fn Serve(options: Options) => Task<int> {
     let local = options.host == "127.0.0.1" || options.host == "localhost";
     let url = if local { $"http://127.0.0.1:{options.http}" } else { $"http://*:{options.http}" };
     let app = StockServer(Shards(node), url);
-    Print($"Node {node.Address}, one of {node.Cluster.Members.Count} up, HTTP on {url}");
+    PrintLine($"Node {node.Address}, one of {node.Cluster.Members.Count} up, HTTP on {url}");
     await app.RunAsync();
     // Leaves the cluster first, handing its products to the others.
     await node.StopAsync();
@@ -55,7 +55,7 @@ async fn Serve(options: Options) => Task<int> {
 async fn Load(options: Options, urls: List<string>) => Task<int> {
     let sku = options.sku ?? $"widget-{Guid.NewGuid().ToString("N")[..<6]}";
     let report = await RunLoad(urls, sku, options.stock, options.requests, options.concurrency);
-    Print(Describe(report, sku));
+    PrintLine(Describe(report, sku));
     if report.Exact() { 0 } else { 1 }
 }
 

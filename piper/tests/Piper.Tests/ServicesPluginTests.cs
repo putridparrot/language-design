@@ -68,7 +68,7 @@ public class ServicesPluginTests
                 let provider = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(
                     Registrations(Microsoft.Extensions.DependencyInjection.ServiceCollection()));
                 let report = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Report>(provider);
-                Print(report.Text());
+                PrintLine(report.Text());
             }
             """);
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
@@ -90,7 +90,7 @@ public class ServicesPluginTests
                 Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<Clock>(services, FixedClock("noon"));
                 Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<Report>(services);
                 let provider = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
-                Print(Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Report>(provider).Text());
+                PrintLine(Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Report>(provider).Text());
             }
             """);
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));

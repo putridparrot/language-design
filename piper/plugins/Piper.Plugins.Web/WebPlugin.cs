@@ -94,7 +94,7 @@ public sealed partial class WebPlugin : IPiperPlugin
     /// endpoints = "endpoints" IDENT [ ":" IDENT ] [ STRING ] [ "layout" IDENT ] { policyWord } "{" { endpoint } "}" ;
     /// endpoint  = ( "get" | "post" | "put" | "delete" | "patch" ) [ IDENT ] STRING [ "async" ] lambdaParameters "=>" ( block [ ";" ] | expression ";" ) ;
     /// A named endpoint (<c>get Lot "/lots/{id:int}" …</c>) has a route function in <c>&lt;Name&gt;Routes</c>, which links to it.
-    /// Routes are written as ASP.NET Core documents them: <c>"/users/{id}"</c> is a route parameter, not interpolation.
+    /// Routes use ASP.NET Core's route syntax: <c>"/users/{id}"</c> is a route parameter, not interpolation.
     /// </summary>
     private static IEnumerable<DeclarationSyntax> Endpoints(PluginParser p)
     {

@@ -50,18 +50,18 @@ fn Total<T: Convert<int>>(items: List<T>) => int {
 
 fn Main() {
     let c = Celsius(21.5);
-    Print(c.Convert());
-    Print(c.Describe());
+    PrintLine(c.Convert());
+    PrintLine(c.Describe());
 
     // A generic trait is a type too.
     let converters: List<Convert<string>> = [c, Box("boxed")];
     for converter in converters {
-        Print(converter.Describe());
+        PrintLine(converter.Describe());
     }
 
     let wallet = [Money(250), Money(1200), Money(75)];
-    Print(Largest(wallet));
-    Print(Total(wallet));
-    Print(Total([Box(1), Box(2), Box(3)]));
-    Print(Money(5).IsLessThan(Money(6)));
+    PrintLine(Largest(wallet));
+    PrintLine(Total(wallet));
+    PrintLine(Total([Box(1), Box(2), Box(3)]));
+    PrintLine(Money(5).IsLessThan(Money(6)));
 }

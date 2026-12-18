@@ -60,23 +60,23 @@ fn Bucket(pair: (int, int?)) => string = match pair {
 
 fn Main() {
     let names: List<string> = ["ann", "bob", "cy"];
-    Print(IndexOf(names, "bob"));
-    Print(IndexOf([Circle(1.0), Circle(2.0)], Circle(2.0)));
-    Print(IndexOf([1, 2, 3], 7));
+    PrintLine(IndexOf(names, "bob"));
+    PrintLine(IndexOf([Circle(1.0), Circle(2.0)], Circle(2.0)));
+    PrintLine(IndexOf([1, 2, 3], 7));
 
-    Print(Same(Circle(1.0), Circle(1.0)));
-    Print(Same(Circle(1.0), Square(1.0)));
+    PrintLine(Same(Circle(1.0), Circle(1.0)));
+    PrintLine(Same(Circle(1.0), Square(1.0)));
     let shape: Shape = Square(2.0);
-    Print(shape == Square(2.0));
-    Print(shape != Square(3.0));
+    PrintLine(shape == Square(2.0));
+    PrintLine(shape != Square(3.0));
 
-    Print(FirstSquareAbove(50));
+    PrintLine(FirstSquareAbove(50));
 
-    Print(Describe(Event.Click(3, 3)));
-    Print(Describe(Event.Touch(1, 5)));
-    Print(Describe(Event.Key(13)));
+    PrintLine(Describe(Event.Click(3, 3)));
+    PrintLine(Describe(Event.Touch(1, 5)));
+    PrintLine(Describe(Event.Key(13)));
 
-    Print(Bucket((0, 9)));
-    Print(Bucket((4, null)));
-    Print(Bucket((2, 3)));
+    PrintLine(Bucket((0, 9)));
+    PrintLine(Bucket((4, null)));
+    PrintLine(Bucket((2, 3)));
 }

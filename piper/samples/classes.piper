@@ -87,37 +87,37 @@ fn Main() {
     let bob = Account("Bob", 0m);
     ada.Deposit(25m);
     ada.Transfer(bob, 50m);
-    Print(ada);
-    Print(bob);
-    Print(ada.History());
+    PrintLine(ada);
+    PrintLine(bob);
+    PrintLine(ada.History());
     try {
         bob.Withdraw(80m);
     } catch (e: InsufficientFunds) {
-        Print($"{e.Message} (by {e.shortBy})");
+        PrintLine($"{e.Message} (by {e.shortBy})");
     }
 
     // The same object, not a copy.
     let alias = bob;
     alias.Deposit(1m);
-    Print(bob.Balance);
+    PrintLine(bob.Balance);
 
     let shapes: List<Shape> = [Rect(2.0, 3.0), Circle(1.0)];
     for shape in shapes {
-        Print($"{shape.Describe()}, {Corners(shape)} corners");
+        PrintLine($"{shape.Describe()}, {Corners(shape)} corners");
         if shape is r: Rect {
-            Print($"  a rect of area {r.Area()}");
+            PrintLine($"  a rect of area {r.Area()}");
         }
     }
     let first = (Rect)shapes[0];      // a cast throws InvalidCastException if it isn't one
-    Print(first.Area());
+    PrintLine(first.Area());
 
     let names = UpperCaseList();
     names.Add("ada");
     names.Add("bob");
-    Print(string.Join(" ", names));
+    PrintLine(string.Join(" ", names));
 
     let stack = Stack<int>();
     stack.Push(1);
     stack.Push(2);
-    Print(stack.Pop());
+    PrintLine(stack.Pop());
 }

@@ -59,7 +59,7 @@ public class LoggingTests
                 log.LogInformation($"Counted {Counted(counter, 5)} and {quantity} and {quantity}");
                 log.LogDebug($"Skipped {Counted(counter, 6)}");
                 log.LogInformation("plain");
-                Print($"evaluated {counter.evaluated}");
+                PrintLine($"evaluated {counter.evaluated}");
             }
             """);
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));

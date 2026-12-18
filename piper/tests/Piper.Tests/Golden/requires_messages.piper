@@ -25,11 +25,11 @@ record Plain(count: int) requires count >= 0;
 
 fn Show(make: () => string) {
     try {
-        Print(make());
+        PrintLine(make());
     } catch (e: PiperContractException) {
-        Print($"{e.Message} [field {e.Field ?? "none"}; {e.Condition}]");
+        PrintLine($"{e.Message} [field {e.Field ?? "none"}; {e.Condition}]");
     } catch (e: ArgumentException) {
-        Print(e.Message);
+        PrintLine(e.Message);
     }
 }
 
@@ -49,6 +49,6 @@ fn Main() {
     try {
         JsonSerializer.Deserialize<Bid>("""{"lot":1,"amount":-2}""");
     } catch (e: JsonException) {
-        Print($"JSON: {e.Message}");
+        PrintLine($"JSON: {e.Message}");
     }
 }

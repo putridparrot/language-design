@@ -39,25 +39,25 @@ async fn Numbers() => IAsyncEnumerable<int> {
 }
 
 async fn Main() {
-    Print(FindPair([3, 8, 1, 5], 9));
-    Print(FirstOver(20));
+    PrintLine(FindPair([3, 8, 1, 5], 9));
+    PrintLine(FirstOver(20));
     rows: for row in 1..4 {
         for col in 1..4 {
             if col > row { continue rows; }
             if row == 4 { break rows; }
-            Print($"{row}:{col}");
+            PrintLine($"{row}:{col}");
         }
     }
     stream: await for n in Numbers() {
         for m in [10, 20] {
             if n == 2 { break stream; }
-            Print(n * m);
+            PrintLine(n * m);
         }
     }
     mut tries = 0;
     again: while tries < 10 {
         tries += 1;
-        defer { Print($"finished try {tries}"); }
+        defer { PrintLine($"finished try {tries}"); }
         for x in [1, 2] {
             if tries == 2 { break again; }
             if x == 1 { continue again; }

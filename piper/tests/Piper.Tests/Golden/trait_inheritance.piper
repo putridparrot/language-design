@@ -45,7 +45,7 @@ extend Version: Ordered<Version> {
 
 fn GreetAll(people: List<Person>) {
     for p in people {
-        Print(p.Introduce());
+        PrintLine(p.Introduce());
     }
 }
 
@@ -64,18 +64,18 @@ fn Earliest<T: Ordered<T>>(items: List<T>) => T {
 
 fn Main() {
     let ada = Employee("Ada", 36);
-    Print(ada.Introduce());
-    Print(ada.Shout());
-    Print(Label(ada));
+    PrintLine(ada.Introduce());
+    PrintLine(ada.Shout());
+    PrintLine(Label(ada));
 
     // A Person converts to each of its parents.
     let named: Named = ada;
     let person: Person = ada;
     let aged: Aged = person;
-    Print($"{named.Name()} {aged.Age()}");
+    PrintLine($"{named.Name()} {aged.Age()}");
     GreetAll([ada, Employee("Grace", 45)]);
 
     let versions = [Version(2, 1), Version(1, 9), Version(1, 10)];
-    Print(Earliest(versions));
-    Print(Version(1, 0).NotAfter(Version(1, 0)));
+    PrintLine(Earliest(versions));
+    PrintLine(Version(1, 0).NotAfter(Version(1, 0)));
 }

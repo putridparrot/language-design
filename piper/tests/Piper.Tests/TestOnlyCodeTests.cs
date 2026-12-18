@@ -34,8 +34,8 @@ public class TestOnlyCodeTests
 
         fn Main() {
             let order = Order(1, 10m);
-            Print(Total([order]));
-            Print(order.Describe());
+            PrintLine(Total([order]));
+            PrintLine(order.Describe());
         }
 
         test "totals" {

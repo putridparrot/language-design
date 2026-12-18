@@ -55,9 +55,9 @@ fn Total<T: Shape>(items: List<T>) => double {
 fn Main() {
     let shapes: List<Shape> = [Circle(1.0), Square(2.0), Plot(2.0, 3.0), 3];
     for shape in shapes {
-        Print(shape.Describe());
+        PrintLine(shape.Describe());
     }
     let sides: List<int> = [2, 3];
-    Print($"{Total(sides)} {Total([Square(1.0), Square(2.0)])}");
-    Print($"{4.IsEven} {7.IsEven} {int.Answer} {Circle(1.5).Diameter}");
+    PrintLine($"{Total(sides)} {Total([Square(1.0), Square(2.0)])}");
+    PrintLine($"{4.IsEven} {7.IsEven} {int.Answer} {Circle(1.5).Diameter}");
 }

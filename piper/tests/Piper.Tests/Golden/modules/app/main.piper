@@ -12,14 +12,14 @@ extend Describe {
 fn Main() {
     let circle = Shape.Circle(Point(0.0, 0.0), 1.0);
     let rect = Geometry.Shape.Rect(Geometry.Point(1.0, 2.0), 3.0, 4.0);   // fully qualified also works
-    Print(circle.Describe());
-    Print(rect.Describe());
-    Print(circle.Shout());
+    PrintLine(circle.Describe());
+    PrintLine(rect.Describe());
+    PrintLine(circle.Shout());
 
     let shapes: List<Shape> = List();
     shapes.Add(circle);
     shapes.Add(rect);
     let totals = Totals(shapes.Count, Area(circle) + Geometry.Area(rect));
-    Print(totals);
-    Print(totals.area.Rounded());        // an extend method on a builtin, from another namespace
+    PrintLine(totals);
+    PrintLine(totals.area.Rounded());        // an extend method on a builtin, from another namespace
 }

@@ -18,7 +18,7 @@ piper run hello.piper
 
 ```piper
 fn Main() {
-    Print("Hello from Piper");
+    PrintLine("Hello from Piper");
 }
 ```
 
@@ -48,7 +48,7 @@ fn Greet(name: string, times: int) => string {
   the bitwise ones (`&`, `|`, `^`, `~`, `<<`, `>>`, which also combine .NET flags enums).
 - `break` and `continue` leave or go round the innermost loop; label an outer one to name it instead:
   `outer: for row in grid { for cell in row { if cell == 0 { break outer; } } }`.
-- `Print` writes a value and a newline, using its C# `ToString`.
+- `PrintLine` writes a value and a newline, and `Print` the value alone (C#'s `Console.WriteLine` and `Console.Write`), using its C# `ToString`.
 
 ## Records and enums
 
@@ -102,10 +102,10 @@ fn Find(names: List<string>, prefix: string) => string? {
 }
 
 let found = Find(names, "Gr");
-Print(found ?? "nobody");                      // ?? and ?. work as in C#
-Print(found?.Length ?? 0);
-if found is Some(name) { Print($"found {name}"); }
-if found is not null { Print("found one"); }
+PrintLine(found ?? "nobody");                  // ?? and ?. work as in C#
+PrintLine(found?.Length ?? 0);
+if found is Some(name) { PrintLine($"found {name}"); }
+if found is not null { PrintLine("found one"); }
 
 mut cache: string? = null;
 cache ??= Load();                              // only calls Load when cache has no value
@@ -255,7 +255,7 @@ let grid = double[3, 3];                       // C#'s new double[3, 3]
 let add = (a: int, b: int) => a + b;           // a Func<int, int, int>
 let ages = ["Ada": 36];                        // a Dictionary<string, int>, as Swift writes one
 ages["Alan"] = 41;
-for (name, age) in ages { Print($"{name} is {age}"); }
+for (name, age) in ages { PrintLine($"{name} is {age}"); }
 ```
 
 Function types are written `(int, int) => int` and are .NET delegates, so lambdas go straight into LINQ and any
@@ -288,7 +288,7 @@ async fn PageLength(client: HttpClient, url: string) => Task<int> {
 
 async fn Main() {
     using let client = HttpClient();
-    Print(await PageLength(client, "https://example.com"));
+    PrintLine(await PageLength(client, "https://example.com"));
 }
 ```
 
@@ -304,7 +304,7 @@ fn Evens() => IEnumerable<int> {
     }
 }
 
-Print(string.Join(", ", Evens().Take(5)));   // 0, 2, 4, 6, 8
+PrintLine(string.Join(", ", Evens().Take(5)));   // 0, 2, 4, 6, 8
 ```
 
 ## Tuples
@@ -314,7 +314,7 @@ fn Divide(a: int, b: int) => (quotient: int, remainder: int) = (a / b, a % b);
 
 let (q, r) = Divide(17, 5);                    // deconstruction, as C#'s var (q, r) = …
 let result = Divide(9, 2);
-Print(result.quotient);
+PrintLine(result.quotient);
 ```
 
 ## Calling .NET
@@ -332,7 +332,7 @@ using let reader = File.OpenText("notes.txt");   // disposed at the end of the b
 while reader.ReadLine() is Some(line) {
     builder.Append(line.Length).Append(' ');
 }
-Print(builder.ToString());
+PrintLine(builder.ToString());
 ```
 
 Attributes work as in C#, on declarations, fields and parameters. A record field's attribute goes on the property, so
@@ -344,7 +344,7 @@ using System.Text.Json.Serialization;
 
 record Person([JsonPropertyName("first_name")] first: string, age: int);
 
-Print(JsonSerializer.Serialize(Person("Ada", 36)));   // {"first_name":"Ada","age":36}
+PrintLine(JsonSerializer.Serialize(Person("Ada", 36)));   // {"first_name":"Ada","age":36}
 ```
 
 ## Named arguments, defaults and let … else
@@ -445,7 +445,7 @@ Reference the `Piper.Build` package and a project compiles its `.piper` files al
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="Piper.Build" Version="1.0.0" />
+  <PackageReference Include="PiperLang.Build" Version="0.1.0" />
 </ItemGroup>
 ```
 

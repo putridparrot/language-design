@@ -123,26 +123,26 @@ fn Main() {
     ada.Deposit(5m);
     ada.Deposit(1m);
     ada.Name = "  Ada Lovelace ";
-    Print($"{ada.Name}: {ada.Balance}, {ada.Deposits} deposits, overdrawn {ada.IsOverdrawn}");
-    Print(ada.Describe());
-    Print($"{Account.Opened} opened");
+    PrintLine($"{ada.Name}: {ada.Balance}, {ada.Deposits} deposits, overdrawn {ada.IsOverdrawn}");
+    PrintLine(ada.Describe());
+    PrintLine($"{Account.Opened} opened");
 
     let shapes: List<Shape> = [Square(2.0), Circle(1.0)];
     for shape in shapes {
-        Print(shape.Describe());
+        PrintLine(shape.Describe());
     }
 
     let zeros = Zeros(10L);
     let buffer = byte[4];
-    Print($"read {zeros.Read(buffer, 0, 4)}, now at {zeros.Position} of {zeros.Length}");
+    PrintLine($"read {zeros.Read(buffer, 0, 4)}, now at {zeros.Position} of {zeros.Length}");
     zeros.Position = 8L;
-    Print($"read {zeros.Read(buffer, 0, 4)}, now at {zeros.Position}");
+    PrintLine($"read {zeros.Read(buffer, 0, 4)}, now at {zeros.Position}");
 
     let done: IAsyncResult = Done();
-    Print($"completed {done.IsCompleted}, state {done.AsyncState is None}");
+    PrintLine($"completed {done.IsCompleted}, state {done.AsyncState is None}");
     let countdown: IReadOnlyCollection<int> = Countdown(3);
-    Print($"{countdown.Count}: {string.Join(", ", countdown)}");
+    PrintLine($"{countdown.Count}: {string.Join(", ", countdown)}");
     let data: IExtensibleDataObject = Extensible();
     data.ExtensionData = None;
-    Print(data.ExtensionData is None);
+    PrintLine(data.ExtensionData is None);
 }

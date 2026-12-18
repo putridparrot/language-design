@@ -64,28 +64,28 @@ public class EventStoreTests
                     let options = DbContextOptionsBuilder().UseSqlite(connection).Options;
 
                     let first = Tally.Spawn(await DatabaseEventStore.OpenAsync(options), "visits");
-                    Print(await first.Add(2));
-                    Print(await first.Add(5));
+                    PrintLine(await first.Add(2));
+                    PrintLine(await first.Add(5));
                     await first.Stop();
 
                     // As a new process would: a new store on the same database.
                     let store = await DatabaseEventStore.OpenAsync(options);
                     let again = Tally.Spawn(store, "visits");
-                    Print(await again.Total());
-                    Print(await Tally.Spawn(store, "other").Total());
+                    PrintLine(await again.Total());
+                    PrintLine(await Tally.Spawn(store, "other").Total());
 
                     // Two actors writing one stream: the second's save is refused, and saves nothing.
                     let rival = Tally.Spawn(store, "visits");
-                    Print(await rival.Total());
-                    Print(await again.Add(1));
-                    try { await rival.Add(100); } catch (e: EventStreamConflictException) { Print("conflict"); }
-                    Print(await Tally.Spawn(store, "visits").Total());
+                    PrintLine(await rival.Total());
+                    PrintLine(await again.Add(1));
+                    try { await rival.Add(100); } catch (e: EventStreamConflictException) { PrintLine("conflict"); }
+                    PrintLine(await Tally.Spawn(store, "visits").Total());
 
                     // Its snapshot, after two events (the third came since), which a new actor restores before
                     // replaying the third.
                     match await store.LoadSnapshotAsync("Tally/visits") {
-                        Some(kept) => Print($"snapshot after {kept.Version}: {kept.State}"),
-                        None => Print("no snapshot"),
+                        Some(kept) => PrintLine($"snapshot after {kept.Version}: {kept.State}"),
+                        None => PrintLine("no snapshot"),
                     }
                     // A database whose events were kept before snapshots gains their table as it's opened.
                     {
@@ -96,8 +96,8 @@ public class EventStoreTests
                         command.ExecuteNonQuery();
                     }
                     let reopened = await DatabaseEventStore.OpenAsync(options);
-                    Print(await Tally.Spawn(reopened, "visits").Add(2));
-                    Print(await reopened.LoadSnapshotAsync("Tally/visits") is Some(_));
+                    PrintLine(await Tally.Spawn(reopened, "visits").Add(2));
+                    PrintLine(await reopened.LoadSnapshotAsync("Tally/visits") is Some(_));
                 }
                 """, "main.piper")],
                 new CompilationOptions { Plugins = Plugins.Value.Plugins, References = Plugins.Value.References });
@@ -129,8 +129,8 @@ public class EventStoreTests
             fn Main() {
                 let counts = Dictionary<string, int>();
                 counts["tea"] = 3;
-                Print(counts.GetValueOrDefault("tea"));
-                Print(counts.GetValueOrDefault("coffee"));
+                PrintLine(counts.GetValueOrDefault("tea"));
+                PrintLine(counts.GetValueOrDefault("coffee"));
             }
             """, "main.piper")],
             new CompilationOptions { Plugins = Plugins.Value.Plugins, References = Plugins.Value.References });
@@ -180,20 +180,20 @@ public class EventStoreTests
                 async fn Main() {
                     let file = "{ \"Events\": { \"Provider\": \"sqlite\", \"Connection\": \"Data Source={{path.Replace("\\", "/")}};Pooling=False\" } }";
                     let first = Tally.Spawn(Store(file), "visits");
-                    Print(await first.Add(2));
+                    PrintLine(await first.Add(2));
                     await first.Stop();
-                    Print(await Tally.Spawn(Store(file), "visits").Add(3));
+                    PrintLine(await Tally.Spawn(Store(file), "visits").Add(3));
 
-                    Print(Store("{}") is _: MemoryEventStore);
+                    PrintLine(Store("{}") is _: MemoryEventStore);
                     try {
                         Store("{ \"Events\": { \"Provider\": \"floppy\" } }");
                     } catch (e: ProviderException) {
-                        Print(e.Message);
+                        PrintLine(e.Message);
                     }
                     try {
                         Store("{ \"Events\": { \"Provider\": \"sqlite\" } }");
                     } catch (e: ProviderException) {
-                        Print(e.Message);
+                        PrintLine(e.Message);
                     }
                 }
                 """, "main.piper")],

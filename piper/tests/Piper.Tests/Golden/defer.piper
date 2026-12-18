@@ -3,7 +3,7 @@
 using System.Collections.Generic;
 
 fn Log(message: string) {
-    Print(message);
+    PrintLine(message);
 }
 
 // Deferred code runs after the block's value is computed, and on every exit path.
@@ -38,8 +38,8 @@ fn Main() {
         Log("body");
     }
 
-    Print(Compute(5));
-    Print(Compute(-1));
+    PrintLine(Compute(5));
+    PrintLine(Compute(-1));
 
     try {
         Risky(true);
@@ -64,14 +64,14 @@ fn Main() {
         defer counter += 10;
         counter * 100
     };
-    Print($"{value} {counter}");
+    PrintLine($"{value} {counter}");
 
     // Temporaries never clash with each other or with your names.
     let result = { defer Log("a"); 1 };
     let other = { defer Log("b"); 2 };
-    Print(result + other);
+    PrintLine(result + other);
 
     for n in Numbers() {
-        Print(n);
+        PrintLine(n);
     }
 }

@@ -1,12 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    The Piper.Build package: a project that references it compiles its .piper files as part of its build. It holds
-    MSBuild logic (build/Piper.Build.targets) and the compiler itself (tools/). The compiled code needs Piper.Runtime,
+    The PiperLang.Build package: a project that references it compiles its .piper files as part of its build. It holds
+    MSBuild logic (build/Piper.Build.targets, packed as build/PiperLang.Build.targets) and the compiler itself (tools/). The compiled code needs Piper.Runtime,
     so that is a package dependency, which flows on to anything that uses the project.
   -->
   <PropertyGroup>
-    <PackageId>Piper.Build</PackageId>
+    <PackageId>PiperLang.Build</PackageId>
     <Description>Compiles a project's .piper files with its C#, so a .NET project can be written partly or wholly in Piper.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <IncludeBuildOutput>false</IncludeBuildOutput>
@@ -21,7 +21,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="build\Piper.Build.targets" Pack="true" PackagePath="build\" />
+    <!-- NuGet imports build\<PackageId>.targets, so it's packed under the package's ID. -->
+    <None Include="build\Piper.Build.targets" Pack="true" PackagePath="build\PiperLang.Build.targets" />
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 

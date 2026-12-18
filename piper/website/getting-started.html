@@ -64,7 +64,7 @@ fn Greeting(name: string) => string = $"Hello, {name}!";
 
 fn Main(args: string[]) {
     let name = args.Length > 0 ? args[0] : "world";
-    Print(Greeting(name));
+    PrintLine(Greeting(name));
 }
 
 test "greets by name" {
@@ -79,7 +79,7 @@ test "greets by name" {
   <li><code>= expression;</code> is a one-expression body. A body in braces returns its last expression.</li>
   <li><code>let</code> declares a value that can't be reassigned (<code>mut</code> declares one that can).</li>
   <li><code>$"…"</code> interpolates, as in C#. A plain <code>"…"</code> string keeps braces as text.</li>
-  <li><code>Print</code> writes a value and a newline.</li>
+  <li><code>PrintLine</code> writes a value and a newline; <code>Print</code> writes it without one, as C#'s <code>Console.WriteLine</code> and <code>Console.Write</code>.</li>
   <li><code>Main</code> is the entry point. It can take <code>args: string[]</code>, and can be <code>async</code>.</li>
 </ul>
 
@@ -197,7 +197,7 @@ private fn Square(x: double) => double = x * x;
 using Geometry;
 
 fn Main() {
-    Print(Distance(Point(0.0, 0.0), Point(3.0, 4.0)));    // 5
+    PrintLine(Distance(Point(0.0, 0.0), Point(3.0, 4.0)));    // 5
 }
 </code></pre>
 

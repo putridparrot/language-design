@@ -7,20 +7,20 @@ using System.Net;
 fn Main() {
     let names = [None, None, Some("ada")];
     for name in names {
-        Print(name ?? "nobody");
+        PrintLine(name ?? "nobody");
     }
     let counts = [[1, 2], [], [3]];
-    Print(counts.Select(c => c.Count).Sum());
+    PrintLine(counts.Select(c => c.Count).Sum());
     let parsed: Result<int, string> = Ok(1);
     let results = [Err("no"), parsed, Ok(3)];
-    Print(results.Count(r => r is Ok(_)));
+    PrintLine(results.Count(r => r is Ok(_)));
     let steps = [(x: int) => x + 1, x => x * 2];
-    Print(steps.Aggregate(5, (total, step) => step(total)));
+    PrintLine(steps.Aggregate(5, (total, step) => step(total)));
 
     // `[return: NotNullIfNotNull]`: given a value, .NET returns one, so these are plain strings, not Options.
     let decoded: string = WebUtility.HtmlDecode("fish &amp; chips");
     let file: string = Path.GetFileName("photos/clock.jpg");
-    Print($"{decoded}, {file}");
+    PrintLine($"{decoded}, {file}");
     let missing: string? = None;
-    Print(WebUtility.HtmlDecode(missing) ?? "none");
+    PrintLine(WebUtility.HtmlDecode(missing) ?? "none");
 }

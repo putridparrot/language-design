@@ -77,19 +77,19 @@ fn Main() {
     let names = Names();
     names.AddTwice("ada");
     names.Shout();
-    Print($"{names.Name()}: {names.Count} items, {names[1]}, first {names.First()}, latest {names.Latest ?? "-"}");
-    Print(names.Describe(names[0]));
+    PrintLine($"{names.Name()}: {names.Count} items, {names[1]}, first {names.First()}, latest {names.Latest ?? "-"}");
+    PrintLine(names.Describe(names[0]));
     names.lastAdded = Some("bob");
-    Print(names.lastAdded ?? "-");
+    PrintLine(names.lastAdded ?? "-");
 
     let grid = Grid();
     grid.AddPair(1, 2);
     grid.AddPair(3, 4);
-    Print($"{grid.Name()}: {grid.Describe(grid[1])}, sum {grid.Sum()}");
-    Print($"{Repository<string>.Made()} strings, {Repository<List<int>>.Made()} lists");
+    PrintLine($"{grid.Name()}: {grid.Describe(grid[1])}, sum {grid.Sum()}");
+    PrintLine($"{Repository<string>.Made()} strings, {Repository<List<int>>.Made()} lists");
 
     let ints = Ints();
     ints.AddAll([5, 6, 7]);
     ints.Add(8);
-    Print($"{ints.Count} ints, {ints[0]}..{ints[ints.Count - 1]}, total {ints.Total()}");
+    PrintLine($"{ints.Count} ints, {ints[0]}..{ints[ints.Count - 1]}, total {ints.Total()}");
 }

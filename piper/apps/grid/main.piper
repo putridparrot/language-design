@@ -39,7 +39,7 @@ async fn Coordinate(options: Options) => Task<int> {
     let node = await PiperNode.StartAsync(options.host, options.port ?? 8000);
     let jobs = Jobs.Spawn(node, "jobs", EventStore(), "grid");
     let url = HttpUrl(options);
-    Print($"Coordinator {node.Address}, dashboard on {url}");
+    PrintLine($"Coordinator {node.Address}, dashboard on {url}");
     await GridServer(jobs, url).RunAsync();
     await node.StopAsync();
     0
@@ -49,7 +49,7 @@ async fn Coordinate(options: Options) => Task<int> {
 async fn Worker(options: Options) => Task<int> {
     let node = await PiperNode.StartAsync(options.host, options.port ?? 0);
     let name = options.name ?? $"{Environment.MachineName.ToLowerInvariant()}:{node.Address.Split(':')[^1]}";
-    Print($"Worker {name} ({options.workers} at once) at {node.Address}, asking {options.coordinator}");
+    PrintLine($"Worker {name} ({options.workers} at once) at {node.Address}, asking {options.coordinator}");
     await WorkerNode(node, options, name).RunAsync();
     await node.StopAsync();
     0
@@ -74,7 +74,7 @@ async fn Everything(options: Options) => Task<int> {
             scope.Start { stop => RunWorkers(worker, node.Address, $"worker-{i}", 1, stop) }
         }
         let url = HttpUrl(options);
-        Print($"Coordinator {node.Address} and three workers; dashboard on {url}");
+        PrintLine($"Coordinator {node.Address} and three workers; dashboard on {url}");
         await GridServer(jobs, url).RunAsync();
         scope.Cancel();
     }

@@ -12,6 +12,6 @@ extend Shelf {
 }
 
 fn Main() {
-    Print(Catalog().Products());
-    Print(Shelf("bolt").Label());
+    PrintLine(Catalog().Products());
+    PrintLine(Shelf("bolt").Label());
 }

@@ -67,7 +67,7 @@ cd language-design/piper
 
 <pre><code class="lang-shell">
 dotnet pack src/Piper.Cli -c Release -o artifacts
-dotnet tool install -g Piper --add-source artifacts
+dotnet tool install -g PiperLang --add-source artifacts
 </code></pre>
 
 <p>Global .NET tools go into <code>~/.dotnet/tools</code> (<code>%USERPROFILE%\.dotnet\tools</code> on Windows), which
@@ -83,13 +83,13 @@ nothing else to install for them.</p>
 <h3>Updating</h3>
 
 <p>The installed tool is a copy of the compiler as it was when you packed it. After pulling new changes, pack again
-and update. Each local pack is numbered newer than the last (for example <code>1.0.0.463511</code>), so the update
+and update. Each local pack is numbered newer than the last (for example <code>0.1.0.463511</code>), so the update
 always takes it:</p>
 
 <pre><code class="lang-shell">
 git pull
 dotnet pack src/Piper.Cli -c Release -o artifacts
-dotnet tool update -g Piper --add-source artifacts
+dotnet tool update -g PiperLang --add-source artifacts
 </code></pre>
 
 <div class="note"><p>Close VS Code before updating. Its language server is the installed tool, and while it runs, the
@@ -98,7 +98,7 @@ tool's files are locked.</p></div>
 <h3>Uninstalling</h3>
 
 <pre><code class="lang-shell">
-dotnet tool uninstall -g Piper
+dotnet tool uninstall -g PiperLang
 </code></pre>
 
 <h2>Set up VS Code</h2>
@@ -112,7 +112,7 @@ completion, go to definition, rename, quick fixes and an outline. It also runs, 
 cd editors/vscode
 npm install
 npx @vscode/vsce package
-code --install-extension piper-language-1.0.0.vsix
+code --install-extension piper-language-0.1.0.vsix
 cd ../..
 </code></pre>
 
@@ -181,7 +181,7 @@ dotnet nuget add source "$(pwd)/packages" --name piper-local
 
 <pre><code class="lang-xml">
 &lt;ItemGroup&gt;
-  &lt;PackageReference Include="Piper.Build" Version="1.0.0" /&gt;
+  &lt;PackageReference Include="PiperLang.Build" Version="0.1.0" /&gt;
 &lt;/ItemGroup&gt;
 </code></pre>
 

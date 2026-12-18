@@ -81,7 +81,7 @@ public class OpenApiPluginTests
             await app.StartAsync();
             using let client = HttpClient();
             client.BaseAddress = Uri(app.Urls.First());
-            Print(await client.GetStringAsync("/openapi/v1.json"));
+            PrintLine(await client.GetStringAsync("/openapi/v1.json"));
             await app.StopAsync();
         }
         """";

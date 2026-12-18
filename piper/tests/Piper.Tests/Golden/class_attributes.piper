@@ -38,6 +38,6 @@ class Customer(id: int, name: string) {
 fn Main() {
     let customer = Customer(7, "Ada");
     customer.OrderCount = 3;
-    Print(JsonSerializer.Serialize(customer));
-    Print(customer[2]);
+    PrintLine(JsonSerializer.Serialize(customer));
+    PrintLine(customer[2]);
 }

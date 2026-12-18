@@ -6,20 +6,20 @@ fn Main() {
     let queue = ConcurrentQueue<int>([1, 2, 3, 4]);
     let running = true;
     while running && queue.TryDequeue(out let n) {
-        Print(n);
+        PrintLine(n);
         if n == 2 { break; }
     }
     if running && queue.TryDequeue(out let n) {
-        Print($"then {n}");
+        PrintLine($"then {n}");
     }
     if !running || !queue.TryDequeue(out let m) {
-        Print("none");
+        PrintLine("none");
     } else {
-        Print($"or {m}");
+        PrintLine($"or {m}");
     }
     if running && queue.TryDequeue(out let last) {
-        Print(last);
+        PrintLine(last);
     } else {
-        Print("empty");
+        PrintLine("empty");
     }
 }

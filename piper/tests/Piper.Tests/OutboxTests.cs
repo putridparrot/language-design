@@ -108,22 +108,22 @@ public class OutboxTests
                 let bus = Bus(transport);
 
                 await Place(bus, 1, 25m);
-                Print(transport.Sent.Count);                 // nothing sent yet: saved, waiting
-                Print(await Waiting());
+                PrintLine(transport.Sent.Count);                 // nothing sent yet: saved, waiting
+                PrintLine(await Waiting());
 
                 let relay = bus.Relay(DatabaseOutbox.Store(() => Open()), OutboxOptions() { Background: false });
-                Print(await relay.FlushAsync());
-                Print(string.Join(", ", transport.Sent.Select(e => $"{e.Type} to {e.Destination}")));
-                Print(await Waiting());
+                PrintLine(await relay.FlushAsync());
+                PrintLine(string.Join(", ", transport.Sent.Select(e => $"{e.Type} to {e.Destination}")));
+                PrintLine(await Waiting());
 
                 // The same order again: its row is refused, so neither is it placed nor are its messages sent.
                 try {
                     await Place(bus, 1, 99m);
                 } catch (e: DbUpdateException) {
-                    Print("refused");
+                    PrintLine("refused");
                 }
-                Print(await Waiting());
-                Print(await relay.FlushAsync());
+                PrintLine(await Waiting());
+                PrintLine(await relay.FlushAsync());
                 await relay.DisposeAsync();
             }
             """);
@@ -150,10 +150,10 @@ public class OutboxTests
                 let second = bus.Relay(DatabaseOutbox.Store(() => Open()), options);
                 await Task.WhenAll(first.FlushAsync(), second.FlushAsync());
                 let ids = transport.Sent.Select(e => e.Id).ToList();
-                Print(ids.Count);
-                Print(ids.Distinct().Count());
-                Print(first.Relayed + second.Relayed);
-                Print(await Waiting());
+                PrintLine(ids.Count);
+                PrintLine(ids.Distinct().Count());
+                PrintLine(first.Relayed + second.Relayed);
+                PrintLine(await Waiting());
                 await first.DisposeAsync();
                 await second.DisposeAsync();
             }
@@ -192,7 +192,7 @@ public class OutboxTests
                     await Task.Delay(20);
                 }
                 await transport.Idle();
-                Print(string.Join(", ", log.lines));
+                PrintLine(string.Join(", ", log.lines));
             }
             """);
         Assert.Equal("shipping 7\n", output);

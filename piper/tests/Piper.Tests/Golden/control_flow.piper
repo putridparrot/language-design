@@ -13,24 +13,24 @@ fn IsPrime(n: int) => bool {
 }
 
 fn Main() {
-    for i in 1..15 { Print(Fizzbuzz(i)); }
+    for i in 1..15 { PrintLine(Fizzbuzz(i)); }
 
     mut primes = "";
     for n in 0..<30 {
         if !IsPrime(n) { continue; }
         primes = primes + $"{n} ";
     }
-    Print(primes);
+    PrintLine(primes);
 
     mut steps = 0;
     while true {
         steps += 1;
         if steps == 5 { break; }
     }
-    Print($"stopped after {steps} steps");
+    PrintLine($"stopped after {steps} steps");
 
     let big: long = 3_000_000_000L;
     mut total = 0L;
     for k in 0L..<3L { total += big; }
-    Print(total);
+    PrintLine(total);
 }

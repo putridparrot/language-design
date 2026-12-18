@@ -70,17 +70,17 @@ public class ClusterMembershipTests
                 await first.JoinAsync("shop", "a");
                 await first.JoinAsync("shop", "b");
                 await first.JoinAsync("elsewhere", "c");
-                Print(string.Join(", ", await first.MembersAsync("shop")));
+                PrintLine(string.Join(", ", await first.MembersAsync("shop")));
                 await first.LeaveAsync("shop", "b");
-                Print(string.Join(", ", await first.MembersAsync("shop")));
+                PrintLine(string.Join(", ", await first.MembersAsync("shop")));
 
                 // Another process, opening the same database, sees the same members.
                 let second = await DatabaseClusterMembership.OpenAsync(options, lease);
-                Print(string.Join(", ", await second.MembersAsync("shop")));
+                PrintLine(string.Join(", ", await second.MembersAsync("shop")));
 
                 // a stops renewing (its process gone): once its lease runs out, it isn't listed.
                 await Task.Delay(TimeSpan.FromMilliseconds(900));
-                Print(string.Join(", ", await second.MembersAsync("shop")));
+                PrintLine(string.Join(", ", await second.MembersAsync("shop")));
             }
             """)));
 
@@ -106,8 +106,8 @@ public class ClusterMembershipTests
                 let fast = await DatabaseClusterMembership.OpenAsync(options, lease, Skewed(TimeSpan.FromHours(1)));
                 await slow.JoinAsync("shop", "slow");
                 await fast.JoinAsync("shop", "fast");
-                Print(string.Join(", ", await slow.MembersAsync("shop")));
-                Print(string.Join(", ", await fast.MembersAsync("shop")));
+                PrintLine(string.Join(", ", await slow.MembersAsync("shop")));
+                PrintLine(string.Join(", ", await fast.MembersAsync("shop")));
             }
             """)));
 
@@ -143,18 +143,18 @@ public class ClusterMembershipTests
                 let a = await Join(options);
                 let b = await Join(options);
                 let c = await Join(options);
-                Print(await Members(a, 3) && await Members(b, 3) && await Members(c, 3));
+                PrintLine(await Members(a, 3) && await Members(b, 3) && await Members(c, 3));
 
                 // b leaves: the others stop counting it, and its lease is gone.
                 await b.StopAsync();
-                Print(await Members(a, 2) && await Members(c, 2));
+                PrintLine(await Members(a, 2) && await Members(c, 2));
                 let reader = await DatabaseClusterMembership.OpenAsync(options);
-                Print(!(await reader.MembersAsync("shop")).Contains(b.Address));
-                Print((await reader.MembersAsync("shop")).Count);
+                PrintLine(!(await reader.MembersAsync("shop")).Contains(b.Address));
+                PrintLine((await reader.MembersAsync("shop")).Count);
 
                 // A node joining later finds them through the database too.
                 let d = await Join(options);
-                Print(await Members(d, 3) && await Members(a, 3));
+                PrintLine(await Members(d, 3) && await Members(a, 3));
                 await a.StopAsync();
                 await c.StopAsync();
                 await d.StopAsync();
@@ -178,15 +178,15 @@ public class ClusterMembershipTests
 
             fn Main() {
                 let chosen = Membership("10");
-                Print(chosen is _: DatabaseClusterMembership);
+                PrintLine(chosen is _: DatabaseClusterMembership);
                 match chosen {
-                    database: DatabaseClusterMembership => Print(database.Lease.TotalSeconds == 10),
-                    _ => Print(false),
+                    database: DatabaseClusterMembership => PrintLine(database.Lease.TotalSeconds == 10),
+                    _ => PrintLine(false),
                 }
                 try {
                     Membership("soon");
                 } catch (e: ProviderException) {
-                    Print(e.Message);
+                    PrintLine(e.Message);
                 }
             }
             """)));

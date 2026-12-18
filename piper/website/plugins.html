@@ -57,7 +57,7 @@ come as compiler plugins that add keywords, without changing the compiler.</p>
 
 <pre><code class="lang-piper">
 Repeat(3) { i =>              // Repeat(3, i => { … })
-    Print($"tick {i}");
+    PrintLine($"tick {i}");
 }
 
 Guarded {                     // Guarded(() => { … }): no parentheses when it's the only argument
@@ -157,8 +157,9 @@ concurrency {                            // runs each statement as a task, and w
 
 <h3>A web API</h3>
 
-<p>With <code>"plugins": ["services", "web"]</code> in <code>piper.json</code>. Routes are written as ASP.NET Core
-documents them; handler parameters come from the route, the query string or the registered services.
+<p>With <code>"plugins": ["services", "web"]</code> in <code>piper.json</code>. Routes use ASP.NET Core's route
+syntax, so in <code>"/users/{id}"</code> the <code>{id}</code> is a route parameter. A handler's parameters come from the
+route, the query string or the registered services.
 <code>piper new api --template web</code> starts a program like this.</p>
 
 <pre><code class="lang-piper">
@@ -211,7 +212,7 @@ actor Account(owner: string, opening: decimal) {
 async fn Main() {
     await using let account = Account.Spawn("Ada", 100m);
     account.Deposit(10m);
-    Print(await account.Withdraw(50m));
+    PrintLine(await account.Withdraw(50m));
 }
 </code></pre>
 
@@ -237,7 +238,142 @@ statemachine Turnstile {
 fn Main() {
     let gate = Turnstile();
     gate.Coin();
-    Print($"{gate.State}; can push: {gate.CanPush()}");   // Unlocked; can push: True
+    PrintLine($"{gate.State}; can push: {gate.CanPush()}");   // Unlocked; can push: True
+}
+</code></pre>
+
+<h3>Decorators</h3>
+
+<p>With <code>"plugins": ["aspects"]</code>. Each decorator is rewritten into ordinary code around the function at
+compile time, with no reflection or proxies at run time.</p>
+
+<pre><code class="lang-piper">
+using System;
+
+class Service {
+    mut calls = 0;
+
+    [Trace(Console.Out)]        // each call, with its arguments, and each return
+    [Retry(3, 100ms)]           // up to 3 attempts, 100 ms apart
+    fn Fetch(id: int) =&gt; string {
+        calls += 1;
+        if calls &lt; 3 { throw InvalidOperationException("service unavailable"); }
+        $"item {id}"
+    }
+}
+
+[Timed]                         // how long each call took, to standard error
+fn Sum(n: int) =&gt; long {
+    mut total = 0L;
+    for i in 1..n { total += i; }
+    total
+}
+</code></pre>
+
+<p><code>[Timeout(2s)]</code>, <code>[CircuitBreaker]</code> and <code>[Bulkhead]</code> work the same way, and
+<code>[Notify]</code> implements <code>INotifyPropertyChanged</code> on a class for data binding.</p>
+
+<h3>Configuration and databases</h3>
+
+<p>With <code>"plugins": ["config", "data"]</code>, and a package for the database's provider (SQLite here) under
+<code>"packages"</code> in <code>piper.json</code>.</p>
+
+<pre><code class="lang-piper">
+using System.Linq;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+
+config Store from "Store" {                       // read from appsettings.json, the environment, …
+    connection: string = "Data Source=:memory:";
+    bigOrder: decimal = 100m requires bigOrder &gt; 0m;
+}
+
+record Order(id: int, customer: string, total: decimal, note: string?);
+
+database Shop {                                   // an EF Core DbContext, with a DbSet per table
+    table Orders: Order key id index customer;
+}
+
+async fn Main() {
+    let settings = StoreFrom(ConfigurationManager());
+    using let shop = Shop(DbContextOptionsBuilder&lt;Shop&gt;().UseSqlite(settings.connection).Options);
+    await shop.Database.OpenConnectionAsync();
+    await shop.Database.EnsureCreatedAsync();
+    shop.Orders.Add(Order(1, "Ada", 150m, Some("gift wrap")));
+    await shop.SaveChangesAsync();
+
+    // LINQ, translated to SQL and run by the database.
+    let threshold = settings.bigOrder;
+    for order in await shop.Orders.Where(o =&gt; o.total &gt; threshold).ToListAsync() {
+        PrintLine($"{order.customer}: {order.total}");
+    }
+    // Or SQL, whose holes are parameters.
+    let name = "Ada";
+    PrintLine(await shop.Orders.Query(sql$"select * from Orders where customer = {name}").CountAsync());
+}
+</code></pre>
+
+<h3>Command-line options</h3>
+
+<p>With <code>"plugins": ["args"]</code>. <code>--help</code> lists the options, and a missing or mistyped one is
+reported before the program runs.</p>
+
+<pre><code class="lang-piper">
+args Options "Copies a folder, skipping files already there." {
+    source: string "The folder to copy from";
+    target: string "The folder to copy to";
+    dryRun: bool "List what would be copied, without copying";     // --dry-run
+    retries: int = 3 "Attempts for each file";
+}
+
+fn Main(args: string[]) {
+    let options = Options.FromArgs(args);
+    PrintLine($"{options.source} -&gt; {options.target}, dry run: {options.dryRun}");
+}
+</code></pre>
+
+<h3>Messaging</h3>
+
+<p>With <code>"plugins": ["messaging"]</code>. Commands go to one receiver and events to every subscriber, over the
+transport chosen by configuration: in memory locally, or a broker such as RabbitMQ. A handler's result decides what
+happens to the message.</p>
+
+<pre><code class="lang-piper">
+using Piper.Messaging;
+
+messages Orders {
+    command PlaceOrder(orderId: OrderId, quantity: int) queue "orders";
+    event OrderPlaced(orderId: OrderId, total: decimal) topic "order-events" key orderId;
+}
+
+consumer Billing(db: BillingDb) {
+    on OrderPlaced(e) {
+        if await AlreadyBilled(db, e.orderId) { return Handled.Done; }      // handlers are idempotent
+        match await Charge(e) {
+            Ok(_) =&gt; Handled.Done,
+            Err(Declined(reason)) =&gt; Handled.Reject(reason),                // dead-lettered: retrying won't help
+            Err(Unavailable) =&gt; Handled.RetryLater(30s),
+        }
+    }
+}
+</code></pre>
+
+<h3>Durable workflows</h3>
+
+<p>With <code>"plugins": ["workflows"]</code>. A workflow survives restarts by replaying its recorded steps, and the
+compiler checks that its code takes the same path each time it's replayed.</p>
+
+<pre><code class="lang-piper">
+workflow Fulfil(shop: Shop) {
+    start (order: Order) =&gt; Receipt {
+        activity payment = shop.Charge(order);       // run once; its result recorded, and replayed
+        timer 2days;                                 // a durable timer: survives restarts
+        activity shipped = shop.Shipped(order.id);
+        if !shipped {
+            activity shop.Refund(payment);
+        }
+        Receipt(order.id, payment, shipped)
+    }
 }
 </code></pre>
 

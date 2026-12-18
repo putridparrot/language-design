@@ -5,7 +5,7 @@ fn Greeting(name: string) => string = $"Hello, {name}!";
 
 fn Main(args: string[]) {
     let name = args.Length > 0 ? args[0] : "world";
-    Print(Greeting(name));
+    PrintLine(Greeting(name));
 }
 
 test "greets by name" {

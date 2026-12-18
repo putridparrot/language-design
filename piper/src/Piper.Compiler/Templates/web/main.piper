@@ -66,7 +66,7 @@ fn BuildApp() => WebApplication {
 async fn Main(args: string[]) {
     let port = Options.FromArgs(args).port;
     let app = BuildApp();
-    Print($"Serving on http://localhost:{port} (try /api/hello?name=Ada). Ctrl+C to stop.");
+    PrintLine($"Serving on http://localhost:{port} (try /api/hello?name=Ada). Ctrl+C to stop.");
     await app.RunAsync($"http://localhost:{port}");
 }
 

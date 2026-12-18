@@ -102,23 +102,23 @@ public class IdempotencyTests
                     let two = DatabaseIdempotency.Store(() => Open());
                     let lease = TimeSpan.FromMinutes(1);
 
-                    Print((await one.ClaimAsync("k", "a", lease)).State);
-                    Print((await two.ClaimAsync("k", "a", lease)).State);
-                    Print((await two.ClaimAsync("k", "b", lease)).State);
+                    PrintLine((await one.ClaimAsync("k", "a", lease)).State);
+                    PrintLine((await two.ClaimAsync("k", "a", lease)).State);
+                    PrintLine((await two.ClaimAsync("k", "b", lease)).State);
                     await one.CompleteAsync("k", IdempotentResponse(201, "application/json", "/issues/1", Encoding.UTF8.GetBytes("{}")), TimeSpan.FromHours(1));
                     let done = await two.ClaimAsync("k", "a", lease);
-                    Print(match done.Response {
+                    PrintLine(match done.Response {
                         Some(r) => $"{done.State} {r.Status} {r.Location ?? ""} {Encoding.UTF8.GetString(r.Body)}",
                         None => $"{done.State} with no response",
                     });
 
-                    Print((await one.ClaimAsync("failed", "a", lease)).State);
+                    PrintLine((await one.ClaimAsync("failed", "a", lease)).State);
                     await one.ReleaseAsync("failed");
-                    Print((await two.ClaimAsync("failed", "a", lease)).State);
+                    PrintLine((await two.ClaimAsync("failed", "a", lease)).State);
 
                     // A lease already up (a request whose pod died): the next request takes the key over.
-                    Print((await one.ClaimAsync("dead", "a", TimeSpan.FromSeconds(-5))).State);
-                    Print((await two.ClaimAsync("dead", "b", lease)).State);
+                    PrintLine((await one.ClaimAsync("dead", "a", TimeSpan.FromSeconds(-5))).State);
+                    PrintLine((await two.ClaimAsync("dead", "b", lease)).State);
                 }
                 """, "main.piper")],
                 new CompilationOptions { Plugins = Data.Value.Plugins, References = Data.Value.References });

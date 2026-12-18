@@ -11,34 +11,34 @@ fn MoveRight(p: Point, by: int) => Point = { ...p, x: p.x + by };
 fn Main() {
     let p = Point(1, 2);
     let q = { ...p, y: 5 };
-    Print($"{p} {q}");
+    PrintLine($"{p} {q}");
 
     // Several fields, and a field written alone takes the variable of that name.
     let x = 10;
     let y = 20;
-    Print({ ...p, x, y });
+    PrintLine({ ...p, x, y });
 
     // Nested: a copy of a line whose end point is itself a copy.
     let line = Line(Point(0, 0), Point(3, 4), "diagonal");
     let longer = { ...line, end: { ...line.end, x: 9 }, label: "stretched" };
-    Print(longer);
-    Print(line.end);
+    PrintLine(longer);
+    PrintLine(line.end);
 
     // Generic records keep their type arguments.
     let box = Box("apples", 3);
     let more = { ...box, count: box.count + 1 };
-    Print(more);
+    PrintLine(more);
 
     // A copy is equal to an equal record, as C# records are.
-    Print({ ...p } == p);
-    Print(MoveRight(p, 2) == Point(3, 2));
+    PrintLine({ ...p } == p);
+    PrintLine(MoveRight(p, 2) == Point(3, 2));
 
     // In lambdas and match arms.
     let points = [Point(1, 1), Point(2, 2)];
-    Print(string.Join(" ", System.Linq.Enumerable.Select(points, pt => { ...pt, y: 0 })));
+    PrintLine(string.Join(" ", System.Linq.Enumerable.Select(points, pt => { ...pt, y: 0 })));
     let flipped = match p {
         Point(a, b) if a < b => { ...p, x: b, y: a },
         _ => p,
     };
-    Print(flipped);
+    PrintLine(flipped);
 }

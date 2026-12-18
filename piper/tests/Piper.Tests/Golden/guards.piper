@@ -27,7 +27,7 @@ fn FirstBig(texts: string, limit: string) => int? {
         Some(_) => "under",
         None => "not a number",
     };
-    Print(label);
+    PrintLine(label);
     Some(label.Length)
 }
 
@@ -45,19 +45,19 @@ fn Greet(id: int, fallback: User?) => string {
 
 fn Main() {
     let log: System.Collections.Generic.List<int> = [];
-    Print(Describe(Some(7), log));
-    Print(Describe(Some(3), log));
-    Print(Describe(Some(-4), log));
-    Print(Describe(None, log));
-    Print($"the guard ran for {string.Join(",", log)}");
+    PrintLine(Describe(Some(7), log));
+    PrintLine(Describe(Some(3), log));
+    PrintLine(Describe(Some(-4), log));
+    PrintLine(Describe(None, log));
+    PrintLine($"the guard ran for {string.Join(",", log)}");
 
-    Print(FirstBig("12", "10"));
-    Print(FirstBig("5", "10"));
-    Print(FirstBig("12", "x"));
+    PrintLine(FirstBig("12", "10"));
+    PrintLine(FirstBig("5", "10"));
+    PrintLine(FirstBig("12", "x"));
 
-    Print(Greet(1, Some(User("Ada", None))));
-    Print(Greet(2, None));
-    Print(Greet(3, None));
+    PrintLine(Greet(1, Some(User("Ada", None))));
+    PrintLine(Greet(2, None));
+    PrintLine(Greet(3, None));
 
     // A while loop whose condition binds and then needs statements.
     mut queue = ["3", "4", "x", "5"];
@@ -65,5 +65,5 @@ fn Main() {
     while queue.Count > 0 && Parse(queue[0]) is Some(n) && { queue.RemoveAt(0); n < 10 } {
         total += n;
     }
-    Print($"{total} {queue.Count}");
+    PrintLine($"{total} {queue.Count}");
 }

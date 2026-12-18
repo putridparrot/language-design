@@ -80,13 +80,13 @@ public class SimulationTests
                 let first = PiperSimulation.Run(7, Scenario);
                 let again = PiperSimulation.Run(7, Scenario);
                 let other = PiperSimulation.Run(8, Scenario);
-                Print(first == again);
-                Print(first != other);
-                Print(first.Contains("totals 2,2,2,2,2,2,2,2, found down: True, after True"));
-                Print(first.Contains("sim:2: crashed"));
+                PrintLine(first == again);
+                PrintLine(first != other);
+                PrintLine(first.Contains("totals 2,2,2,2,2,2,2,2, found down: True, after True"));
+                PrintLine(first.Contains("sim:2: crashed"));
                 // Nothing left the simulation for a real thread, which would make runs differ.
-                Print(!first.Contains("outside the simulation"));
-                Print(clock.Elapsed.TotalSeconds < 20);
+                PrintLine(!first.Contains("outside the simulation"));
+                PrintLine(clock.Elapsed.TotalSeconds < 20);
             }
             """);
         Assert.Equal("True\nTrue\nTrue\nTrue\nTrue\nTrue\n", output);
@@ -125,7 +125,7 @@ public class SimulationTests
             }
 
             fn Main() {
-                Print(PiperSimulation.Run(3, Crash));
+                PrintLine(PiperSimulation.Run(3, Crash));
             }
             """);
         Assert.Equal("True True True 2\n", output);
@@ -175,10 +175,10 @@ public class SimulationTests
             fn Main() {
                 try {
                     PiperSimulation.Explore(50, Forgetful, 1);
-                    Print("held");
+                    PrintLine("held");
                 } catch (e: SimulationFailedException) {
-                    Print(e.Message.Contains("no answered visit is forgotten"));
-                    Print(e.Timeline.Count(line => line.Contains(": crashed") || line.Contains("cut off")));
+                    PrintLine(e.Message.Contains("no answered visit is forgotten"));
+                    PrintLine(e.Timeline.Count(line => line.Contains(": crashed") || line.Contains("cut off")));
                 }
             }
             """);
@@ -223,16 +223,16 @@ public class SimulationTests
             fn Main() {
                 try {
                     PiperSimulation.Explore(200, TwoSpenders, 1);
-                    Print("not found");
+                    PrintLine("not found");
                 } catch (e: SimulationFailedException) {
-                    Print(e.Message.Contains("overdrawn: -10"));
+                    PrintLine(e.Message.Contains("overdrawn: -10"));
                     try {
                         PiperSimulation.Run(e.Seed, TwoSpenders);
-                        Print("didn't repeat");
+                        PrintLine("didn't repeat");
                     } catch (again: SimulationFailedException) {
-                        Print($"repeated: {again.Message == e.Message}");
+                        PrintLine($"repeated: {again.Message == e.Message}");
                     }
-                    Print(e.Message.Contains($"PiperSimulation.Run({e.Seed}"));
+                    PrintLine(e.Message.Contains($"PiperSimulation.Run({e.Seed}"));
                 }
             }
             """);
@@ -298,9 +298,9 @@ public class SimulationTests
             fn Main() {
                 let unanswered = List<int>();
                 PiperSimulation.Explore(25, sim => Faults(sim, unanswered), 100);
-                Print("held");
+                PrintLine("held");
                 // The faults did something: some adds were made but their answers lost.
-                Print(unanswered.Sum() > 0);
+                PrintLine(unanswered.Sum() > 0);
             }
             """);
         Assert.Equal("held\nTrue\n", output);

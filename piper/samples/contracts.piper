@@ -26,16 +26,16 @@ fn Percent(part: long, whole: long) => double requires whole > 0, part >= 0, par
 
 fn Attempt(label: string, action: () => string) {
     try {
-        Print($"{label}: {action()}");
+        PrintLine($"{label}: {action()}");
     } catch (e: ArgumentException) {
-        Print($"{label} failed: {e.Message}");
+        PrintLine($"{label} failed: {e.Message}");
     }
 }
 
 fn Main() {
     let account = Account("Ada", Money(10_000));
     let afterRent = Withdraw(account, Money(7_500));
-    Print($"{afterRent.owner} has {afterRent.balance.Format()}");
+    PrintLine($"{afterRent.owner} has {afterRent.balance.Format()}");
 
     let rent = Money(7_500);
     Attempt("withdraw rent again", () => Withdraw(afterRent, rent).balance.Format());

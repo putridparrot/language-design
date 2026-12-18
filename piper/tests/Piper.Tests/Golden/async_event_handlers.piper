@@ -10,7 +10,7 @@ class Account {
 
 async fn Save(what: string) {
     await Task.Delay(10);
-    Print($"saved {what}");
+    PrintLine($"saved {what}");
 }
 
 async fn Main() {

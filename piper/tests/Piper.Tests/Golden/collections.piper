@@ -24,78 +24,78 @@ fn SumX(points: Point[]) => int {
 fn Main() {
     // A collection literal is a List<T> unless an array is expected.
     let primes = [2, 3, 5, 7];
-    Print(Sum(primes));
-    Print(primes[2]);
+    PrintLine(Sum(primes));
+    PrintLine(primes[2]);
     primes.Add(11);
-    Print(primes.Count);
+    PrintLine(primes.Count);
 
     // Arrays: from literals where an array is expected, from .NET, or created with a size like C#'s `new int[5]`.
     let squares: int[] = [1, 4, 9];
     squares[0] = 100;
-    Print(squares[0] + squares[2]);
-    Print(squares.Length);
+    PrintLine(squares[0] + squares[2]);
+    PrintLine(squares.Length);
 
     let words = "one two three".Split(' ');
     words[0] = "uno";
-    Print(string.Join("-", words));
-    Print(words[2].Length);
+    PrintLine(string.Join("-", words));
+    PrintLine(words[2].Length);
 
     let counts = int[3];
     counts[1] += 5;
-    Print(string.Join(",", counts));
+    PrintLine(string.Join(",", counts));
 
     let grid = double[2, 3];
     grid[1, 2] = 1.5;
-    Print($"{grid.Length} {grid[1, 2]}");
+    PrintLine($"{grid.Length} {grid[1, 2]}");
 
     let slots = string?[2];
     slots[1] = "full";
-    Print($"{slots[0] ?? "empty"} {slots[1] ?? "empty"}");
+    PrintLine($"{slots[0] ?? "empty"} {slots[1] ?? "empty"}");
 
     let points: Point[] = [Point(1, 2), Point(3, 4)];
-    Print(SumX(points));
+    PrintLine(SumX(points));
     let jagged: int[][] = [[1], [2, 3]];
-    Print(jagged[1].Length);
-    Print(string.Join(" ", System.Linq.Enumerable.ToArray(primes)));
+    PrintLine(jagged[1].Length);
+    PrintLine(string.Join(" ", System.Linq.Enumerable.ToArray(primes)));
 
     // The element type is the common type of the elements.
     let mixed = [1, 2L, 3];
-    Print(mixed[1]);
+    PrintLine(mixed[1]);
 
     let empty: List<string> = [];
-    Print(empty.Count);
+    PrintLine(empty.Count);
 
     // Anything enumerable can be looped over: lists, arrays, strings, records in a list.
     for c in "abc" {
-        Print(c);
+        PrintLine(c);
     }
     for point in [Point(1, 2), Point(3, 4)] {
-        Print(point.x + point.y);
+        PrintLine(point.x + point.y);
     }
     for row in [[1, 2], [3]] {
-        Print(row.Count);
+        PrintLine(row.Count);
     }
 
     // Indexers, and assigning through them and through properties.
     let ages: Dictionary<string, int> = Dictionary();
     ages["Ada"] = 36;
     ages["Ada"] += 1;
-    Print(ages["Ada"]);
+    PrintLine(ages["Ada"]);
 
     for pair in ages {
-        Print($"{pair.Key} is {pair.Value}, at most {Math.Max(pair.Value, 40)}");
+        PrintLine($"{pair.Key} is {pair.Value}, at most {Math.Max(pair.Value, 40)}");
     }
 
     // A generic .NET member returning T gives the element type itself; one returning T? gives an Option.
     let names = ["Ada", "Grace"];
-    Print(names[1].Length);
-    Print(System.Linq.Enumerable.First(names).Length);
-    Print(System.Linq.Enumerable.FirstOrDefault(empty) ?? "none");
+    PrintLine(names[1].Length);
+    PrintLine(System.Linq.Enumerable.First(names).Length);
+    PrintLine(System.Linq.Enumerable.FirstOrDefault(empty) ?? "none");
 
     let text = "Piper";
-    Print(text[0]);
+    PrintLine(text[0]);
 
     let builder = System.Text.StringBuilder("hello");
     builder.Length = 4;
-    Print(builder.ToString());
+    PrintLine(builder.ToString());
 }

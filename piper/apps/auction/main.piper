@@ -18,7 +18,7 @@ async fn Main(args: string[]) {
         await ListDemoLots(auction, DateTime.UtcNow);
     }
     await app.StartAsync();
-    Print($"Auction on http://localhost:{options.port}; Ctrl+C to stop.");
+    PrintLine($"Auction on http://localhost:{options.port}; Ctrl+C to stop.");
     await app.WaitForShutdownAsync();
 }
 

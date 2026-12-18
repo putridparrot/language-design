@@ -20,5 +20,5 @@ fn Main() {
     let d: decimal = m;
     let h: Handler = n => $"#{n}";
     let p: Pair = ("x", 3);
-    Print($"{points.Count} {d} {Total([1m, m])} {h(4)} {p.name}");
+    PrintLine($"{points.Count} {d} {Total([1m, m])} {h(4)} {p.name}");
 }

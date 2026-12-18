@@ -16,9 +16,9 @@
   such as `<br>`, a self-closing tag, or one already closed). Turn it off with `piper.autoClosingTags`.
 - Hover on HTML's elements and attributes in markup, and htmx's: what each is for, with a link to MDN or htmx.
 
-## 1.0.0
+## 0.1.0
 
-The first release, for Piper 1.0:
+The first version, for Piper 0.1:
 
 - Syntax highlighting for `.piper` files.
 - The Piper language server's features:

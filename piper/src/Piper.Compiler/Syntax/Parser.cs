@@ -2463,7 +2463,7 @@ public sealed partial class Parser
 
     /// <summary>
     /// recordSpread = "{" "..." expression { "," fieldUpdate } [ "," ] "}" ;
-    /// fieldUpdate  = IDENT [ ":" expression ] ;   (* `height` alone is `height: height` *)
+    /// fieldUpdate  = IDENT { "." IDENT } [ ":" expression ] ;   (* `height` alone is `height: height` *)
     /// </summary>
     private RecordSpreadExpressionSyntax ParseRecordSpread()
     {
@@ -2477,13 +2477,20 @@ public sealed partial class Parser
             if (Current.Kind == TokenKind.CloseBrace)
                 break;
             var name = Expect(TokenKind.Identifier);
+            // `address.city: "Leeds"` changes a field of a record within the record.
+            var path = ImmutableArray.CreateBuilder<Token>();
+            while (Current.Kind == TokenKind.Dot)
+            {
+                NextToken();
+                path.Add(Expect(TokenKind.Identifier));
+            }
             ExpressionSyntax? value = null;
             if (Current.Kind == TokenKind.Colon)
             {
                 NextToken();
                 value = ParseExpression();
             }
-            updates.Add(new FieldUpdateSyntax(SpanFrom(name), name, value));
+            updates.Add(new FieldUpdateSyntax(SpanFrom(name), name, value) { Path = path.ToImmutable() });
         }
         Expect(TokenKind.CloseBrace);
         return new RecordSpreadExpressionSyntax(SpanFrom(open), source, updates.ToImmutable());

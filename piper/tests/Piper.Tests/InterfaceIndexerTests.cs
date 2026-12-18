@@ -62,12 +62,12 @@ public sealed class InterfaceIndexerTests : IDisposable
         fn Main() {
             let names = Names();
             names["a"] = Some("Ada");
-            Print(Use.Names(names));
-            Print(names["a"] ?? "gone");
-            Print(Use.Scores(Scores()));
-            Print(Use.Labels(Labels()));
+            PrintLine(Use.Names(names));
+            PrintLine(names["a"] ?? "gone");
+            PrintLine(Use.Scores(Scores()));
+            PrintLine(Use.Labels(Labels()));
             // Piper code uses the class's own indexer, of Options.
-            Print(Labels()[None, 3]);
+            PrintLine(Labels()[None, 3]);
         }
         """;
 

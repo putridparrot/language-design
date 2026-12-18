@@ -40,7 +40,7 @@ Piper isn't on the Marketplace or nuget.org yet, so both the extension and the c
 cd editors/vscode
 npm install
 npx @vscode/vsce package
-code --install-extension piper-language-1.0.0.vsix
+code --install-extension piper-language-0.1.0.vsix
 ```
 
 (or **Extensions: Install from VSIX…** in VS Code). It's then installed like any other extension, in every window.
@@ -52,7 +52,7 @@ After changing the extension, package and install it again.
 
   ```
   dotnet pack src/Piper.Cli -c Release -o artifacts
-  dotnet tool install -g Piper --add-source artifacts
+  dotnet tool install -g PiperLang --add-source artifacts
   ```
 
   The tool installs into `%USERPROFILE%\.dotnet\tools` (`~/.dotnet/tools` elsewhere), which the .NET SDK puts on your
@@ -80,11 +80,11 @@ The installed tool and extension are copies of what you built; changing this rep
   the **Piper** output panel says which piper it runs). Setting `piper.server.path` turns this off.
 
 - **After changing the compiler**, for other workspaces, with the `piper` tool, pack and update it (each pack is numbered newer than the
-  last, `1.0.0.463511`, so the update always takes it), from the `piper` folder:
+  last, `0.1.0.463511`, so the update always takes it), from the `piper` folder:
 
   ```
   dotnet pack src/Piper.Cli -c Release -o artifacts
-  dotnet tool update -g Piper --add-source artifacts
+  dotnet tool update -g PiperLang --add-source artifacts
   ```
 
   With the settings instead, `dotnet build` is enough. Either way, then run **Piper: Restart Language Server** in VS
@@ -104,7 +104,7 @@ The installed tool and extension are copies of what you built; changing this rep
   ```
   cd editors/vscode
   npx @vscode/vsce package
-  code --install-extension piper-language-1.0.0.vsix --force
+  code --install-extension piper-language-0.1.0.vsix --force
   ```
 
 When the extension runs from this repository instead (F5 in `editors/vscode`) and `piper` isn't installed, it uses the

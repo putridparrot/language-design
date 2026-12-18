@@ -33,20 +33,20 @@ class Counter {
 fn Main() {
     let person = Person("Ada");
     person.Name = "nobody listening";
-    person.PropertyChanged += (sender, e) => Print($"changed: {e.PropertyName}");
-    person.Renamed += (old, now) => Print($"renamed {old} -> {now}");
+    person.PropertyChanged += (sender, e) => PrintLine($"changed: {e.PropertyName}");
+    person.Renamed += (old, now) => PrintLine($"renamed {old} -> {now}");
     person.Name = "Grace";
 
     let notifier: INotifyPropertyChanged = person;
-    notifier.PropertyChanged += (sender, e) => Print("through the interface too");
+    notifier.PropertyChanged += (sender, e) => PrintLine("through the interface too");
     person.Name = "Edsger";
 
     let counter = Counter();
-    let handler: EventHandler<int> = (sender, n) => Print($"tick {n}");
+    let handler: EventHandler<int> = (sender, n) => PrintLine($"tick {n}");
     counter.Ticked += handler;
     counter.Tick();
     counter.Tick();
     counter.Ticked -= handler;
     counter.Tick();
-    Print("done");
+    PrintLine("done");
 }

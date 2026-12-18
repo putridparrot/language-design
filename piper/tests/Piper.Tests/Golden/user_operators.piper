@@ -42,22 +42,22 @@ extend Pair {
 fn Main() {
     let a = Vector(1.0, 2.0);
     let b = Vector(3.0, 4.0);
-    Print(a + b);
-    Print(b - a);
-    Print(-a);
-    Print(a * 2.0);
-    Print(2 * a);
-    Print((a + b * 2).Length());
+    PrintLine(a + b);
+    PrintLine(b - a);
+    PrintLine(-a);
+    PrintLine(a * 2.0);
+    PrintLine(2 * a);
+    PrintLine((a + b * 2).Length());
 
     mut total = Vector(0.0, 0.0);
     for v in [a, b, -a] {
         total += v;
     }
-    Print(total);
+    PrintLine(total);
 
     let bill = Money(1000) + Money(250);
-    Print($"{bill / 3} remainder {bill % 3}");
+    PrintLine($"{bill / 3} remainder {bill % 3}");
 
-    Print(Interval.Closed(1, 3) + Interval.Empty + Interval.Closed(5, 8));
-    Print(-Pair("left", "right"));
+    PrintLine(Interval.Closed(1, 3) + Interval.Empty + Interval.Closed(5, 8));
+    PrintLine(-Pair("left", "right"));
 }

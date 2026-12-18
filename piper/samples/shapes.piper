@@ -61,16 +61,16 @@ fn Main() {
 
     for shape in shapes {
         let area = Area(shape);
-        Print($"{Describe(shape)}: area {Math.Round(area, 2)} ({Size(area)})");
+        PrintLine($"{Describe(shape)}: area {Math.Round(area, 2)} ({Size(area)})");
     }
-    Print(Summarise(shapes));
+    PrintLine(Summarise(shapes));
 
     // Records compare by value, and `{ ...p, y: 5 }` copies with changes.
     let moved = { ...origin, y: 5.0 };
-    Print($"{moved} == Point(0, 5)? {moved == Point(0.0, 5.0)}");
+    PrintLine($"{moved} == Point(0, 5)? {moved == Point(0.0, 5.0)}");
 
     // `is` tests a pattern and binds its variables in the `if`.
     if shapes[0] is Circle(_, r) {
-        Print($"the first shape is a circle of radius {r}");
+        PrintLine($"the first shape is a circle of radius {r}");
     }
 }

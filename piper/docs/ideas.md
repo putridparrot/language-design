@@ -254,7 +254,7 @@ async fn ProposeChange(change: Change) => Result<Consensus, Error> {
 }
 
 Implementation Priorities
-If prioritizing for Piper 1.1–1.2 releases:
+If prioritizing for the next releases:
 
 Duration literals (planned, ship first—massive impact)
 Implicit context propagation for tracing (ROI for observability)

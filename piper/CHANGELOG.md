@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **Renumbered to 0.1.0:** Piper is experimental, so it's at 0.x and makes no compatibility promise yet (it said 1.0.0,
+  with a promise that 1.x programs would keep compiling). Nothing had been published under 1.0.0. An installed piper
+  from a 1.0.0 pack isn't replaced by `dotnet tool update`, which won't go down a version: uninstall it, then install.
+
+- **Packages are named PiperLang:** the tool is `dotnet tool install -g PiperLang` (still the `piper` command), and a
+  .NET project references `PiperLang.Build`, which brings `PiperLang.Runtime`, as "Piper" on nuget.org is another
+  publisher's. Namespaces and assemblies keep their names. A tool installed as `Piper` from a local pack needs
+  `dotnet tool uninstall -g Piper` first. A `piper-v*` tag now also packages the VS Code extension, and publishes
+  both once a reviewer approves the `release` environment.
+
+- **Breaking: `Print` no longer ends the line; `PrintLine` does.** They're C#'s `Console.Write` and
+  `Console.WriteLine`, so output can be built up on one line: `Print("Name: "); PrintLine(name);`. `PrintLine()`
+  ends a line alone. To update a program, change each `Print(` to `PrintLine(` (and `|> Print` to `|> PrintLine`).
+
+- **Nested updates in a spread:** `{ ...order, address.city: "Leeds", address.geo.lat: 53.8 }` changes fields of
+  records within the record, copying each record on the path once, rather than a spread inside a spread for each
+  level. A field on the path that's optional or not a record is an error (PIP0516), as is a path without a value
+  (PIP0515).
+
 - **Explicit attribute targets:** `[return: NotNullIfNotNull("text")]` puts an attribute on a function's return value,
   and `property:`, `field:` and `param:` choose where a record field's attribute goes, as in C#. A target the
   declaration doesn't have is an error (PIP0514) naming the ones it does.
@@ -220,9 +239,9 @@
   the machine is. Every app's tests are now deterministic.
 
 - **Each local pack of the tool is a newer version**, so `dotnet tool update -g Piper --add-source artifacts` replaces
-  the installed piper (it stayed 1.0.0, so an update saw nothing new and it had to be uninstalled and installed again).
+  the installed piper (it stayed at the release's number, so an update saw nothing new and it had to be uninstalled and installed again).
   A `dotnet pack` numbers the package after the release it builds on with the minutes since 2026-01-01 as a fourth
-  part (`1.0.0.463511`); `-p:PiperRelease=true` packs the release's own number. Assembly versions stay at the release,
+  part (`0.1.0.463511`); `-p:PiperRelease=true` packs the release's own number. Assembly versions stay at the release,
   so plugins keep loading across local packs. `piper --version` and the language server (its server info, and the
   PIP0408 hint, which now says to close the editor before updating) report the package's version.
 
@@ -1286,10 +1305,10 @@
   `concurrency { }`, which is awaited in async code) and `samples/plugins`. `SyntaxWalker` moved from the language
   server to `Piper.Syntax`, so plugins can use it.
 
-## 1.0.0
+## 0.1.0
 
-The first release. From here on, a program that compiles with one 1.x release compiles with every later 1.x release
-and means the same thing (see [Compatibility](README.md#compatibility)).
+The first version. Piper is experimental: at 0.x, any release may change the language (see
+[Compatibility](README.md#compatibility)), and this file lists each such change.
 
 ### The language
 

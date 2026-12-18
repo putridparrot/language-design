@@ -86,20 +86,20 @@ public class DataPluginTests
             async fn Main() {
                 using let shop = await Open();
                 let big = shop.Orders.Where(o => o.total > 100m).OrderBy(o => o.id);
-                Print(big.ToQueryString().Contains("WHERE"));
-                for o in await big.ToListAsync() { Print(o); }
-                for o in await shop.Orders.OrderBy(o => o.id).ToListAsync() { Print(o.note); }
+                PrintLine(big.ToQueryString().Contains("WHERE"));
+                for o in await big.ToListAsync() { PrintLine(o); }
+                for o in await shop.Orders.OrderBy(o => o.id).ToListAsync() { PrintLine(o.note); }
 
                 // A class is tracked: changing it and saving updates its row.
                 let ada = await shop.Customers.SingleAsync(c => c.id == 1);
                 ada.name = "Augusta";
                 await shop.SaveChangesAsync();
                 shop.ChangeTracker.Clear();
-                Print(await shop.Customers.Where(c => c.id == 1).Select(c => c.name).SingleAsync());
+                PrintLine(await shop.Customers.Where(c => c.id == 1).Select(c => c.name).SingleAsync());
 
                 shop.Orders.Remove(await shop.Orders.SingleAsync(o => o.id == 2));
                 await shop.SaveChangesAsync();
-                Print(await shop.Orders.CountAsync());
+                PrintLine(await shop.Orders.CountAsync());
             }
             """);
         Assert.Equal("""
@@ -120,13 +120,13 @@ public class DataPluginTests
             async fn Main() {
                 using let shop = await Open();
                 let noEmail = shop.Customers.Where(c => c.email == None).Select(c => c.name);
-                Print(noEmail.ToQueryString().Contains("IS NULL"));
-                Print(string.Join(", ", await noEmail.ToListAsync()));
-                Print(string.Join(", ", await shop.Customers.Where(c => c.email != None).Select(c => c.name).ToListAsync()));
-                Print(string.Join(", ", await shop.Customers.Where(c => c.email == Some("ada@example.com")).Select(c => c.name).ToListAsync()));
+                PrintLine(noEmail.ToQueryString().Contains("IS NULL"));
+                PrintLine(string.Join(", ", await noEmail.ToListAsync()));
+                PrintLine(string.Join(", ", await shop.Customers.Where(c => c.email != None).Select(c => c.name).ToListAsync()));
+                PrintLine(string.Join(", ", await shop.Customers.Where(c => c.email == Some("ada@example.com")).Select(c => c.name).ToListAsync()));
                 let wanted = "ada@example.com";
-                Print(string.Join(", ", await shop.Customers.Where(c => c.email == Some(wanted)).Select(c => c.name).ToListAsync()));
-                Print(shop.Database.GenerateCreateScript().Contains("\"email\" TEXT NULL"));
+                PrintLine(string.Join(", ", await shop.Customers.Where(c => c.email == Some(wanted)).Select(c => c.name).ToListAsync()));
+                PrintLine(shop.Database.GenerateCreateScript().Contains("\"email\" TEXT NULL"));
             }
             """);
         Assert.Equal("True\nAlan\nAda\nAda\nAda\nTrue\n", output);
@@ -165,9 +165,9 @@ public class DataPluginTests
                 await work.SaveChangesAsync();
                 work.ChangeTracker.Clear();
                 let high = await work.Tasks.Where(t => t.priority == Priority.High).SingleAsync();
-                Print($"{high.id} {high.created:yyyy-MM-dd} {high.priority} {high.previous} {high.Age.Days}");
+                PrintLine($"{high.id} {high.created:yyyy-MM-dd} {high.priority} {high.previous} {high.Age.Days}");
                 let script = work.Database.GenerateCreateScript();
-                Print($"{script.Contains("\"priority\" TEXT NOT NULL")} {script.Contains("\"previous\" TEXT NULL")} {script.Contains("Age")}");
+                PrintLine($"{script.Contains("\"priority\" TEXT NOT NULL")} {script.Contains("\"previous\" TEXT NULL")} {script.Contains("Age")}");
             }
             """);
         Assert.Equal("1 2026-01-01 High None 1\nTrue True False\n", output);
@@ -209,11 +209,11 @@ public class DataPluginTests
 
                 let wanted = ProjectId(1);
                 let found = await work.Issues.Where(i => i.project == wanted).OrderBy(i => i.id).ToListAsync();
-                Print(string.Join(", ", found.Select(i => $"{i.id} {i.reporter} {i.watcher}")));
+                PrintLine(string.Join(", ", found.Select(i => $"{i.id} {i.reporter} {i.watcher}")));
                 let watched = await work.Issues.SingleAsync(i => i.watcher == Some(Email("ada@example.com")));
-                Print(watched.id);
+                PrintLine(watched.id);
                 let script = work.Database.GenerateCreateScript();
-                Print($"{script.Contains("\"id\" INTEGER NOT NULL CONSTRAINT")} {script.Contains("\"reporter\" TEXT NOT NULL")} {script.Contains("\"watcher\" TEXT NULL")}");
+                PrintLine($"{script.Contains("\"id\" INTEGER NOT NULL CONSTRAINT")} {script.Contains("\"reporter\" TEXT NOT NULL")} {script.Contains("\"watcher\" TEXT NULL")}");
             }
             """);
         Assert.Equal("1 ada@example.com None, 2 alan@example.com Some(ada@example.com)\n2\nTrue True True\n", output);
@@ -226,7 +226,7 @@ public class DataPluginTests
             async fn Main() {
                 using let shop = await Open();
                 let wanted: string? = None;
-                Print(await shop.Customers.Where(c => c.email == wanted).CountAsync());
+                PrintLine(await shop.Customers.Where(c => c.email == wanted).CountAsync());
             }
             """);
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
@@ -288,15 +288,15 @@ public class DataPluginSqlTests
                 using let shop = await Open();
                 let customer = 1;
                 let name = "Ada' or '1'='1";
-                for o in await shop.Orders.Query(sql$"select * from Orders where customerId = {customer}").ToListAsync() { Print(o.id); }
+                for o in await shop.Orders.Query(sql$"select * from Orders where customerId = {customer}").ToListAsync() { PrintLine(o.id); }
                 // EF Core's own FromSql($"…"), whose holes are parameters too.
-                Print(await shop.Customers.FromSql($"select * from Customers where name = {name}").CountAsync());
+                PrintLine(await shop.Customers.FromSql($"select * from Customers where name = {name}").CountAsync());
                 let ids = [1, 2];
                 let none: string? = None;
-                Print(await shop.Orders.Query(sql$"select * from Orders where id in ({ids}) and note is not {none}").CountAsync());
-                Print(await shop.Query<string>(sql$"select name as Value from Customers where id = {2}").SingleAsync());
-                Print(await shop.ExecuteAsync(sql$"update Customers set name = {"Grace"} where id = {1}"));
-                Print(await shop.Customers.Where(c => c.id == 1).Select(c => c.name).SingleAsync());
+                PrintLine(await shop.Orders.Query(sql$"select * from Orders where id in ({ids}) and note is not {none}").CountAsync());
+                PrintLine(await shop.Query<string>(sql$"select name as Value from Customers where id = {2}").SingleAsync());
+                PrintLine(await shop.ExecuteAsync(sql$"update Customers set name = {"Grace"} where id = {1}"));
+                PrintLine(await shop.Customers.Where(c => c.id == 1).Select(c => c.name).SingleAsync());
             }
             """);
         Assert.Equal("1\n0\n1\nAlan\n1\nGrace\n", output);

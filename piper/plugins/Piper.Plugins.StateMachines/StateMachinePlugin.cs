@@ -33,13 +33,13 @@ internal sealed record StateMachineDeclaration(
 ///         on Cancel() => Cancelled;
 ///     }
 ///     state Paid {
-///         enter { Print("paid"); }
+///         enter { PrintLine("paid"); }
 ///         on Ship(code: string) => Shipped;
 ///     }
 ///     state Shipped;
 ///     state Cancelled;
 /// }
-/// let order = Order(10m);  order.Pay(4m);  order.Pay(6m);  Print(order.State);
+/// let order = Order(10m);  order.Pay(4m);  order.Pay(6m);  PrintLine(order.State);
 /// </code>
 /// It's rewritten into ordinary Piper:
 /// <list type="bullet">
