@@ -187,7 +187,7 @@
           "begin": "\"",
           "end": "\"|$",
           "patterns": [
-            { "name": "constant.character.escape.piper", "match": "\\\\(u\\{[0-9A-Fa-f]+\\}|.)" },
+            { "name": "constant.character.escape.piper", "match": "\\\\(u\\{[0-9A-Fa-f]+\\}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)" },
             {
               "name": "meta.interpolation.piper",
               "begin": "\\{",
@@ -203,7 +203,7 @@
     },
     "chars": {
       "name": "string.quoted.single.piper",
-      "match": "'(\\\\(u\\{[0-9A-Fa-f]+\\}|.)|[^'\\\\])'"
+      "match": "'(\\\\(u\\{[0-9A-Fa-f]+\\}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)|[^'\\\\])'"
     },
     "numbers": {
       "patterns": [

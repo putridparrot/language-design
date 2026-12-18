@@ -221,6 +221,28 @@ public class LexerTests
         Assert.Equal('\'', Single("'\\''").Value);
     }
 
+    [Fact]
+    public void Unicode_escapes_as_in_CSharp_and_with_braces()
+    {
+        Assert.Equal('é', Single("'\\u00e9'").Value);
+        Assert.Equal('\uFFFF', Single("'\\uFFFF'").Value);
+        Assert.Equal('\uD800', Single("'\\uD800'").Value);     // a surrogate on its own is a char, as in C#
+        Assert.Equal('é', Single("'\\U000000E9'").Value);
+        // `\u00311` is `\u0031` then "1": exactly four digits.
+        Assert.Equal("Hi 😀😀😀11", Single("\"\\u0048i \\U0001F600\\u{1F600}\\uD83D\\uDE00\\u00311\"").Value);
+    }
+
+    [Theory]
+    [InlineData("\"\\u12\"", "PIP0004")]              // fewer than four digits
+    [InlineData("\"\\U0001F60\"", "PIP0004")]         // fewer than eight
+    [InlineData("\"\\U00110000\"", "PIP0004")]        // past the last code point
+    [InlineData("\"\\U0000D800\"", "PIP0004")]        // a surrogate isn't a code point
+    [InlineData("'\\U0001F600'", "PIP0003")]          // two UTF-16 code units, not a char
+    public void Bad_unicode_escapes_are_reported(string text, string code)
+    {
+        Assert.Equal(code, ErrorCode(text));
+    }
+
     [Theory]
     [InlineData("#", "PIP0001")]
     [InlineData("\"abc", "PIP0002")]

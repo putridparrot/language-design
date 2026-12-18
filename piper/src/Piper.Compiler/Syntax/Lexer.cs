@@ -896,7 +896,7 @@ public sealed partial class Lexer
         return -1;
     }
 
-    /// <summary>escape = "\" ( "n" | "t" | "r" | "0" | "\" | '"' | "'" | "{" | "}" | "u{" hexDigits "}" ) ;</summary>
+    /// <summary>escape = "\" ( "n" | "t" | "r" | "0" | "\" | '"' | "'" | "{" | "}" | "u{" hexDigits "}" | "u" hex4 | "U" hex8 ) ;</summary>
     private void ScanEscape(StringBuilder builder)
     {
         int start = _position;
@@ -938,6 +938,35 @@ public sealed partial class Lexer
                 if (codePoint <= 0x10FFFF && codePoint is < 0xD800 or > 0xDFFF)
                 {
                     builder.Append(char.ConvertFromUtf32(codePoint));
+                    return;
+                }
+                var span = TextSpan.FromBounds(start, _position);
+                _diagnostics.ReportInvalidEscapeSequence(span, _source.ToString(span));
+                return;
+            }
+        }
+
+        // C#'s: `\u00e9`, exactly four hex digits for one UTF-16 code unit (a surrogate too, as in C#), and `\U0001F600`,
+        // exactly eight for a code point.
+        if (c is 'u' or 'U')
+        {
+            int length = c == 'u' ? 4 : 8;
+            int digitsStart = _position + 1;
+            int index = digitsStart;
+            while (index < _end && index - digitsStart < length && char.IsAsciiHexDigit(_source[index]))
+                index++;
+            if (index - digitsStart == length)
+            {
+                long unit = long.Parse(_source.ToString(TextSpan.FromBounds(digitsStart, index)), NumberStyles.HexNumber);
+                _position = index;
+                if (c == 'u')
+                {
+                    builder.Append((char)unit);
+                    return;
+                }
+                if (unit <= 0x10FFFF && unit is < 0xD800 or > 0xDFFF)
+                {
+                    builder.Append(char.ConvertFromUtf32((int)unit));
                     return;
                 }
                 var span = TextSpan.FromBounds(start, _position);

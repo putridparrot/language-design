@@ -2559,8 +2559,14 @@ public sealed partial class CSharpEmitter
     private static string EscapeString(string text, bool interpolated)
     {
         var builder = new StringBuilder(text.Length);
-        foreach (char c in text)
+        for (int i = 0; i < text.Length; i++)
         {
+            char c = text[i];
+            if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            {
+                builder.Append(c).Append(text[++i]);
+                continue;
+            }
             switch (c)
             {
                 case '\\': builder.Append(@"\\"); break;
@@ -2571,7 +2577,11 @@ public sealed partial class CSharpEmitter
                 case '\0': builder.Append(@"\0"); break;
                 case '{' when interpolated: builder.Append("{{"); break;
                 case '}' when interpolated: builder.Append("}}"); break;
-                case < ' ': builder.Append($"\\u{(int)c:X4}"); break;
+                // Control characters, and a surrogate on its own, which a UTF-8 file can't hold.
+                case < ' ':
+                case var _ when char.IsControl(c) || char.IsSurrogate(c):
+                    builder.Append($"\\u{(int)c:X4}");
+                    break;
                 default: builder.Append(c); break;
             }
         }

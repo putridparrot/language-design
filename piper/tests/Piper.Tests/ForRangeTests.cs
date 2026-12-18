@@ -78,6 +78,20 @@ public class ForRangeTests
         Assert.Equal("abcdexyABC\n", output);
     }
 
+    [Fact]
+    public void A_surrogate_on_its_own_survives_into_the_CSharp()
+    {
+        var output = Run("""
+            fn Main() {
+                PrintLine((int)'\uD800');
+                let s = "a\uDC00b\u0007";
+                PrintLine($"{s.Length} {(int)s[1]} {(int)s[3]}");
+                for c in '\uFFFE'..'\uFFFF' { PrintLine((int)c); }
+            }
+            """);
+        Assert.Equal("55296\n4 56320 7\n65534\n65535\n", output);
+    }
+
     [Theory]
     [InlineData("fn Main() { for c in 'a'..122 { } }")]
     [InlineData("fn Main() { for c in 97..'z' { } }")]

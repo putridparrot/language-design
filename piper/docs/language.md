@@ -209,8 +209,10 @@ generic call `a<b, c>(d)`, as in C#.
 - **Doubles:** `1.5`, `2e3`, `2.5E-1`. A digit is required after the `.`, so `0..10` is a range. Suffixes `F` (float), `D` (double) and `M` (decimal) work on any decimal number: `1.5f`, `19.99m`, `2m`.
 - **Durations:** `500ms`, `30s`, `1.5s`, `5min`, `2h`, `1day`, `7days` are `TimeSpan`s (see [Durations](#durations)).
   The unit follows the number directly. C#'s suffixes keep their meaning, so `5m` is a decimal and `1d` a double.
-- **Chars:** `'a'`, `'\n'`.
-- **Strings:** `"..."`, with escapes `\n \t \r \0 \\ \" \' \{ \} \u{1F99C}`.
+- **Chars:** `'a'`, `'\n'`, `'\u00e9'`, with the same escapes as strings. A char is one UTF-16 code unit, so
+  `'\u{1F99C}'`, two of them, is an error.
+- **Strings:** `"..."`, with escapes `\n \t \r \0 \\ \" \' \{ \} \u{1F99C}`, and C#'s `\u00e9` (exactly four hex
+  digits, one UTF-16 code unit) and `\U0001F99C` (exactly eight, a code point).
 - **Raw strings:** as in C# 11, ```"""…"""``` (three or more quotes) has no escapes, so quotes and braces are literal. A multi-line raw string starts on the line after the opening quotes and ends on the line before the closing ones, whose indentation is removed from every line; line breaks are always `\n`.
 - **Interpolated raw strings:** ```$"""…{x}…"""``` interpolates, as in C#. The number of `$` is how many braces open a hole, so with ```$$"""…"""``` a single brace is text and `{{x}}` is a hole, which suits JSON: ```$$"""{"name": "{{name}}"}"""```. More `$` than that work the same way. Only a raw string can start with more than one `$`.
 - **Interpolation:** as in C#, a `$"…"` string interpolates `{expression}`, for example `$"sum={a + b}"`; in a plain string, braces are just text (`"/users/{id}"`). In a `$` string, `{{` and `}}` (or `\{` and `\}`) are literal braces. As in C#, an alignment and a format can follow the expression: `$"{price:C}"`, `$"{date:yyyy-MM-dd}"`, `$"{name,-10}"`, `$"{total,8:F2}"`. A `,` or `:` inside brackets (a named tuple element, a lambda's parameter type) is part of the expression.
