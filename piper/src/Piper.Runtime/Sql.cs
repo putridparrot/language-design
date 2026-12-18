@@ -27,7 +27,7 @@ public sealed class InterpolationKindAttribute(string prefix) : Attribute
 /// <c>Sql</c> goes in as SQL, with its parameters; a list is a parameter for each item (<c>in ({ids})</c>); None is
 /// NULL. <see cref="Raw"/> is the one way to make SQL from a string, for what can't be a parameter (a table's name).
 /// </summary>
-[InterpolationKind("sql", Holds = "a parameter's value (a number, text, a char, a bool, a date or time, a Guid or bytes, an Option " +
+[InterpolationKind("sql", Holds = "a parameter's value (a number, text, a char, a bool, a date or time, a Guid, bytes or an enum, an Option " +
                                    "of one, a newtype of one, or a list of them, for 'in (…)'), or another Sql; for SQL itself, such as a table's name, Sql.Raw(…)")]
 public sealed class Sql : IEquatable<Sql>
 {
@@ -205,6 +205,14 @@ public sealed class SqlBuilder
     public SqlBuilder Hole(IEnumerable<DateTime> values) => Each(values);
     public SqlBuilder Hole(IEnumerable<DateTimeOffset> values) => Each(values);
     public SqlBuilder Hole(IEnumerable<DateOnly> values) => Each(values);
+
+    /// <summary>A .NET enum, as its number, as EF Core stores one unless told otherwise.</summary>
+    public SqlBuilder Hole<T>(T value) where T : struct, Enum => Parameter(Number(value));
+    public SqlBuilder Hole<T>(Option<T> value) where T : struct, Enum => Parameter(value.IsSome ? Number(value.Value) : null);
+    public SqlBuilder Hole<T>(IEnumerable<T> values) where T : struct, Enum => Each(values.Select(Number));
+
+    private static object Number<T>(T value) where T : struct, Enum =>
+        Convert.ChangeType(value, Enum.GetUnderlyingType(typeof(T)), System.Globalization.CultureInfo.InvariantCulture);
 
     public Sql Build() => new([.. _pieces], [.. _parameters]);
 

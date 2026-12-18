@@ -213,6 +213,12 @@ public sealed partial class Binder
             else if (IsTextEnum(value.Type))
                 value = new BoundClrInvocationExpression(
                     value, ClrTypeSymbol.For(typeof(object)), typeof(object).GetMethod(nameof(ToString), Type.EmptyTypes)!, [], TypeSymbol.String);
+            // An optional one, or a list of them, as an Option or list of their texts.
+            else if ((value.Type.IsOption && IsTextEnum(value.Type.TypeArguments[0])) ||
+                     (value.Type != TypeSymbol.String && ElementTypeOf(value.Type) is { } element && IsTextEnum(element)))
+                value = BindClrInvocation(null, ClrTypeSymbol.For(typeof(Piper.Runtime.EnumText)),
+                    [.. typeof(Piper.Runtime.EnumText).GetMethods().Where(m => m.Name == nameof(Piper.Runtime.EnumText.Of))],
+                    "EnumText.Of", [], [value], span, new Dictionary<Type, TypeSymbol>());
             ImmutableArray<BoundExpression> arguments = format is null ? [value] : [value, new BoundLiteralExpression(format, TypeSymbol.String)];
 
             BoundExpression next = null!;

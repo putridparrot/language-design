@@ -29,6 +29,57 @@ public class InterpolationKindLeftoverTests
     }
 
     [Fact]
+    public void An_optional_enum_or_a_list_of_them_goes_in_a_hole_as_text()
+    {
+        var result = Compilation.Compile("""
+            using Piper.Runtime;
+
+            enum Status { Open, Closed }
+            enum Swap { InnerHtml = "innerHTML", OuterHtml = "outerHTML" }
+
+            fn Main() {
+                let some: Option<Status> = Some(Status.Closed);
+                let none: Option<Status> = None;
+                let swaps = [Swap.InnerHtml, Swap.OuterHtml];
+                let q = sql$"select * from t where a = {some} and b = {none} and c in ({swaps})";
+                PrintLine(q.Text);
+                PrintLine(string.Join(",", q.Parameters));
+                PrintLine(url$"/x?s={some}&n={none}&w={swaps}");
+                PrintLine(shell$"echo {some} {none} {swaps}");
+            }
+            """);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        var run = Runner.Run(result.Files);
+        Assert.True(run.Success, string.Join("\n", run.Errors));
+        Assert.Equal(
+            "select * from t where a = @p0 and b = @p1 and c in (@p2, @p3)\nClosed,,innerHTML,outerHTML\n" +
+            "/x?s=Closed&w=innerHTML&w=outerHTML\necho Closed innerHTML outerHTML\n",
+            run.Output.ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public void A_dotnet_enum_goes_in_a_sql_hole_as_its_number()
+    {
+        var result = Compilation.Compile("""
+            using System;
+            using Piper.Runtime;
+
+            fn Main() {
+                let maybe: Option<DayOfWeek> = Some(DayOfWeek.Monday);
+                let days = [DayOfWeek.Sunday, DayOfWeek.Saturday];
+                let q = sql$"select * from t where a = {DayOfWeek.Friday} and b = {maybe} and c in ({days})";
+                PrintLine(q.Text);
+                PrintLine(string.Join(",", q.Parameters));
+                PrintLine(q.Parameters[0].GetType().Name);
+            }
+            """);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        var run = Runner.Run(result.Files);
+        Assert.True(run.Success, string.Join("\n", run.Errors));
+        Assert.Equal("select * from t where a = @p0 and b = @p1 and c in (@p2, @p3)\n5,1,0,6\nInt32\n", run.Output.ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
     public void An_enum_with_fields_still_cant_go_in_a_hole()
     {
         var result = Compilation.Compile("""

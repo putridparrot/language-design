@@ -83,8 +83,9 @@ them too.
   these where it's wanted, and a library adds a kind with `[InterpolationKind]` (see
   [SQL strings](language.md#sql-strings), [URL strings](language.md#url-strings) and
   [shell strings](language.md#shell-strings)). ~~Enums in holes~~ (a Piper enum without fields, as its text) and
-  ~~an unclosed quote in a `shell$` literal reported by the compiler~~ (PIP0414) are done. Still to come: kinds
-  declared in Piper (they're .NET types today), an Option of an enum and a .NET enum in a `sql$` hole, a newtype
+  ~~an unclosed quote in a `shell$` literal reported by the compiler~~ (PIP0414) are done, as are ~~an Option or list
+  of an enum, and a .NET enum in a `sql$` hole~~ (as its number). Still to come: kinds declared in Piper (they're
+  .NET types today), a newtype
   inside an Option or list in a `sql$` hole (`url$` and `shell$` take them, as formattable values; `sql$` needs the
   value itself, so the binder would have to unwrap it). And `Url` overloads for the web plugin's `htmx.Redirect`, `PushUrl` and `ReplaceUrl`, which
   take strings: adding them beside the string ones would make each `$"…"` given to them a warning (PIP0406), so they'd

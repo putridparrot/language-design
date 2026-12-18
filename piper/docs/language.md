@@ -1075,10 +1075,11 @@ query.Parameters  // [1, 2, "ann"]
 ```
 
 - **Holes** are parameters (`@p0`, `@p1`, …): numbers, text, chars, bools, dates and times, Guids, bytes, and
-  newtypes of them (as their value), and a Piper enum without fields, as its text (its name, or a string enum's
-  text). An optional one is NULL for None; a list is a parameter for each item, for
-  `in ({ids})` (an empty one is `NULL`, which nothing is in). Another `Sql` goes in as SQL, with its parameters, so
-  queries can be built in pieces: `Sql.Join(" and ", conditions)`.
+  newtypes of them (as their value), and enums: a Piper enum without fields as its text (its name, or a string
+  enum's text), as the data plugin stores one, and a .NET enum as its number, as EF Core does. An optional one is
+  NULL for None; a list is a parameter for each item, for `in ({ids})` (an empty one is `NULL`, which nothing is in).
+  Another `Sql` goes in as SQL, with its parameters, so queries can be built in pieces:
+  `Sql.Join(" and ", conditions)`.
 - **Anything else** is an error at the hole (PIP0402), such as a record or `Html`; so is a format or an alignment
   (PIP0403), as parameters aren't text. `Sql.Raw(text)` is the one way to put text in the SQL itself, for what
   can't be a parameter (a table's or column's name the program chose).
