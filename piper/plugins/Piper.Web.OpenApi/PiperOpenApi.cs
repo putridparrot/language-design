@@ -107,6 +107,22 @@ public sealed class PiperSchemaTransformer : IOpenApiSchemaTransformer
         var options = context.JsonTypeInfo.Options;
         Task<OpenApiSchema> SchemaOf(Type t) => context.GetOrCreateSchemaAsync(t, null, cancellationToken);
 
+        // A record with a field that's None unless given is made by JSON through a constructor without parameters (which
+        // .NET's schema writer can read), so it says here what ASP.NET Core would have from the record's own: a field
+        // without a default is required, and one with a constant default shows it.
+        if (context.JsonTypeInfo.Kind == JsonTypeInfoKind.Object && MadeWithoutParameters(type) && schema.Properties is { } properties)
+        {
+            schema.Required ??= new HashSet<string>();
+            foreach (var (name, parameter) in Parameters(type, options))
+            {
+                if (!parameter.HasDefaultValue)
+                    schema.Required.Add(name);
+                else if (parameter.DefaultValue is { } value && !IsOption(parameter.ParameterType) &&
+                         properties.TryGetValue(name, out var property) && property is OpenApiSchema { Default: null } inline)
+                    inline.Default = JsonSerializer.SerializeToNode(value, parameter.ParameterType, options);
+            }
+        }
+
         // An ordinary record: ASP.NET Core requires each constructor parameter, but an optional field may be left out.
         if (context.JsonTypeInfo.Kind == JsonTypeInfoKind.Object && schema.Required is { Count: > 0 } required)
         {
@@ -209,7 +225,11 @@ public sealed class PiperSchemaTransformer : IOpenApiSchemaTransformer
     /// A record's (or variant's) fields as JSON names them: its primary constructor's parameters, which are its
     /// properties, named by <c>[JsonPropertyName]</c> or else the options' naming policy.
     /// </summary>
-    private static IEnumerable<(string Name, Type Type)> Fields(Type record, JsonSerializerOptions options)
+    private static IEnumerable<(string Name, Type Type)> Fields(Type record, JsonSerializerOptions options) =>
+        Parameters(record, options).Select(p => (p.Name, p.Parameter.ParameterType));
+
+    /// <summary>A record's primary constructor's parameters, with the names JSON gives their properties.</summary>
+    private static IEnumerable<(string Name, ParameterInfo Parameter)> Parameters(Type record, JsonSerializerOptions options)
     {
         var constructor = record.GetConstructors().OrderByDescending(c => c.GetParameters().Length).FirstOrDefault();
         foreach (var parameter in constructor?.GetParameters() ?? [])
@@ -219,9 +239,15 @@ public sealed class PiperSchemaTransformer : IOpenApiSchemaTransformer
                 continue;
             var name = property.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name
                        ?? options.PropertyNamingPolicy?.ConvertName(property.Name) ?? property.Name;
-            yield return (name, property.PropertyType);
+            yield return (name, parameter);
         }
     }
+
+    /// <summary>A record whose JSON constructor is one without parameters, beside its own (one with a field that's None unless given).</summary>
+    private static bool MadeWithoutParameters(Type type) =>
+        type.GetConstructor(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, Type.EmptyTypes) is { } constructor &&
+        constructor.IsDefined(typeof(JsonConstructorAttribute)) &&
+        type.GetConstructors().Any(c => c.GetParameters().Length > 0);
 
     /// <summary>A record the compiler gave a converter of its own (for its invariants): a nested PiperJsonConverter, or the generic factory.</summary>
     private static bool HasPiperRecordConverter(Type type) =>

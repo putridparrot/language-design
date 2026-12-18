@@ -6,7 +6,13 @@ using Piper.Runtime;
 #pragma warning disable
 #pragma warning restore CS0612, CS0618
 
-internal sealed record Options(string host, int port = 443, bool secure = true, Option<string> label = default);
+internal sealed record Options(string host, int port = 443, bool secure = true, Option<string> label = default)
+{
+    [global::System.Text.Json.Serialization.JsonConstructor]
+    private Options() : this(default!, 443, true, default)
+    {
+    }
+}
 
 internal interface Greeter
 {

@@ -68,6 +68,22 @@ internal abstract record Tree<T>
 
 internal sealed record Order(int id, Status status, Option<global::System.Collections.Generic.List<string>> tags);
 
+internal sealed record Draft(string title, Option<Option<string>> tag = default, int words = 100)
+{
+    [global::System.Text.Json.Serialization.JsonConstructor]
+    private Draft() : this(default!, default, 100)
+    {
+    }
+}
+
+internal readonly record struct Pin(int x, Option<string> label = default)
+{
+    [global::System.Text.Json.Serialization.JsonConstructor]
+    public Pin() : this(default!, default)
+    {
+    }
+}
+
 [global::System.Text.Json.Serialization.JsonConverter(typeof(Quantity.PiperJsonConverter))]
 internal sealed record Quantity(int amount)
 {
@@ -242,6 +258,11 @@ internal static class Json
         global::System.Console.WriteLine(global::System.Text.Json.JsonSerializer.Serialize<Todo>(new Todo(1, Option<string>.Some("milk"), Option<int>.None)));
         global::System.Console.WriteLine(global::Piper.Runtime.PiperInterop.FromNullableReference(global::System.Text.Json.JsonSerializer.Deserialize<Todo>("{\"id\":2,\"note\":null,\"due\":5}")));
         global::System.Console.WriteLine(global::Piper.Runtime.PiperInterop.FromNullableReference(global::System.Text.Json.JsonSerializer.Deserialize<Todo>("{\"id\":3}")));
+        global::System.Console.WriteLine(global::Piper.Runtime.PiperInterop.FromNullableReference(global::System.Text.Json.JsonSerializer.Deserialize<Draft>("{\"title\":\"a\"}")));
+        global::System.Console.WriteLine(global::Piper.Runtime.PiperInterop.FromNullableReference(global::System.Text.Json.JsonSerializer.Deserialize<Draft>("{\"title\":\"b\",\"tag\":null,\"words\":5}")));
+        global::System.Console.WriteLine(global::System.Text.Json.JsonSerializer.Serialize<Draft>(new Draft("c", Option<Option<string>>.Some(Option<string>.Some("x")))));
+        global::System.Console.WriteLine(global::System.Text.Json.JsonSerializer.Deserialize<Pin>("{\"x\":1}"));
+        global::System.Console.WriteLine(global::System.Text.Json.JsonSerializer.Deserialize<Pin>("{\"x\":2,\"label\":\"p\"}"));
         global::System.Console.WriteLine(global::System.Text.Json.JsonSerializer.Serialize<Status>(new Status.Open()));
         global::System.Console.WriteLine(global::System.Text.Json.JsonSerializer.Serialize<Status>(new Status.Closed("done")));
         global::System.Console.WriteLine(global::Piper.Runtime.PiperInterop.FromNullableReference(global::System.Text.Json.JsonSerializer.Deserialize<Order>("{\"id\":1,\"status\":{\"kind\":\"Closed\",\"reason\":\"late\"}}")));

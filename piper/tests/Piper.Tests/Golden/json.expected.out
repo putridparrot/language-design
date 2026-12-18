@@ -1,6 +1,11 @@
 {"id":1,"note":"milk","due":null}
 Some(Todo { id = 2, note = None, due = Some(5) })
 Some(Todo { id = 3, note = None, due = None })
+Some(Draft { title = a, tag = None, words = 100 })
+Some(Draft { title = b, tag = Some(None), words = 5 })
+{"title":"c","tag":"x","words":100}
+Pin { x = 1, label = None }
+Pin { x = 2, label = Some(p) }
 "Open"
 {"kind":"Closed","reason":"done"}
 Some(Order { id = 1, status = Closed { reason = late }, tags = None })

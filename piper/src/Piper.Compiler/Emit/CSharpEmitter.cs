@@ -388,7 +388,13 @@ public sealed partial class CSharpEmitter
             var converter = record.TypeParameters.IsEmpty ? $"{Escape(record.Name)}.{JsonConverterName}" : "global::Piper.Runtime.PiperRecordJsonConverterFactory";
             _writer.WriteLine($"[global::System.Text.Json.Serialization.JsonConverter(typeof({converter}))]");
         }
-        if (methods.Count == 0 && record.Invariants.IsEmpty && value is null)
+        // A field that's None unless given is `= default` in C#, which reflection reports as null; .NET's JSON schema
+        // writer (OpenAPI's) writes a constructor parameter's default, and can't write null as a struct. So JSON makes the
+        // record with every field's default and then sets those sent, as it would through the constructor.
+        bool jsonConstructor = !json && !record.IsNewtype && !HasJsonConverter(record) && HomeFile(record) == file &&
+                               record.Fields.Any(f => f.Default is { Value: BoundVariantCreationExpression });
+        bool patch = record.Declaration.PatchOf is not null && HomeFile(record) == file;
+        if (methods.Count == 0 && record.Invariants.IsEmpty && value is null && !jsonConstructor && !patch)
         {
             _writer.WriteLine(header + ";");
             return;
@@ -419,19 +425,19 @@ public sealed partial class CSharpEmitter
         }
         EmitExtendConstants(record);
         EmitMembers(methods);
-        if (record.Declaration.PatchOf is not null && HomeFile(record) == file)
+        if (jsonConstructor)
         {
-            // JSON makes one with no fields, then sets those sent: reading a constructor's parameters, .NET's JSON schema
-            // writer would try to write their defaults (None, a struct's default), which it can't.
-            if (!record.Fields.IsEmpty)
-            {
+            // A struct's parameterless constructor must be public.
+            var arguments = record.Fields.Select(f => f.Default is null ? "default!" : DefaultValue(f.Default)[" = ".Length..]);
+            if (methods.Count > 0 || !record.Invariants.IsEmpty || value is not null)
                 _writer.WriteLine();
-                _writer.WriteLine("[global::System.Text.Json.Serialization.JsonConstructor]");
-                _writer.WriteLine($"public {Escape(record.Name)}() : this({string.Join(", ", record.Fields.Select(_ => "default"))})");
-                _writer.OpenBrace();
-                _writer.CloseBrace();
-            }
-
+            _writer.WriteLine("[global::System.Text.Json.Serialization.JsonConstructor]");
+            _writer.WriteLine($"{(record.IsStruct ? "public" : "private")} {Escape(record.Name)}() : this({string.Join(", ", arguments)})");
+            _writer.OpenBrace();
+            _writer.CloseBrace();
+        }
+        if (patch)
+        {
             // Printed by its Piper name, `Patch<Issue> { title = Some(…), … }`, not its C# one.
             _writer.WriteLine();
             _writer.WriteLine("public override string ToString()");

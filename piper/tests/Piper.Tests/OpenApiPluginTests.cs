@@ -56,6 +56,9 @@ public class OpenApiPluginTests
 
         record Placement(book: BookId, shelf: Shelf);
 
+        record Note(text: string, tag: string?? = None, [System.Text.Json.Serialization.JsonIgnore] seen: int? = None, count: int = 3);
+        record struct Spot(x: int, label: string? = None);
+
         fn Find(id: BookId) => Book? = None;
         fn Lend(loan: Loan) => Result<Loan, LoanError> = Err(LoanError.Closed);
         fn Place(id: BookId) => Placement = Placement(id, Shelf.Fiction);
@@ -68,6 +71,8 @@ public class OpenApiPluginTests
             get "/errors/last" () => LastError();
             get "/books" (page: int?, shelf: Shelf?, after: BookId, by: string?) => Place(after);
             patch "/books/{id:int}" (id: BookId, changes: Patch<Book>) => Find(id);
+            post "/notes" (note: Note) => note;
+            post "/spots" (spot: Spot) => spot;
         }
 
         async fn Main() {
@@ -141,6 +146,20 @@ public class OpenApiPluginTests
         Assert.Equal("null,string", Types(properties.GetProperty("title")));
         Assert.Equal("null,string", Types(properties.GetProperty("subtitle")));
         Assert.Equal("integer,null", Types(properties.GetProperty("id")));
+    }
+
+    [Fact]
+    public void A_field_None_unless_given_keeps_the_others_required_and_defaulted()
+    {
+        var note = Schema("Note");
+        Assert.Equal(["text"], note.GetProperty("required").EnumerateArray().Select(r => r.GetString()!));
+        var properties = note.GetProperty("properties");
+        Assert.Equal("null,string", Types(properties.GetProperty("tag")));
+        Assert.Equal(3, properties.GetProperty("count").GetProperty("default").GetInt32());
+        Assert.False(properties.TryGetProperty("seen", out _));
+        var spot = Schema("Spot");
+        Assert.Equal(["x"], spot.GetProperty("required").EnumerateArray().Select(r => r.GetString()!));
+        Assert.Equal("null,string", Types(spot.GetProperty("properties").GetProperty("label")));
     }
 
     [Fact]

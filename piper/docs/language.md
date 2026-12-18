@@ -994,7 +994,9 @@ JsonSerializer.Serialize(Todo(1, None, Status.Open))               // {"id":1,"n
 JsonSerializer.Serialize(Todo(2, Some("x"), Status.Closed("done"))) // {"id":2,"note":"x","status":{"kind":"Closed","reason":"done"}}
 ```
 
-- **Records** are objects of their fields.
+- **Records** are objects of their fields. A field missing from the JSON takes its default. (A record with a field
+  that's None unless given has a constructor without parameters in C#, which JSON makes it through, so that .NET's
+  JSON schema writer, OpenAPI's, can describe it.)
 - **Options** are their value, or `null` for None. A field missing from the JSON reads as None. An Option of an
   Option (`string??`) keeps the two apart: a missing field is None, and `null` is `Some(None)`.
 - **Enums:** a variant without fields is its name (`"Open"`), and one with fields an object naming it in `"kind"`, then its fields. Generic enums work too (`Tree<int>`). A variant's field that JSON would also call `kind` can't be told apart from the variant's name, so reading or writing such an enum throws an `InvalidOperationException` saying which field; give it another JSON name (`[JsonPropertyName("type")] kind: string`). An enum with a `[JsonConverter(…)]` of its own uses that instead.

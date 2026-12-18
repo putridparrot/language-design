@@ -14,6 +14,10 @@ enum Tree<T> { Leaf, Node(value: T, left: Tree<T>, right: Tree<T>) }
 
 record Order(id: int, status: Status, tags: List<string>?);
 
+// Fields None unless given: JSON makes the record with every field's default, then sets those sent.
+record Draft(title: string, tag: string?? = None, words: int = 100);
+record struct Pin(x: int, label: string? = None);
+
 record Quantity(amount: int) requires amount > 0;
 
 // With invariants, a record's field attributes, defaults and the serializer's options still apply.
@@ -35,6 +39,13 @@ fn Main() {
     PrintLine(JsonSerializer.Serialize(Todo(1, Some("milk"), None)));
     PrintLine(JsonSerializer.Deserialize<Todo>("{\"id\":2,\"note\":null,\"due\":5}"));
     PrintLine(JsonSerializer.Deserialize<Todo>("{\"id\":3}"));
+
+    // Defaults: a missing field takes its default; with an Option of an Option, null is Some(None).
+    PrintLine(JsonSerializer.Deserialize<Draft>("{\"title\":\"a\"}"));
+    PrintLine(JsonSerializer.Deserialize<Draft>("{\"title\":\"b\",\"tag\":null,\"words\":5}"));
+    PrintLine(JsonSerializer.Serialize(Draft("c", Some(Some("x")))));
+    PrintLine(JsonSerializer.Deserialize<Pin>("{\"x\":1}"));
+    PrintLine(JsonSerializer.Deserialize<Pin>("{\"x\":2,\"label\":\"p\"}"));
 
     // Enums: a variant without fields is its name; one with fields an object with "kind".
     PrintLine(JsonSerializer.Serialize(Status.Open));
