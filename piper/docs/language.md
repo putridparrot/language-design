@@ -1412,7 +1412,8 @@ let n: int = IssueId(5);      // error: write IssueId(5).value
   - **Printing and interpolation:** an `IssueId(5)` prints as `5`, and goes into a string or URL as `5`. A numeric
     one takes format specifiers (`{id:D5}`), and one whose value is comparable sorts by it (`ids.Order()`, LINQ's `OrderBy`).
   - **JSON:** it's its value: `5`, or `"ada@example.com"`, not `{"value": 5}`. JSON its invariants reject is a
-    `JsonException` (a 400 from an API), as for records.
+    `JsonException` (a 400 from an API), as for records. As a dictionary's key it's its value as a property name: a
+    `Dictionary<IssueId, string>` is `{"5": "five"}`.
   - **Parsing:** `IssueId.Parse("5")` is `Some(IssueId(5))`, and None for text that isn't a number, or whose value
     its invariants reject. Numbers are read in the invariant culture. It's there when the value can be read from
     text (a string, a number, `bool`, `char`, or a .NET type with a `TryParse`, such as `Guid` or `DateOnly`), unless

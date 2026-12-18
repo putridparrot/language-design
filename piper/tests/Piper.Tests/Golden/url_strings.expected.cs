@@ -32,11 +32,25 @@ internal readonly record struct LotId(int @value) : global::System.IComparable<L
         public override LotId Read(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type type, global::System.Text.Json.JsonSerializerOptions options)
         {
             var parsed = global::System.Text.Json.JsonSerializer.Deserialize<int>(ref reader, options);
-            return new LotId(parsed);
+            return Make(parsed);
         }
 
         public override void Write(global::System.Text.Json.Utf8JsonWriter writer, LotId value, global::System.Text.Json.JsonSerializerOptions options) =>
             global::System.Text.Json.JsonSerializer.Serialize(writer, value.@value, options);
+
+        public override LotId ReadAsPropertyName(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type type, global::System.Text.Json.JsonSerializerOptions options) =>
+            Make(ValueConverter(options).ReadAsPropertyName(ref reader, typeof(int), options));
+
+        public override void WriteAsPropertyName(global::System.Text.Json.Utf8JsonWriter writer, LotId value, global::System.Text.Json.JsonSerializerOptions options) =>
+            ValueConverter(options).WriteAsPropertyName(writer, value.@value, options);
+
+        private static global::System.Text.Json.Serialization.JsonConverter<int> ValueConverter(global::System.Text.Json.JsonSerializerOptions options) =>
+            (global::System.Text.Json.Serialization.JsonConverter<int>)options.GetConverter(typeof(int));
+
+        private static LotId Make(int parsed)
+        {
+            return new LotId(parsed);
+        }
     }
 
     public static Option<LotId> Parse(string text)

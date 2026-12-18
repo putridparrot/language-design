@@ -63,6 +63,60 @@ public class GenericNewtypeTests
     }
 
     [Fact]
+    public void Newtypes_are_json_dictionary_keys_as_their_values()
+    {
+        var output = Run("""
+            using System;
+            using System.Collections.Generic;
+            using System.Text.Json;
+
+            record Issue(title: string);
+            newtype IssueId = int requires value > 0;
+            newtype Email = string;
+            newtype Ref = Guid;
+            newtype Id<T> = long;
+            newtype Outer = IssueId;
+
+            fn Main() {
+                let byId = Dictionary<IssueId, string>();
+                byId[IssueId(5)] = "five";
+                byId[IssueId(7)] = "seven";
+                let text = JsonSerializer.Serialize(byId);
+                PrintLine(text);
+                let back = JsonSerializer.Deserialize<Dictionary<IssueId, string>>(text) ?? Dictionary<IssueId, string>();
+                PrintLine(back[IssueId(7)]);
+
+                let byEmail = Dictionary<Email, int>();
+                byEmail[Email("ada@example.com")] = 1;
+                PrintLine(JsonSerializer.Serialize(byEmail));
+                let byRef = Dictionary<Ref, int>();
+                byRef[Ref(Guid.Empty)] = 2;
+                PrintLine(JsonSerializer.Serialize(byRef));
+
+                let byGeneric = Dictionary<Id<Issue>, int>();
+                byGeneric[Id<Issue>(9)] = 3;
+                let g = JsonSerializer.Serialize(byGeneric);
+                let gb = JsonSerializer.Deserialize<Dictionary<Id<Issue>, int>>(g) ?? Dictionary<Id<Issue>, int>();
+                PrintLine($"{g} {gb[Id<Issue>(9)]}");
+
+                let nested = Dictionary<Outer, int>();
+                nested[Outer(IssueId(4))] = 4;
+                PrintLine(JsonSerializer.Serialize(nested));
+
+                try {
+                    JsonSerializer.Deserialize<Dictionary<IssueId, string>>("{\"-1\": \"bad\"}");
+                } catch (e: JsonException) {
+                    PrintLine("rejected");
+                }
+            }
+            """);
+        Assert.Equal(
+            "{\"5\":\"five\",\"7\":\"seven\"}\nseven\n{\"ada@example.com\":1}\n{\"00000000-0000-0000-0000-000000000000\":2}\n" +
+            "{\"9\":3} 3\n{\"4\":4}\nrejected\n",
+            output);
+    }
+
+    [Fact]
     public void Ids_of_different_types_cant_be_mixed_up()
     {
         var result = Compilation.Compile("""

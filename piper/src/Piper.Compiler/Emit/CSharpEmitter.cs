@@ -478,6 +478,8 @@ public sealed partial class CSharpEmitter
     /// <summary>
     /// A newtype is its value in JSON: <c>IssueId(5)</c> is <c>5</c>, not <c>{"value":5}</c>. Reading checks its
     /// invariants, as a record's converter does, so JSON breaking them is a <c>JsonException</c> (a 400 from ASP.NET Core).
+    /// As a dictionary's key (<c>Dictionary&lt;IssueId, …&gt;</c>, an object) it's the value's property name, as the value's
+    /// own converter writes and reads it: <c>{"5": …}</c>.
     /// </summary>
     private void EmitNewtypeJson(RecordSymbol record)
     {
@@ -496,6 +498,23 @@ public sealed partial class CSharpEmitter
         }
         else
             _writer.WriteLine($"var parsed = {json}.JsonSerializer.Deserialize<{type}>(ref reader, options);");
+        _writer.WriteLine("return Make(parsed);");
+        _writer.CloseBrace();
+        _writer.WriteLine();
+        _writer.WriteLine($"public override void Write({json}.Utf8JsonWriter writer, {self} value, {json}.JsonSerializerOptions options) =>");
+        _writer.WriteLine($"    {json}.JsonSerializer.Serialize(writer, value.{field}, options);");
+        _writer.WriteLine();
+        _writer.WriteLine($"public override {self} ReadAsPropertyName(ref {json}.Utf8JsonReader reader, global::System.Type type, {json}.JsonSerializerOptions options) =>");
+        _writer.WriteLine($"    Make(ValueConverter(options).ReadAsPropertyName(ref reader, typeof({type}), options));");
+        _writer.WriteLine();
+        _writer.WriteLine($"public override void WriteAsPropertyName({json}.Utf8JsonWriter writer, {self} value, {json}.JsonSerializerOptions options) =>");
+        _writer.WriteLine($"    ValueConverter(options).WriteAsPropertyName(writer, value.{field}, options);");
+        _writer.WriteLine();
+        _writer.WriteLine($"private static {json}.Serialization.JsonConverter<{type}> ValueConverter({json}.JsonSerializerOptions options) =>");
+        _writer.WriteLine($"    ({json}.Serialization.JsonConverter<{type}>)options.GetConverter(typeof({type}));");
+        _writer.WriteLine();
+        _writer.WriteLine($"private static {self} Make({type} parsed)");
+        _writer.OpenBrace();
         if (record.Invariants.IsEmpty)
             _writer.WriteLine($"return new {self}(parsed);");
         else
@@ -510,9 +529,6 @@ public sealed partial class CSharpEmitter
             _writer.CloseBrace();
         }
         _writer.CloseBrace();
-        _writer.WriteLine();
-        _writer.WriteLine($"public override void Write({json}.Utf8JsonWriter writer, {self} value, {json}.JsonSerializerOptions options) =>");
-        _writer.WriteLine($"    {json}.JsonSerializer.Serialize(writer, value.{field}, options);");
         _writer.CloseBrace();
     }
 

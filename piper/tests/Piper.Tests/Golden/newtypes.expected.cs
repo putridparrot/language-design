@@ -32,11 +32,25 @@ internal readonly record struct IssueId(int @value) : global::System.IComparable
         public override IssueId Read(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type type, global::System.Text.Json.JsonSerializerOptions options)
         {
             var parsed = global::System.Text.Json.JsonSerializer.Deserialize<int>(ref reader, options);
-            return new IssueId(parsed);
+            return Make(parsed);
         }
 
         public override void Write(global::System.Text.Json.Utf8JsonWriter writer, IssueId value, global::System.Text.Json.JsonSerializerOptions options) =>
             global::System.Text.Json.JsonSerializer.Serialize(writer, value.@value, options);
+
+        public override IssueId ReadAsPropertyName(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type type, global::System.Text.Json.JsonSerializerOptions options) =>
+            Make(ValueConverter(options).ReadAsPropertyName(ref reader, typeof(int), options));
+
+        public override void WriteAsPropertyName(global::System.Text.Json.Utf8JsonWriter writer, IssueId value, global::System.Text.Json.JsonSerializerOptions options) =>
+            ValueConverter(options).WriteAsPropertyName(writer, value.@value, options);
+
+        private static global::System.Text.Json.Serialization.JsonConverter<int> ValueConverter(global::System.Text.Json.JsonSerializerOptions options) =>
+            (global::System.Text.Json.Serialization.JsonConverter<int>)options.GetConverter(typeof(int));
+
+        private static IssueId Make(int parsed)
+        {
+            return new IssueId(parsed);
+        }
     }
 
     public IssueId Next() => new IssueId(this.@value + 1);
@@ -78,11 +92,25 @@ internal readonly record struct ProjectId(int @value) : global::System.IComparab
         public override ProjectId Read(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type type, global::System.Text.Json.JsonSerializerOptions options)
         {
             var parsed = global::System.Text.Json.JsonSerializer.Deserialize<int>(ref reader, options);
-            return new ProjectId(parsed);
+            return Make(parsed);
         }
 
         public override void Write(global::System.Text.Json.Utf8JsonWriter writer, ProjectId value, global::System.Text.Json.JsonSerializerOptions options) =>
             global::System.Text.Json.JsonSerializer.Serialize(writer, value.@value, options);
+
+        public override ProjectId ReadAsPropertyName(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type type, global::System.Text.Json.JsonSerializerOptions options) =>
+            Make(ValueConverter(options).ReadAsPropertyName(ref reader, typeof(int), options));
+
+        public override void WriteAsPropertyName(global::System.Text.Json.Utf8JsonWriter writer, ProjectId value, global::System.Text.Json.JsonSerializerOptions options) =>
+            ValueConverter(options).WriteAsPropertyName(writer, value.@value, options);
+
+        private static global::System.Text.Json.Serialization.JsonConverter<int> ValueConverter(global::System.Text.Json.JsonSerializerOptions options) =>
+            (global::System.Text.Json.Serialization.JsonConverter<int>)options.GetConverter(typeof(int));
+
+        private static ProjectId Make(int parsed)
+        {
+            return new ProjectId(parsed);
+        }
     }
 
     public static Option<ProjectId> Parse(string text)
@@ -131,6 +159,23 @@ internal readonly record struct Email(string @value) : global::System.IComparabl
         {
             if (global::System.Text.Json.JsonSerializer.Deserialize<string>(ref reader, options) is not { } parsed)
                 throw new global::System.Text.Json.JsonException("Expected Email, not null.");
+            return Make(parsed);
+        }
+
+        public override void Write(global::System.Text.Json.Utf8JsonWriter writer, Email value, global::System.Text.Json.JsonSerializerOptions options) =>
+            global::System.Text.Json.JsonSerializer.Serialize(writer, value.@value, options);
+
+        public override Email ReadAsPropertyName(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type type, global::System.Text.Json.JsonSerializerOptions options) =>
+            Make(ValueConverter(options).ReadAsPropertyName(ref reader, typeof(string), options));
+
+        public override void WriteAsPropertyName(global::System.Text.Json.Utf8JsonWriter writer, Email value, global::System.Text.Json.JsonSerializerOptions options) =>
+            ValueConverter(options).WriteAsPropertyName(writer, value.@value, options);
+
+        private static global::System.Text.Json.Serialization.JsonConverter<string> ValueConverter(global::System.Text.Json.JsonSerializerOptions options) =>
+            (global::System.Text.Json.Serialization.JsonConverter<string>)options.GetConverter(typeof(string));
+
+        private static Email Make(string parsed)
+        {
             try
             {
                 return new Email(parsed);
@@ -140,9 +185,6 @@ internal readonly record struct Email(string @value) : global::System.IComparabl
                 throw new global::System.Text.Json.JsonException(invalid.Message, invalid);
             }
         }
-
-        public override void Write(global::System.Text.Json.Utf8JsonWriter writer, Email value, global::System.Text.Json.JsonSerializerOptions options) =>
-            global::System.Text.Json.JsonSerializer.Serialize(writer, value.@value, options);
     }
 
     public static Option<Email> Parse(string text)
@@ -185,11 +227,25 @@ internal readonly record struct Price(decimal @value) : global::System.IComparab
         public override Price Read(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type type, global::System.Text.Json.JsonSerializerOptions options)
         {
             var parsed = global::System.Text.Json.JsonSerializer.Deserialize<decimal>(ref reader, options);
-            return new Price(parsed);
+            return Make(parsed);
         }
 
         public override void Write(global::System.Text.Json.Utf8JsonWriter writer, Price value, global::System.Text.Json.JsonSerializerOptions options) =>
             global::System.Text.Json.JsonSerializer.Serialize(writer, value.@value, options);
+
+        public override Price ReadAsPropertyName(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type type, global::System.Text.Json.JsonSerializerOptions options) =>
+            Make(ValueConverter(options).ReadAsPropertyName(ref reader, typeof(decimal), options));
+
+        public override void WriteAsPropertyName(global::System.Text.Json.Utf8JsonWriter writer, Price value, global::System.Text.Json.JsonSerializerOptions options) =>
+            ValueConverter(options).WriteAsPropertyName(writer, value.@value, options);
+
+        private static global::System.Text.Json.Serialization.JsonConverter<decimal> ValueConverter(global::System.Text.Json.JsonSerializerOptions options) =>
+            (global::System.Text.Json.Serialization.JsonConverter<decimal>)options.GetConverter(typeof(decimal));
+
+        private static Price Make(decimal parsed)
+        {
+            return new Price(parsed);
+        }
     }
 
     public static Price operator +(Price self, Price other) => new Price(self.@value + other.@value);
@@ -231,11 +287,25 @@ internal readonly record struct Ticket(global::System.Guid @value) : global::Sys
         public override Ticket Read(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type type, global::System.Text.Json.JsonSerializerOptions options)
         {
             var parsed = global::System.Text.Json.JsonSerializer.Deserialize<global::System.Guid>(ref reader, options);
-            return new Ticket(parsed);
+            return Make(parsed);
         }
 
         public override void Write(global::System.Text.Json.Utf8JsonWriter writer, Ticket value, global::System.Text.Json.JsonSerializerOptions options) =>
             global::System.Text.Json.JsonSerializer.Serialize(writer, value.@value, options);
+
+        public override Ticket ReadAsPropertyName(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type type, global::System.Text.Json.JsonSerializerOptions options) =>
+            Make(ValueConverter(options).ReadAsPropertyName(ref reader, typeof(global::System.Guid), options));
+
+        public override void WriteAsPropertyName(global::System.Text.Json.Utf8JsonWriter writer, Ticket value, global::System.Text.Json.JsonSerializerOptions options) =>
+            ValueConverter(options).WriteAsPropertyName(writer, value.@value, options);
+
+        private static global::System.Text.Json.Serialization.JsonConverter<global::System.Guid> ValueConverter(global::System.Text.Json.JsonSerializerOptions options) =>
+            (global::System.Text.Json.Serialization.JsonConverter<global::System.Guid>)options.GetConverter(typeof(global::System.Guid));
+
+        private static Ticket Make(global::System.Guid parsed)
+        {
+            return new Ticket(parsed);
+        }
     }
 
     public static Option<Ticket> Parse(string text)

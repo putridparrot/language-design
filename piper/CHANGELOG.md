@@ -29,6 +29,8 @@
   Each instantiation stands for its value as any newtype does: printing, comparing, formatting, JSON, `Parse` and
   `TryParse`, holes, and database columns (a key of one is numbered). The value can use the parameters
   (`newtype Tagged<T> = T;`). This was PIP0113, which is gone.
+- **Newtypes as JSON dictionary keys:** a `Dictionary<IssueId, string>` is `{"5": "five"}`, the key written and read
+  as its value's property name, with the newtype's invariants checked. Before, it threw `NotSupportedException`.
 - **An unclosed quote in a `shell$` literal is a compile error (PIP0414)** at the quote, rather than a
   `FormatException` when the command is made.
 - **Fixed:** the data plugin read a string enum's stored text back as its name, so a variant with a text didn't load.
