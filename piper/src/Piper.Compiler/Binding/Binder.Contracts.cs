@@ -19,11 +19,15 @@ public sealed partial class Binder
         _requiredTraitMethods.Clear();
         foreach (var info in infos)
         {
-            if (info.Syntax.Requires.IsEmpty)
+            if (info.Syntax.Requires.IsEmpty && info.Syntax.Ensures.IsEmpty)
                 continue;
             InFile(info.File);
-            info.Symbol.Preconditions = BindConditions(info.Syntax.Requires, ContractScope(info, info.Symbol.Parameters.Select(p => p.Name)), info.Symbol.Parameters);
-            foreach (var contract in info.Symbol.Preconditions)
+            var names = info.Symbol.Parameters.Select(p => p.Name).ToList();
+            if (!info.Syntax.Requires.IsEmpty)
+                info.Symbol.Preconditions = BindConditions(info.Syntax.Requires, ContractScope(info, names), info.Symbol.Parameters);
+            if (!info.Syntax.Ensures.IsEmpty)
+                info.Symbol.Postconditions = BindPostconditions(info, info.Syntax.Ensures, names, info.Symbol);
+            foreach (var contract in info.Symbol.Preconditions.Concat(info.Symbol.Postconditions))
                 _contractOrigins[contract] = info;
         }
 
@@ -101,22 +105,21 @@ public sealed partial class Binder
             required.Parameters.Length != method.Parameters.Length || !infos.TryGetValue(method, out var info))
             return;
         InheritPreconditions(required, infos, done);
+
+        // The trait's promises hold for the implementation too; it may promise more of its own, as that breaks no caller.
+        if (!required.Postconditions.IsEmpty)
+        {
+            method.Postconditions = [.. required.Postconditions.Select(contract => Rebind(contract, origin => origin.Syntax.Ensures,
+                (origin, syntax, names) => BindPostconditions(origin, [syntax], names, method)[0])), .. method.Postconditions];
+        }
+
         var own = method.Preconditions;
         if (required.Preconditions.IsEmpty && own.IsEmpty)
             return;
 
         // The trait's, each bound where it was written, with the implementation's parameters under the trait's names.
-        var fromTrait = ImmutableArray.CreateBuilder<BoundContract>();
-        foreach (var contract in required.Preconditions)
-        {
-            var origin = _contractOrigins[contract];
-            InFile(origin.File);
-            var names = origin.Symbol.Parameters.Select(p => p.Name).ToList();
-            var syntax = origin.Syntax.Requires.First(r => (r is ContractMessageSyntax withMessage ? withMessage.Condition : r).Span == contract.Span);
-            var rebound = BindConditions([syntax], ContractScope(origin, names, method), method.Parameters, names)[0];
-            _contractOrigins[rebound] = origin;
-            fromTrait.Add(rebound);
-        }
+        var fromTrait = required.Preconditions.Select(contract => Rebind(contract, origin => origin.Syntax.Requires,
+            (origin, syntax, names) => BindConditions([syntax], ContractScope(origin, names, method), method.Parameters, names)[0])).ToList();
 
         InFile(info.File);
         var traitTexts = required.Preconditions.Select(c => Normalized(c.Text, _contractOrigins[c].Symbol.Parameters)).ToHashSet();
@@ -129,6 +132,50 @@ public sealed partial class Binder
             added.Add(contract);
         }
         method.Preconditions = [.. fromTrait, .. added];
+    }
+
+    /// <summary>
+    /// A trait method's <paramref name="contract"/> bound again for an implementation, from its syntax among those
+    /// <paramref name="clauses"/> gives, in the file it was written in, with the trait method's parameter names.
+    /// </summary>
+    private BoundContract Rebind(
+        BoundContract contract, Func<FunctionInfo, ImmutableArray<ExpressionSyntax>> clauses,
+        Func<FunctionInfo, ExpressionSyntax, List<string>, BoundContract> bind)
+    {
+        var origin = _contractOrigins[contract];
+        InFile(origin.File);
+        var names = origin.Symbol.Parameters.Select(p => p.Name).ToList();
+        var syntax = clauses(origin).First(r => (r is ContractMessageSyntax withMessage ? withMessage.Condition : r).Span == contract.Span);
+        var rebound = bind(origin, syntax, names);
+        _contractOrigins[rebound] = origin;
+        return rebound;
+    }
+
+    /// <summary>
+    /// <paramref name="function"/>'s <c>ensures</c> <paramref name="conditions"/>, written in <paramref name="origin"/>
+    /// (its own or the trait method it implements), over its parameters under <paramref name="names"/>, its
+    /// <c>this</c>, and <c>result</c>, what it returns.
+    /// </summary>
+    private ImmutableArray<BoundContract> BindPostconditions(
+        FunctionInfo origin, ImmutableArray<ExpressionSyntax> conditions, List<string> names, FunctionSymbol function)
+    {
+        if (function.IteratorElementType is not null)
+        {
+            _diagnostics.ReportInvalidRequires(conditions[0].Span, "An iterator can't have 'ensures' clauses: it yields its values rather than returning one.");
+            return [];
+        }
+        var returnsValue = function.BodyReturnType != TypeSymbol.Unit && function.BodyReturnType != TypeSymbol.Error;
+        if (returnsValue && function.Result is null)
+        {
+            function.Result = new VariableSymbol("result", function.BodyReturnType, isMutable: false, VariableKind.Local);
+            if (function.Parameters.FirstOrDefault(p => p.Name == "result") is not null && origin.Symbol == function)
+                _diagnostics.ReportInvalidRequires(conditions[0].Span, "'result' in an 'ensures' clause is what the function returns, so a parameter can't also be named 'result'; rename it.");
+        }
+        var scope = new Scope(ContractScope(origin, names, function));
+        if (function.Result is { } result)
+            scope.TryDeclare(result);
+        ImmutableArray<VariableSymbol> variables = function.Result is { } named ? [named, .. function.Parameters] : function.Parameters;
+        return BindConditions(conditions, scope, variables, function.Result is null ? names : ["result", .. names]);
     }
 
     /// <summary>A condition's text with its parameters' names replaced by their positions, to compare conditions on methods whose parameters are named differently.</summary>
@@ -238,6 +285,22 @@ public sealed partial class Binder
                 ContractValues(contract),
                 new BoundLiteralExpression(contract.Message is null ? contract.Mentioned is [var only] ? only.Name : "" : contract.Subject ?? "", TypeSymbol.String),
                 // `else "…"`: the message, which the emitter makes a lambda, so it's built only when the check fails.
+                .. contract.Message is { } message ? [message] : Array.Empty<BoundExpression>(),
+            ],
+            TypeSymbol.Unit)) { SourceSpan = contract.Span });
+
+    /// <summary>
+    /// The statements that check a function's postconditions, which the lowerer puts wherever it returns, after its
+    /// <see cref="FunctionSymbol.Result"/> is set: one call to the internal Ensure builtin per condition.
+    /// </summary>
+    internal static IEnumerable<BoundStatement> PostconditionChecks(FunctionSymbol function) =>
+        function.Postconditions.Select(contract => (BoundStatement)new BoundExpressionStatement(new BoundCallExpression(
+            BuiltinFunctions.Ensure,
+            [],
+            [
+                contract.Condition,
+                new BoundLiteralExpression(contract.Text, TypeSymbol.String),
+                ContractValues(contract),
                 .. contract.Message is { } message ? [message] : Array.Empty<BoundExpression>(),
             ],
             TypeSymbol.Unit)) { SourceSpan = contract.Span });

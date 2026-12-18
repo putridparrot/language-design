@@ -382,6 +382,7 @@ public sealed partial class Parser
             returnType = ParseType();
         }
         var requires = ParseRequires();
+        var ensures = ParseRequires("ensures");
 
         var (outerAsync, outerYield, outerContext) = (_inAsync, _sawYield, _asyncContext);
         _inAsync = @async is not null;
@@ -411,6 +412,7 @@ public sealed partial class Parser
             Async = @async,
             Operator = @operator,
             Requires = requires,
+            Ensures = ensures,
             IsIterator = isIterator,
         };
     }
@@ -420,12 +422,13 @@ public sealed partial class Parser
     /// requires  = { "requires" condition { "," condition } } ;
     /// condition = expression [ "else" expression ] ;   (* the message when it fails: requires price > 0 else "…" *)
     /// Conditions are expressions without assignment, so a function's `= body` that follows isn't read as one.
-    /// `requires` is reserved, so it only means this.
+    /// `requires` is reserved, so it only means this. A function's `ensures` clauses, after them, are read the same way:
+    /// ensures = { "ensures" condition { "," condition } } ; `ensures` is a keyword only there, where no name can be.
     /// </summary>
-    private ImmutableArray<ExpressionSyntax> ParseRequires()
+    private ImmutableArray<ExpressionSyntax> ParseRequires(string keyword = "requires")
     {
         var conditions = ImmutableArray.CreateBuilder<ExpressionSyntax>();
-        while (Current is { Kind: TokenKind.Identifier, Text: "requires" })
+        while (Current.Kind == TokenKind.Identifier && Current.Text == keyword)
         {
             NextToken();
             conditions.Add(ParseCondition());

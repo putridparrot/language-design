@@ -48,7 +48,40 @@ public sealed class Lowerer
     }
 
     private BoundBlockStatement LowerFunction(BoundFunction function) =>
-        LowerBody((BoundBlockExpression)function.Body, function.Symbol.BodyReturnType);
+        LowerBody((BoundBlockExpression)function.Body, function.Symbol.BodyReturnType, function.Symbol);
+
+    /// <summary>The function being lowered, if it has <c>ensures</c> clauses, which are checked wherever it returns.</summary>
+    private FunctionSymbol? _ensuring;
+
+    /// <summary>
+    /// <c>return value;</c> from the function being lowered: if it has postconditions, the value is kept in its
+    /// <c>result</c>, they're checked, and that's returned.
+    /// </summary>
+    private BoundStatement Return(BoundExpression? value)
+    {
+        if (_ensuring is not { } function || value is BoundThrowExpression)
+            return new BoundReturnStatement(value);
+        var statements = new List<BoundStatement>();
+        if (value is not null && function.Result is { } result)
+        {
+            statements.Add(new BoundVariableDeclaration(result, value));
+            value = new BoundVariableExpression(result);
+        }
+        else if (value is not null)
+        {
+            // A result the conditions can't name (the function returns unit through a value of no use).
+            statements.Add(new BoundExpressionStatement(value));
+            value = null;
+        }
+        // The checks are lowered as the function's own statements would be; they hold no returns of their own.
+        var outer = _ensuring;
+        _ensuring = null;
+        foreach (var check in Binder.PostconditionChecks(function))
+            LowerStatement(check, statements);
+        _ensuring = outer;
+        statements.Add(new BoundReturnStatement(value));
+        return new BoundBlockStatement([.. statements]);
+    }
 
     /// <summary>
     /// A class field's initializer, or a base constructor argument: an expression C# runs in the constructor. One that
@@ -74,8 +107,11 @@ public sealed class Lowerer
     }
 
     /// <summary>A function or lambda body: Unit ones run for effect, others return their value.</summary>
-    private BoundBlockStatement LowerBody(BoundBlockExpression body, TypeSymbol returnType)
+    private BoundBlockStatement LowerBody(BoundBlockExpression body, TypeSymbol returnType, FunctionSymbol? function = null)
     {
+        // A lambda's returns are its own, not the function's around it.
+        var outer = _ensuring;
+        _ensuring = function is { Postconditions.IsEmpty: false } ? function : null;
         var output = new List<BoundStatement>();
         if (returnType == TypeSymbol.Unit)
         {
@@ -83,6 +119,9 @@ public sealed class Lowerer
                 LowerStatement(statement, output);
             if (body.Trailing is not null)
                 LowerForEffect(body.Trailing, output);
+            // Falling off the end returns too.
+            if (_ensuring is not null && !(output.Count > 0 && EndsFlow(output[^1])))
+                output.Add(Return(null));
         }
         else
         {
@@ -90,10 +129,15 @@ public sealed class Lowerer
             foreach (var statement in body.Statements)
                 LowerStatement(statement, output);
             if (body.Trailing is not null)
-                LowerInto(body.Trailing, value => new BoundReturnStatement(value), output);
+                LowerInto(body.Trailing, Return, output);
         }
+        _ensuring = outer;
         return new BoundBlockStatement([.. output]);
     }
+
+    /// <summary>A statement after which control never reaches the next: a return or a throw.</summary>
+    private static bool EndsFlow(BoundStatement statement) => statement is BoundReturnStatement or BoundThrowStatement ||
+        (statement is BoundBlockStatement { Statements: [.., var last] } && EndsFlow(last));
 
     // Statements
 
@@ -202,7 +246,11 @@ public sealed class Lowerer
                 break;
 
             case BoundReturnStatement { Value: { } value }:
-                LowerInto(value, v => new BoundReturnStatement(v), output);
+                LowerInto(value, Return, output);
+                break;
+
+            case BoundReturnStatement when _ensuring is not null:
+                output.Add(Return(null));
                 break;
 
             case BoundWhileStatement loop:
@@ -1168,7 +1216,8 @@ public sealed class Lowerer
                 [Widen(new BoundOptionalMemberExpression(operand, "Error", operand.Type.TypeArguments[1]), returnType.TypeArguments[1])],
                 returnType);
 
-        prelude.Add(new BoundIfStatement(Not(HasValue(operand)), new BoundReturnStatement(failure), null));
+        // An early return like any other, so the function's postconditions are checked on it too.
+        prelude.Add(new BoundIfStatement(Not(HasValue(operand)), Return(failure), null));
         return Value(operand);
     }
 

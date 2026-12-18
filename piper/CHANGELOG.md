@@ -15,6 +15,11 @@ What's new:
 - **`requires` on trait methods**, required ones or ones with a default: `fn Scale(k: double) => Shape requires
   k > 0.0;`. Every implementation checks the trait's conditions, under its own parameter names, however it's called;
   a constant call breaking one is an error (PIP0340) through the trait, a bound or the implementing type.
+- **Postconditions:** `ensures` clauses after a function's `requires` state what it promises, about its `result` and
+  the state it leaves: `fn Abs(x: int) => int ensures result >= 0 = …`. They're checked at every return (including
+  `?`'s early ones and an async function's), and a broken one throws a `PiperPostconditionException`, an
+  `InvalidOperationException`, with the message from `else "…"` if there is one. A trait method's hold for every
+  implementation. `ensures` is a keyword only there.
 
 ## 0.1.2
 

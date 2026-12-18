@@ -51,7 +51,7 @@ attributeTarget = "method" | "return" | "type" | "property" | "field" | "param" 
 attribute       = qualifiedName [ "(" [ expression { "," expression } [ "," ] ] ")" ] ;   (* constants, then Name = value *)
 
 function        = [ "static" ] [ "async" ] ( "fn" IDENT [ typeParameters ] | "operator" ( "+" | "-" | "*" | "/" | "%" ) ) "(" [ parameters ] ")" [ "=>" type ]
-                  { requires } ( block | "=" expression ";" | ";" ) ;      (* ";" only for required trait methods; "static" only in traits and extend blocks *)
+                  { requires } { ensures } ( block | "=" expression ";" | ";" ) ;   (* ";" only for required trait methods; "static" only in traits and extend blocks *)
 record          = "record" [ "struct" ] IDENT [ typeParameters ] "(" [ parameters ] ")" { requires } ";" ;
 class           = [ "abstract" | "sealed" ] "class" IDENT [ typeParameters ] [ "(" [ parameters ] ")" ]
                   [ ":" baseType { "," baseType } ] { requires } "{" { classMember } "}" ;
@@ -66,6 +66,7 @@ property        = "prop" ( IDENT | "this" "[" parameters "]" )                  
 accessor        = [ "private" | "protected" ] ( "get" | "set" | "init" ) ( ";" | "=" expression ";" | block ) ;   (* prop, get, set and init are keywords only here *)
 constructor     = IDENT "(" [ parameters ] ")" [ ":" "this" "(" [ arguments ] ")" ] block ;   (* IDENT is the class's name *)
 requires        = "requires" condition { "," condition } ;    (* condition: an expression without assignment, of type bool *)
+ensures         = "ensures" condition { "," condition } ;     (* "result" is what the function returns; "ensures" is a keyword only here *)
 condition       = expression [ "else" expression ] ;           (* else: the message when it fails, a string *)
 enum            = "enum" IDENT [ typeParameters ] "{" [ variant { "," variant } [ "," ] ] "}" ;
 variant         = IDENT [ "(" [ parameters ] ")" ] [ "=" STRING ] ;
@@ -1915,8 +1916,9 @@ Evaluation is strictly left to right, including operands that contain blocks.
 
 ### Preconditions and invariants
 
-A function, method (a trait's too) or operator can state what its arguments must satisfy, a record what its fields must, and a class
-what its constructor's arguments must, with `requires` clauses:
+A function, method (a trait's too) or operator can state what its arguments must satisfy (and, with `ensures`, what
+it promises in return), a record what its fields must, and a class what its constructor's arguments must, with
+`requires` clauses:
 
 ```piper
 fn Sqrt(x: double) => double
@@ -1987,7 +1989,33 @@ class Grid(width: int, height: int) requires width > 0, height > 0 { … }
   An implementation can't demand more than its trait does, since code calling it through the trait can't know to: a
   condition of its own that isn't one of the trait method's is a warning (PIP0415), and is still checked. Repeating one
   of the trait's, under any parameter names, is fine and is checked once.
-- **Not yet:** enum variants and lambdas can't have `requires` clauses.
+- **Postconditions:** `ensures` clauses, after any `requires`, state what a function promises: about what it returns,
+  called `result`, and the state it leaves.
+
+  ```piper
+  fn Abs(x: int) => int ensures result >= 0 = if x < 0 { -x } else { x };
+
+  fn FindLots(query: string) => List<Lot>
+      ensures result.Count <= 50 else "A page holds at most 50 lots."
+  { … }
+
+  class Counter() {
+      public mut count = 0;
+      fn Add(n: int) ensures count >= n { count += n; }
+  }
+  ```
+
+  They're checked wherever the function returns: its last value, each `return`, an early return by `?`, and falling
+  off the end of one that returns nothing. A broken one is the function's own mistake, not its caller's, so it throws
+  a `PiperPostconditionException`, an `InvalidOperationException` (from Piper.Runtime), saying what failed:
+  `Postcondition failed: result >= 0 (result = -3)`. With `else`, its `Message` is the message instead, and its
+  `Condition` still says what failed. In an async function `result` is the Task's value, and the check runs as the
+  Task completes. A lambda's returns inside the function are the lambda's own, and aren't checked. An iterator can't
+  have them (PIP0341), and a parameter can't be named `result` in a function that has them.
+  A trait method's `ensures` hold for every implementation, which checks them as it does the trait's `requires`, and
+  may promise more of its own: that breaks no caller.
+- **Not yet:** enum variants and lambdas can't have `requires` clauses, and an `ensures` can't refer to a value as it
+  was when the function started (Eiffel's `old`).
 
 ### Tests
 

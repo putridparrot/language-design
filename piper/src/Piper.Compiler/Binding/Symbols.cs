@@ -220,6 +220,12 @@ public class FunctionSymbol(
     /// <summary>Its `requires` conditions, checked when it's called.</summary>
     public ImmutableArray<BoundContract> Preconditions { get; internal set; } = [];
 
+    /// <summary>Its `ensures` conditions, checked whenever it returns, over <see cref="Result"/> among others.</summary>
+    public ImmutableArray<BoundContract> Postconditions { get; internal set; } = [];
+
+    /// <summary>`result` in its `ensures` conditions: what it returns. Null if it returns nothing.</summary>
+    public VariableSymbol? Result { get; internal set; }
+
     public TypeSymbol ReturnType { get; } = returnType;
 
     /// <summary>`async fn`: <see cref="ReturnType"/> is a Task (or ValueTask), and the body awaits.</summary>
@@ -374,6 +380,21 @@ public static class BuiltinFunctions
             new VariableSymbol("text", TypeSymbol.String, isMutable: false, VariableKind.Parameter),
             new VariableSymbol("values", TypeSymbol.String, isMutable: false, VariableKind.Parameter),
             new VariableSymbol("parameter", TypeSymbol.String, isMutable: false, VariableKind.Parameter),
+        ],
+        TypeSymbol.Unit,
+        declaration: null);
+
+    /// <summary>
+    /// The check of an `ensures` condition, put wherever a function returns (it isn't in scope, so it can't be
+    /// written): <c>Ensure(condition, text, values)</c>.
+    /// </summary>
+    public static readonly FunctionSymbol Ensure = new(
+        "Ensure",
+        [],
+        [
+            new VariableSymbol("condition", TypeSymbol.Bool, isMutable: false, VariableKind.Parameter),
+            new VariableSymbol("text", TypeSymbol.String, isMutable: false, VariableKind.Parameter),
+            new VariableSymbol("values", TypeSymbol.String, isMutable: false, VariableKind.Parameter),
         ],
         TypeSymbol.Unit,
         declaration: null);
