@@ -61,8 +61,8 @@ them too.
   return, inherited from a trait's method. ~~`old(expression)` in an `ensures`~~, done: the value when the function
   started (`ensures count == old(count) + n`). Still to come: invariants on enum variants.
 - ~~**Obsolete warnings for setting obsolete .NET properties and subscribing to obsolete events**~~, done: and a
-  getter or setter obsolete on its own is reported where it's used. Still to come: attributes on Piper's own events
-  (PIP0109 today), so they can be obsolete too.
+  getter or setter obsolete on its own is reported where it's used. ~~Attributes on Piper's own events~~, done: on
+  the event, or `[field: …]` on its delegate field, so they can be obsolete too.
 - ~~**.NET's `T?` through a Piper type parameter**~~ (found by apps/tracker-desktop), done: in `fn Read<T>(…) => T? =
   JsonSerializer.Deserialize<T>(…)` the result is a `T?`, with null as None, for results, properties, `out` parameters
   and tasks, and a `T?` passes to .NET the other way.

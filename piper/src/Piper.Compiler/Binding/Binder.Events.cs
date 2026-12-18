@@ -20,8 +20,6 @@ public sealed partial class Binder
         {
             TypeSymbol type = TypeSymbol.Error;
             WithScope(TypeParameterScope(@class, file), () => type = BindType(syntax.Type));
-            if (!syntax.Attributes.IsEmpty)
-                _diagnostics.ReportClassMember(syntax.Attributes[0].Span, "Events can't have attributes yet.");
             if (syntax.Name.IsMissing)
                 continue;
             if (type != TypeSymbol.Error && !(DelegateSignature(type) is { Return: var returned } && returned == TypeSymbol.Unit))

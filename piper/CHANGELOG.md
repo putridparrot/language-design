@@ -45,6 +45,9 @@ What's new:
 - **Stepped ranges:** `for i in 0..<n by 2`, and `for i in 10..0 by -1` to count down. The loop never passes its end
   and never wraps around past the type's limits. A constant step of zero is an error (PIP0418), and one worked out at
   run time throws before the loop; `by` on a collection is PIP0417. `by` is a keyword only there.
+- **Attributes on events:** a class's own events take attributes, on the C# event, or on its delegate field with
+  `[field: NonSerialized]`; before, they were PIP0109. An `[Obsolete]` event is reported where it's subscribed to or
+  raised (PIP0333, or PIP0334 for `[Obsolete("…", true)]`).
 
 ## 0.1.2
 

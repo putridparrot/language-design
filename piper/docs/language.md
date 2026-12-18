@@ -658,10 +658,12 @@ ada.Deposit(25m);
   (`this`, or another of its kind), not through the base class. Overrides keep the access of what they override, so an
   override of a protected method (Piper's or .NET's, like `Collection<T>.InsertItem`) is protected too, and can't be
   made protected if what it overrides is public. `private` can't be combined with `virtual`, `abstract` or `override`.
-- **Attributes** go on a class and on its fields, properties, indexers, methods and constructors, as on records:
-  `[JsonPropertyName("id")] public let Id = id;`. A public field or automatic property is a C# property with a backing
-  field, so an attribute goes on the property if it applies to properties, otherwise on the field (`[field: …]`, for
-  `[NonSerialized]`); a private or protected field is a C# field.
+- **Attributes** go on a class and on its fields, properties, indexers, methods, constructors and events, as on
+  records: `[JsonPropertyName("id")] public let Id = id;`. A public field or automatic property is a C# property with a
+  backing field, so an attribute goes on the property if it applies to properties, otherwise on the field
+  (`[field: …]`, for `[NonSerialized]`); a private or protected field is a C# field. An event is a C# field-like
+  event: an attribute goes on the event, or on its delegate field when written `[field: NonSerialized]`. An
+  `[Obsolete]` event is reported where it's subscribed to or raised.
 - **Static fields** belong to the class, not an instance: one counter, cache or shared value for every `Account`.
 
   ```piper

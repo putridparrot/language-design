@@ -84,6 +84,12 @@ public sealed partial class Binder
             };
             field.Attributes = BindAttributeList(syntax.Attributes, targets, what);
         }
+        // An event is a C# field-like event: an attribute goes on the event, or with `[field: …]` on its delegate field.
+        foreach (var syntax in @class.Declaration.Events.Where(e => !e.Attributes.IsEmpty))
+        {
+            if (@class.Events.FirstOrDefault(e => e.Name == syntax.Name.Text) is { } @event)
+                @event.Attributes = BindAttributeList(syntax.Attributes, AttributeTargets.Event | AttributeTargets.Field, "an event");
+        }
     }
 
     private void BindFunctionAttributes(FunctionSymbol function, FunctionDeclarationSyntax syntax)
@@ -124,6 +130,8 @@ public sealed partial class Binder
                 : (usage.ValidOn & targets) switch
                 {
                     0 => (AttributeTargets?)null,
+                    // An event's delegate field takes an attribute only when `[field: …]` says so, as in C#.
+                    var valid when targets.HasFlag(AttributeTargets.Event) => valid.HasFlag(AttributeTargets.Event) ? AttributeTargets.Event : null,
                     var valid when targets.HasFlag(AttributeTargets.Property) && valid.HasFlag(AttributeTargets.Property) => AttributeTargets.Property,
                     var valid when targets.HasFlag(AttributeTargets.Field) && valid.HasFlag(AttributeTargets.Field) => AttributeTargets.Field,
                     var valid => valid,
@@ -153,6 +161,7 @@ public sealed partial class Binder
         ("return", AttributeTargets.ReturnValue),
         ("property", AttributeTargets.Property),
         ("field", AttributeTargets.Field),
+        ("event", AttributeTargets.Event),
         ("param", AttributeTargets.Parameter),
     ];
 
@@ -178,7 +187,7 @@ public sealed partial class Binder
     {
         AttributeTargets.ReturnValue => "return",
         AttributeTargets.Property when targets.HasFlag(AttributeTargets.Parameter) => "property",
-        AttributeTargets.Field when targets.HasFlag(AttributeTargets.Property) => "field",
+        AttributeTargets.Field when targets.HasFlag(AttributeTargets.Property) || targets.HasFlag(AttributeTargets.Event) => "field",
         _ => null,
     };
 

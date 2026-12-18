@@ -667,6 +667,7 @@ public sealed partial class CSharpEmitter
         foreach (var @event in @class.Events)
         {
             EmitDocumentation(@event, []);
+            EmitAttributes(@event);
             _writer.WriteLine($"{(@event.IsPrivate ? "private" : "public")} event {TypeName(@event.Type)}? {Escape(@event.Name)};");
         }
         // Then properties with accessors, indexers, and methods.
