@@ -123,9 +123,9 @@ them too.
 - ~~**Regex literals, checked, with typed captures:** `re"(?<year>\d{4})-(?<month>\d\d)"`~~, done: a checked `Regex`
   made once, and as a whole pattern (`is`, a match arm, `let … else`) its named groups bind strings. Still to come:
   captures of other types (`(year: int)`, parsed as an `is` test would), and regex patterns inside other patterns.
-- **A disposable never disposed is a warning,** as a task nothing waits for is (PIP0409): an `IDisposable` made and
-  dropped without `using`, `defer`, being returned or stored, or passed to something that takes ownership. .NET's own
-  analyzers miss most of these in generated code; the compiler sees them where they're written.
+- ~~**A disposable never disposed is a warning**~~, done (PIP0413): a construction dropped, or kept in a `let` that's
+  only read from. Still to come: following values from factory methods (`File.OpenRead`), whose ownership would need
+  marking, and fields of a class that owns disposables but isn't disposable itself.
 - **Patch types for `PATCH` endpoints:** `Patch<Issue>`, derived from a record, has each field optional (a field that's
   already optional, a `T??`: left alone, or set to None), and `patch.ApplyTo(issue)` gives the changed record, checking
   its `requires` again, or why not. JSON reads only the fields sent, and the OpenAPI schema says so.

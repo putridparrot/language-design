@@ -667,7 +667,7 @@ public class BinderTests
     [Fact]
     public void Using_an_obsolete_dotnet_member_is_a_warning()
     {
-        var result = Compilation.Compile("fn F() { let client = System.Net.WebClient(); }");
+        var result = Compilation.Compile("fn F() { using let client = System.Net.WebClient(); }");
         Assert.True(result.Success, string.Join("\n", result.Diagnostics));
         var warning = Assert.Single(result.Diagnostics);
         Assert.Equal(("PIP0333", DiagnosticSeverity.Warning), (warning.Code, warning.Severity));

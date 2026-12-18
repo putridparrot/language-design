@@ -10,6 +10,9 @@
   and kept. An invalid pattern is a compile error at the place .NET found it (PIP0518). As a pattern it matches a
   string and binds its named groups: `if line is re"(?<year>\d{4})-(?<month>\d\d)"(year, month) { … }`, also in a
   match arm and `let … else`. It must be the whole pattern, and the groups must be ones the regex names (PIP0519).
+- **A disposable never disposed is a warning (PIP0413):** a construction thrown away (`CancellationTokenSource();`),
+  or a `let` holding one that's only read from (`let reader = StreamReader(path); … reader.ReadToEnd()`). It's not a
+  warning if the value is disposed, deferred, returned, stored, passed on, matched or captured.
 
 ## 0.1.1
 

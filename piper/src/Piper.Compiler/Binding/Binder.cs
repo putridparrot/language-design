@@ -446,6 +446,7 @@ public sealed partial class Binder
 
         CheckDataRaces([.. boundFunctions, .. boundMethods]);
         CheckUnobservedTasks([.. boundFunctions, .. boundMethods, .. boundTests.Select(t => t.Function)]);
+        CheckUndisposedValues([.. boundFunctions, .. boundMethods, .. boundTests.Select(t => t.Function)]);
         CheckScopeEscapes([.. boundFunctions, .. boundMethods, .. boundTests.Select(t => t.Function)]);
         return new BoundProgram([.. units.Select(u => u.Source)], [.. _files.Select(f => f.Namespace)], [.. types], [_option, _result], boundFunctions, boundMethods, main)
         {

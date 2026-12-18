@@ -1758,6 +1758,17 @@ using (let writer = StringWriter()) {         // disposed after the block
 - `using (expression) { … }` disposes the value of any expression after the block.
 - An Option of something disposable is disposed if it's Some, as C#'s `using` skips a null:
   `using let span = source.StartActivity("request");` (an `Activity?`, None when nothing listens).
+- **Forgetting is a warning (PIP0413).** It covers a disposable made with its constructor and thrown away
+  (`CancellationTokenSource();`), or kept in a `let` that's only ever read from (`reader.ReadLine()`) and never
+  disposed. A value doesn't count if any of these happen:
+  - it's disposed: `Dispose()`, `DisposeAsync()` or `Close()`;
+  - it's deferred;
+  - it's used any other way, such as returned, stored, passed to something that may own it from then on (as
+    `StreamReader(stream)` does), matched, or captured by a lambda.
+
+  Values from methods aren't followed, since a method may give out something it still owns. Neither are `mut`
+  variables. Types with nothing to release (`MemoryStream`, `StringReader`, `StringWriter`, `Task`) and `HttpClient`,
+  which is meant to be kept, are left out. .NET's own analyzers miss most of these in generated code.
 
 ### Cleaning up: `defer`
 

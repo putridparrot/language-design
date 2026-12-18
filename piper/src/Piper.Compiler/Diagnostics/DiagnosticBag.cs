@@ -800,6 +800,11 @@ public sealed class DiagnosticBag : IEnumerable<Diagnostic>
     public void ReportInvalidAsyncReturnType(TextSpan span, string what, TypeSymbol type) =>
         Error("PIP0297", span, $"An async {what} must return Task, Task<T>, ValueTask or ValueTask<T>, not '{type}'.");
 
+    public void ReportUndisposed(TextSpan span, TypeSymbol type, string? variable) =>
+        Warning("PIP0413", span, variable is null
+            ? $"This {type} is made and dropped without being disposed: keep it with 'using let x = …;', or dispose it."
+            : $"'{variable}' holds a {type} that's never disposed: declare it with 'using let', write 'defer {variable}.Dispose();', or hand it to what should own it.");
+
     public void ReportUnobservedTask(TextSpan span, TypeSymbol type) =>
         Warning("PIP0409", span, $"Nothing waits for this {type}, so if it fails, its exception is lost: 'await' it, start it in a TaskScope (scope.Start) to run alongside, or write 'let _ = …;' to drop it on purpose.");
 

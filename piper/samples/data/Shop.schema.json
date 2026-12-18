@@ -1,0 +1,58 @@
+{
+  "name": "Shop",
+  "tables": {
+    "Customers": {
+      "entity": "Customer",
+      "key": [
+        "id"
+      ],
+      "generated": true,
+      "columns": {
+        "id": {
+          "type": "int",
+          "stored": "int"
+        },
+        "name": {
+          "type": "string",
+          "stored": "string"
+        },
+        "email": {
+          "type": "string?",
+          "stored": "string",
+          "optional": true
+        }
+      }
+    },
+    "Orders": {
+      "entity": "Order",
+      "key": [
+        "id"
+      ],
+      "generated": true,
+      "columns": {
+        "id": {
+          "type": "int",
+          "stored": "int"
+        },
+        "customerId": {
+          "type": "int",
+          "stored": "int"
+        },
+        "total": {
+          "type": "decimal",
+          "stored": "decimal"
+        },
+        "note": {
+          "type": "string?",
+          "stored": "string",
+          "optional": true
+        }
+      },
+      "indexes": [
+        [
+          "customerId"
+        ]
+      ]
+    }
+  }
+}
