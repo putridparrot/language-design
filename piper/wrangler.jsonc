@@ -1,0 +1,12 @@
+// Cloudflare Workers configuration for the documentation site in website/: static files only, no Worker code.
+// Deployed by Cloudflare's Git integration with: npx wrangler deploy -c piper/wrangler.jsonc
+// "name" must match the Worker's name in the Cloudflare dashboard.
+{
+  "name": "piper",
+  "compatibility_date": "2026-12-18",
+  "assets": {
+    "directory": "./website",               // relative to this file
+    "html_handling": "auto-trailing-slash", // install.html is served at /install
+    "not_found_handling": "404-page"        // unknown paths get website/404.html, with a 404 status
+  }
+}
