@@ -196,9 +196,11 @@
   }
 
   function markActiveNav() {
-    const page = location.pathname.split("/").pop() || "index.html";
+    // Compare without ".html": opened from disk the path is install.html, but Cloudflare Pages serves it as /install.
+    const name = function (path) { return (path.split("/").pop() || "index").replace(/\.html$/, ""); };
+    const page = name(location.pathname);
     document.querySelectorAll(".site-nav a").forEach(function (a) {
-      if (a.getAttribute("href") === page) a.classList.add("active");
+      if (name(a.getAttribute("href")) === page) a.classList.add("active");
     });
   }
 

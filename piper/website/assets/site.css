@@ -245,6 +245,8 @@ a:hover { text-decoration: underline; }
   gap: 56px;
 }
 
+.layout.single { grid-template-columns: minmax(0, 1fr); }
+
 .toc {
   position: sticky;
   top: var(--header-h);
