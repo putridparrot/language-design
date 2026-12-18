@@ -154,6 +154,9 @@ Weighed against what the apps needed (see each); in rough order of value for the
   [structured concurrency](#structured-concurrency-a-design).
 - ~~**Doc tests** (Rust, Elixir, Python)~~, done: fenced examples in `///` comments are tests, with `// => value`
   for an expected result. Still to come: showing them, with their output, in generated docs (below).
+- **Stepped ranges** (Kotlin's `step` and `downTo`, Swift's `stride`, Rust's `step_by`, Python's `range(a, b, k)`):
+  C#'s `for (var i = 0; i < n; i += 2)` has no Piper form but a `while` loop. Proposed:
+  `for i in 0..<n by 2`, and `for i in 10..0 by -1`. Discussed below: [stepped ranges](#stepped-ranges-a-design).
 - **Units of measure** (F#), on hold: `decimal<GBP>`, `int<shares>`, checked at compile time and erased in the C#, so
   `value + holding.shares` is an error. Valuable for money and quantities (apps/grid multiplies shares, prices and
   volatilities), but unit arithmetic in the type checker is a large piece of work.
@@ -167,6 +170,89 @@ Weighed against what the apps needed (see each); in rough order of value for the
   - **Higher-kinded types, effect systems:** a large cost to learn, for little in the programs Piper is for.
   - **Active patterns** (F#): `match` with property and list patterns, and helper functions, covered what the apps
     needed.
+
+### Stepped ranges: a design
+
+Under discussion; nothing here is built.
+
+**Today.** `for i in a..b` (end included) and `for i in a..<b` (end excluded) count up by one, over `int` or `long`.
+Each compiles to a C# `for` loop, with the start and end evaluated once: `for (int i = a; i <= end; i++)`. To count by
+two, or to count down, there's only a `while` loop:
+
+```piper
+mut i = 0;
+while i < n {
+    …
+    i += 2;          // and a `continue` above this line skips it, as in C#
+}
+```
+
+The alternatives are counting steps and working out the value (`for k in 0..<(n + 1) / 2 { let i = k * 2; … }`), or
+`Enumerable.Range(…).Select(…)`. Three more things turned up while looking at this:
+
+- **A range ending at the type's largest value never stops.** `for i in (int.MaxValue - 1)..int.MaxValue` wraps
+  around, because `i <= int.MaxValue` is always true. A bug today, to fix whatever is decided here, and a step makes
+  it likelier (`0..int.MaxValue by 2`).
+- **A range written backwards is silently empty.** `for i in 5..1` runs no times, with no warning, which is what C#'s
+  `for` does but rarely what was meant.
+- **Char ranges work in patterns, not in `for`.** `match c { 'a'..'z' => … }` compiles, but `for c in 'a'..'e'` is
+  PIP0202 (cannot convert `char` to `int`), though language.md lists `'a'..'z'` as a range.
+
+**How other languages write it.**
+
+| Language | Up by 2 | Down by 1 |
+|---|---|---|
+| C# | `for (var i = 0; i < n; i += 2)` | `for (var i = 10; i >= 0; i--)` |
+| Kotlin | `for (i in 0 until n step 2)` | `for (i in 10 downTo 0)` |
+| Swift | `for i in stride(from: 0, to: n, by: 2)` | `for i in stride(from: 10, through: 0, by: -1)` |
+| Rust | `for i in (0..n).step_by(2)` | `for i in (0..=10).rev()` |
+| F# | `for i in 0 .. 2 .. n - 1` | `for i in 10 .. -1 .. 0` |
+| Python | `for i in range(0, n, 2)` | `for i in range(10, -1, -1)` |
+
+**Options.**
+
+1. **A `by` clause:** `for i in 0..<n by 2`, `for i in 10..0 by -1`. Proposed. It reads as it runs, keeps Piper's
+   one shape of `for`, and compiles to the C# loop a C# programmer would write. `by` would be a keyword only there,
+   as `ensures` is only after a signature.
+2. **A C#-style three-part `for`:** `for (mut i = 0; i < n; i += 2)`. The most familiar to C# programmers, and Piper
+   usually follows C# where it can. But it would be a second `for` beside `for … in`, and it brings back what a range
+   rules out: an end tested on every pass, and a counter changeable in the body. Where C# and Piper's own
+   consistency clash, consistency has won before (declarations).
+3. **A library function:** `for i in Stride(0, n, 2)`. Needs no new syntax, but is an iterator rather than a plain
+   loop, and it isn't clear from the call whether `n` is included (Swift needs both `to:` and `through:`).
+   Rust-style `(0..<n).StepBy(2)` would need ranges to be values, which they aren't outside `for`, slices and patterns.
+4. **F#'s step in the middle (`0..2..10`):** short, but `0..2..10` is easily misread as two ranges. Not proposed.
+
+**What `by` would mean.**
+
+- **Direction from the step's sign.** A negative step counts down, and the end test turns around: `10..0 by -1` is
+  10 down to 0, and `10..<0 by -1` stops at 1. No `downTo` keyword. Without `by` the step is 1, as now.
+- **The end isn't passed.** `0..10 by 3` is 0, 3, 6, 9: `..` includes the end only if a step lands on it.
+- **A zero step** that's a constant is an error. One worked out at run time throws `ArgumentOutOfRangeException`
+  before the loop, rather than looping forever.
+- **Evaluated once:** start, end and step, in that order, before the first pass, as start and end are now.
+- **No wrapping:** the loop stops rather than wrapping past the type's limits (`0..int.MaxValue by 2`), and the same
+  fix stops `..int.MaxValue` looping forever. In C#, that means checking that there's room before the next step:
+  something like `if (end - i < step) break; i += step;`.
+- **Types:** `int` and `long`, and `char` once `for` takes char ranges. Not `double`: `0.0..1.0 by 0.1` adds up
+  rounding errors, so Kotlin leaves floating-point steps out while Swift allows them. Later, perhaps dates and times
+  stepped by a [duration](language.md#durations): `for t in start..<end by 15min`.
+- **Only in `for`,** at first. A step in a slice (`xs[0..<n by 2]`) and ranges as values (`let evens = 0..<n by 2`)
+  are separate questions.
+
+**Alongside it:**
+- A warning for a backwards range without `by`, when both ends are constants (`for i in 5..1`): probably a mistake.
+  When the ends are worked out at run time, staying silently empty is still right (`0..<items.Count` with no items).
+- Fixing `for` over char ranges.
+
+**Open questions.**
+1. Is `by` the word? `step` (Kotlin) is the other candidate; `by` reads as English and is what Swift's `stride` calls
+   its argument.
+2. Should a backwards range without `by` count down on its own (`5..1` as 5, 4, 3, 2, 1, as in Swift's `stride` with a
+   negative step, or Ruby's `downto`)? That's arguably less surprising than an empty loop, but it changes what
+   `for i in a..b` means when `a > b` at run time, which code using `0..<count` relies on.
+3. Is a step written as a constant enough for a first version? It would allow a plain `i += 2` with the end test
+   known, a constant zero rejected outright, and the direction known without a check at run time.
 
 ### Structured concurrency: a design
 
