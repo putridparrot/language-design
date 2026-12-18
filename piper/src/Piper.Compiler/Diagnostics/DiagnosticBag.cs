@@ -800,6 +800,9 @@ public sealed class DiagnosticBag : IEnumerable<Diagnostic>
     public void ReportInvalidAsyncReturnType(TextSpan span, string what, TypeSymbol type) =>
         Error("PIP0297", span, $"An async {what} must return Task, Task<T>, ValueTask or ValueTask<T>, not '{type}'.");
 
+    public void ReportUnclosedShellQuote(TextSpan span, char quote) =>
+        Error("PIP0414", span, $"This {quote} isn't closed, so the command's words can't be told apart: close it, or put the text in a hole, which is one argument whatever it holds.");
+
     public void ReportUndisposed(TextSpan span, TypeSymbol type, string? variable) =>
         Warning("PIP0413", span, variable is null
             ? $"This {type} is made and dropped without being disposed: keep it with 'using let x = …;', or dispose it."

@@ -1075,7 +1075,8 @@ query.Parameters  // [1, 2, "ann"]
 ```
 
 - **Holes** are parameters (`@p0`, `@p1`, …): numbers, text, chars, bools, dates and times, Guids, bytes, and
-  newtypes of them (as their value). An optional one is NULL for None; a list is a parameter for each item, for
+  newtypes of them (as their value), and a Piper enum without fields, as its text (its name, or a string enum's
+  text). An optional one is NULL for None; a list is a parameter for each item, for
   `in ({ids})` (an empty one is `NULL`, which nothing is in). Another `Sql` goes in as SQL, with its parameters, so
   queries can be built in pieces: `Sql.Join(" and ", conditions)`.
 - **Anything else** is an error at the hole (PIP0402), such as a record or `Html`; so is a format or an alignment
@@ -1114,7 +1115,8 @@ url$"/login?returnUrl={here}"                     // in the query, it's a value:
   parameter for each item (`tag=a&tag=b`), and None, or an empty list, leaves the parameter out.
 - **Values** are written as code reads them, whatever the culture: numbers invariantly, bools as `true` and
   `false`, dates and times in ISO 8601 (`2026-11-15`). A format works as in `$"…"`: `{price:F2}`. Newtypes go in as
-  their value. Anything else (a record, `Html`) is an error at the hole (PIP0402).
+  their value, and an enum without fields as its text (`?swap={Swap.InnerHtml}` is `?swap=innerHTML`). Anything else
+  (a record, `Html`) is an error at the hole (PIP0402).
 - **The value:** `Url.Raw(text)` is one from a string, for one from somewhere trusted, such as configuration.
   `url.ToString()` is the text and `url.ToUri()` a `Uri`. It's formattable, so markup takes it in an attribute
   (`<a href={url}>`). As with `Sql`, a plain `$"…"` is a `Url` where one is wanted: `fn Lot(id: LotId) => Url =
@@ -1136,12 +1138,14 @@ if result.Succeeded { PrintLine(result.output); } else { PrintLine(result.error)
   part of the argument it's written against (`--author={name}`). None leaves out the argument it's in, so an
   optional flag is `--author={author}`. A list on its own is an argument for each item, and a `Shell` on its own is
   its words: `shell$"{tests} --filter {name}"`. Values are written invariantly, dates in ISO 8601, and a format works
-  (`--size={size:F1}`). Anything else is an error at the hole (PIP0402).
+  (`--size={size:F1}`). An enum without fields goes in as its text (its name, or a string enum's text). Anything
+  else is an error at the hole (PIP0402).
 - **The value:** `Program` and `Arguments`; `RunAsync()` (or `Run()`) runs it to the end, giving a `ShellResult` with
   its `exitCode`, `output`, `error` and `Succeeded`; `ToStartInfo()` is a `ProcessStartInfo`, for running it some other
   way. `ToString()` shows it as it might be typed, for logs. `Shell.Of(program, arguments…)` makes one from strings.
   As with `Sql`, a plain `$"…"` is a `Shell` where one is wanted.
-- **Mistakes:** a quote the literal opens and doesn't close is a `FormatException` when the command is made.
+- **Mistakes:** a quote the literal opens and doesn't close is an error at the quote (PIP0414), as the command's
+  words can't be told apart. A quote inside a hole is only text.
 - **On Windows,** a `.bat` or `.cmd` program is run by `cmd.exe`, which reads its arguments its own way, so for those
   a hole's text can still reach a shell. Run programs, not scripts, with arguments from outside.
 

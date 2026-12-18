@@ -363,13 +363,10 @@ public class BinderTests
     }
 
     [Fact]
-    public void A_shell_command_with_an_unclosed_quote_fails_when_made()
+    public void A_shell_command_with_an_unclosed_quote_is_a_compile_error()
     {
-        var result = Compilation.Compile("using System; fn Main() { try { let c = shell$\"git commit -m \\\"oops {1}\"; } catch (e: FormatException) { Console.WriteLine(e.Message); } }");
-        Assert.True(result.Success, string.Join("\n", result.Diagnostics));
-        var run = Runner.Run(result.Files);
-        Assert.True(run.Success, string.Join("\n", run.Errors));
-        Assert.Equal("A \" in the command isn't closed.", run.Output.Trim());
+        var result = Compilation.Compile("using System; fn Main() { let c = shell$\"git commit -m \\\"oops {1}\"; }");
+        Assert.Equal(["PIP0414"], result.Diagnostics.Select(d => d.Code));
     }
 
     [Fact]

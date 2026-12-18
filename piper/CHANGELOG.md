@@ -19,6 +19,11 @@
 - **Constants:** durations work in constant arithmetic (`const Long = 2 * Timeout;`, `Timeout + 500ms`, `Timeout / 2`);
   a .NET enum's member is a pattern (`DayOfWeek.Sunday => …`), written out or through a constant; and an extend block
   can declare constants, a record's or enum's own (`extend Point { const Max = 100; }`, used as `Point.Max`).
+- **Enums in holes:** a Piper enum without fields goes in a `sql$`, `url$` or `shell$` hole as its text, its name or a
+  string enum's text (`url$"?swap={Swap.InnerHtml}"` is `?swap=innerHTML`).
+- **An unclosed quote in a `shell$` literal is a compile error (PIP0414)** at the quote, rather than a
+  `FormatException` when the command is made.
+- **Fixed:** the data plugin read a string enum's stored text back as its name, so a variant with a text didn't load.
 
 ## 0.1.1
 

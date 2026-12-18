@@ -144,7 +144,8 @@ public static class PiperEnumConverter
 
 /// <summary>
 /// A Piper enum without fields, stored as its variant's name: <c>Priority.High</c> is <c>'High'</c>, which reads well
-/// in the database and survives reordering the variants.
+/// in the database and survives reordering the variants. A string enum's variant is stored as its text
+/// (<c>InnerHtml = "innerHTML"</c> as <c>'innerHTML'</c>), as it's written everywhere else.
 /// </summary>
 public sealed class PiperEnumConverter<TEnum>() : ValueConverter<TEnum, string>(
     value => value.ToString()!,
@@ -152,7 +153,8 @@ public sealed class PiperEnumConverter<TEnum>() : ValueConverter<TEnum, string>(
     where TEnum : class
 {
     private static readonly Dictionary<string, TEnum> Values =
-        PiperEnumConverter.Variants(typeof(TEnum)).ToDictionary(v => v.Key, v => (TEnum)Activator.CreateInstance(v.Value)!);
+        PiperEnumConverter.Variants(typeof(TEnum)).ToDictionary(
+            v => v.Value.GetCustomAttribute<PiperEnumTextAttribute>()?.Text ?? v.Key, v => (TEnum)Activator.CreateInstance(v.Value)!);
 
     internal static TEnum Parse(string name) =>
         Values.TryGetValue(name, out var value)

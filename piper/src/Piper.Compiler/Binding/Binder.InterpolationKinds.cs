@@ -97,6 +97,54 @@ public sealed partial class Binder
         return bound;
     }
 
+    /// <summary>
+    /// The quote a <c>shell$</c> literal's text opens and never closes, and where it is, following ShellBuilder.Text: a
+    /// quote opens until the same quote closes it, and holes don't count (each is an argument of its own).
+    /// </summary>
+    private (char Quote, TextSpan At)? UnclosedShellQuote(BoundInterpolatedStringExpression interpolated, InterpolatedStringExpressionSyntax syntax)
+    {
+        char open = '\0';
+        (int Part, int Occurrence) opened = default;
+        for (int i = 0; i < interpolated.Parts.Length; i++)
+        {
+            if (interpolated.Parts[i] is not BoundLiteralExpression { Value: string text } || syntax.Parts[i] is not InterpolatedTextSyntax)
+                continue;
+            var seen = new Dictionary<char, int>();
+            foreach (char c in text)
+            {
+                if (c is '"' or '\'')
+                    seen[c] = seen.GetValueOrDefault(c) + 1;
+                if (open != '\0')
+                {
+                    if (c == open)
+                        open = '\0';
+                }
+                else if (c is '"' or '\'')
+                {
+                    open = c;
+                    opened = (i, seen[c]);
+                }
+            }
+        }
+        if (open == '\0')
+            return null;
+        // The source shows the quote too (as \" for a double quote), so the n-th one in the part's source is it.
+        var part = syntax.Parts[opened.Part].Span;
+        var source = _file.Source.ToString(part);
+        int index = -1;
+        for (int n = 0; n < opened.Occurrence; n++)
+        {
+            index = source.IndexOf(open, index + 1);
+            if (index < 0)
+                return (open, part);
+        }
+        return (open, new TextSpan(part.Start + index, 1));
+    }
+
+    /// <summary>A Piper enum (not Option or Result, not generic) whose variants have no fields: a value written as text.</summary>
+    private static bool IsTextEnum(TypeSymbol type) =>
+        type is EnumSymbol { BuiltinKind: BuiltinEnumKind.None, TypeParameters.IsEmpty: true } @enum && @enum.Variants.All(v => v.Fields.IsEmpty);
+
     /// <summary>Piper.Runtime's <c>Secret&lt;T&gt;</c>, or an Option of one.</summary>
     private static bool IsSecret(TypeSymbol type) =>
         (type.IsOption ? type.TypeArguments[0] : type) is ClrTypeSymbol { Type: { IsGenericType: true } clr } &&
@@ -160,6 +208,11 @@ public sealed partial class Binder
             // A newtype goes in as its value: `{lot.id}`, a LotId of an int, is the int.
             if (value.Type.OriginalDefinition is RecordSymbol { IsNewtype: true, Fields: [var field] })
                 value = new BoundFieldAccessExpression(value, field, field.Type);
+            // A Piper enum without fields goes in as its text: the variant's name, or a string enum's text, as JSON and a
+            // database column hold it (`{status}` is "Open").
+            else if (IsTextEnum(value.Type))
+                value = new BoundClrInvocationExpression(
+                    value, ClrTypeSymbol.For(typeof(object)), typeof(object).GetMethod(nameof(ToString), Type.EmptyTypes)!, [], TypeSymbol.String);
             ImmutableArray<BoundExpression> arguments = format is null ? [value] : [value, new BoundLiteralExpression(format, TypeSymbol.String)];
 
             BoundExpression next = null!;
@@ -181,6 +234,13 @@ public sealed partial class Binder
         }
         if (failed || holeErrors)
             return new BoundErrorExpression();
+
+        // shell$"git commit -m \"{message}": a quote that isn't closed would throw when the command is made.
+        if (clr == typeof(Piper.Runtime.Shell) && UnclosedShellQuote(interpolated, syntax) is var (quote, at))
+        {
+            _diagnostics.ReportUnclosedShellQuote(at, quote);
+            return new BoundErrorExpression();
+        }
 
         var built = Call("Build", [], syntax.Span);
         if (!failed && built.Type != kind)
