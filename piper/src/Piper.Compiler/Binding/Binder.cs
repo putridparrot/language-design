@@ -415,7 +415,7 @@ public sealed partial class Binder
         }
 
         BindAttributes(types, functions.Concat(methods));
-        BindConstantAttributes(constants.Concat(types.OfType<ClassSymbol>().SelectMany(c => c.Constants)));
+        BindConstantAttributes(constants.Concat(types.OfType<NamedTypeDefinition>().SelectMany(c => c.Constants)));
         BindContracts(types, functions.Concat(methods));
         CheckExposure(types, functions, methods);
 
@@ -964,6 +964,7 @@ public sealed partial class Binder
             else if (target is NamedTypeDefinition named)
                 named.Conformances = [.. named.Conformances, .. traits.Select(t => (t.Trait, (SourceText?)file.Source))];
 
+            DeclareExtendConstants(syntax, target, file, typeParameterScope);
             extends.Add(new ExtendInfo(syntax, file, target, typeParameterScope, traits));
         }
         return extends;

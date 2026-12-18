@@ -305,6 +305,16 @@ public sealed partial class CSharpEmitter
         _writer.WriteLine($"{access} {modifier} {TypeName(constant.Type)} {Escape(constant.Name)} = {Expr(constant.Value!, AssignmentPrecedence)};");
     }
 
+    /// <summary>
+    /// A record's or enum's public constants from its extend blocks, in its main declaration, for C# to name
+    /// (<c>Point.Max</c>). Piper's own uses hold their values, so private ones aren't written.
+    /// </summary>
+    private void EmitExtendConstants(NamedTypeDefinition type)
+    {
+        foreach (var constant in type.Constants.Where(c => c.IsPublic && c.Value is not null))
+            EmitConstant(constant, "public");
+    }
+
     /// <summary>Writes <paramref name="body"/> inside a <c>namespace</c> block (none for the global namespace).</summary>
     private void InNamespace(NamespaceSymbol @namespace, Action body)
     {
@@ -407,6 +417,7 @@ public sealed partial class CSharpEmitter
             if (methods.Count > 0)
                 _writer.WriteLine();
         }
+        EmitExtendConstants(record);
         EmitMembers(methods);
         _writer.CloseBrace();
     }
@@ -921,6 +932,7 @@ public sealed partial class CSharpEmitter
                 ? $"{header} {{ public override string ToString() => {Literal(variant.Text ?? variant.Name)}; }}"
                 : $"{header};");
         }
+        EmitExtendConstants(@enum);
         var methods = MethodsFrom(@enum, file).ToList();
         if (methods.Count > 0)
         {
@@ -2438,6 +2450,10 @@ public sealed partial class CSharpEmitter
         char c => c == '\'' ? "'\\''" : c == '"' ? "'\"'" : $"'{EscapeString(c.ToString(), interpolated: false)}'",
         string s => $"\"{EscapeString(s, interpolated: false)}\"",
         TimeSpan t => DurationLiteral(t),
+        // A .NET enum's member, in a pattern: `DayOfWeek.Sunday`, or a cast for a value no member names.
+        Enum e => Enum.IsDefined(e.GetType(), e)
+            ? $"global::{e.GetType().FullName!.Replace('+', '.')}.{e}"
+            : $"(global::{e.GetType().FullName!.Replace('+', '.')})({System.Convert.ToString(System.Convert.ChangeType(e, Enum.GetUnderlyingType(e.GetType()), CultureInfo.InvariantCulture), CultureInfo.InvariantCulture)})",
         _ => throw new InvalidOperationException($"Unexpected literal {value.GetType().Name}"),
     };
 

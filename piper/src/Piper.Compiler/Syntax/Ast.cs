@@ -338,7 +338,11 @@ public sealed record ExtendDeclarationSyntax(
     Token Name,
     TypeSyntax Target,
     ImmutableArray<TypeSyntax> Traits,
-    ImmutableArray<FunctionDeclarationSyntax> Methods) : DeclarationSyntax(Span, Name);
+    ImmutableArray<FunctionDeclarationSyntax> Methods) : DeclarationSyntax(Span, Name)
+{
+    /// <summary><c>const Max = 10;</c> in the block: the type's constants, <c>Point.Max</c>.</summary>
+    public ImmutableArray<ConstDeclarationSyntax> Constants { get; init; } = [];
+}
 
 /// <summary><c>T</c> or <c>T: Trait1 + Trait2</c>.</summary>
 public sealed record TypeParameterSyntax(TextSpan Span, Token Name, ImmutableArray<TypeSyntax> Constraints) : SyntaxNode(Span);

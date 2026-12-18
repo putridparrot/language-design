@@ -104,13 +104,16 @@ public sealed class ConstantSymbol(ConstDeclarationSyntax declaration) : Symbol(
     /// <summary>A literal, or a .NET enum's member (or a combination of them); null if it's not valid.</summary>
     public BoundExpression? Value { get; internal set; }
 
-    /// <summary>The class it's declared in, if it is.</summary>
-    public ClassSymbol? Owner { get; init; }
+    /// <summary>The type it's declared in, if it is: in a class's body, or in an extend block of the type.</summary>
+    public NamedTypeDefinition? Owner { get; init; }
+
+    /// <summary>Declared in an extend block, where members are public unless `private`, as its methods are.</summary>
+    public bool InExtend { get; init; }
 
     public bool IsProtected => Declaration.Protected is not null;
 
-    /// <summary>In a class: marked `public`; otherwise (unless protected) only the class can use it.</summary>
-    public bool IsPublic => Declaration.Public is not null;
+    /// <summary>In a class: marked `public`; otherwise (unless protected) only the class can use it. In an extend block: unless `private`.</summary>
+    public bool IsPublic => Declaration.Public is not null || (InExtend && Declaration.Private is null);
 }
 
 /// <summary>

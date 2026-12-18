@@ -175,6 +175,10 @@ public sealed partial class Binder
             case ConstructorPatternSyntax { HasArgumentList: false, Qualifier: not null } when PatternConstant(syntax) is not null:
                 return BindConstantPattern(syntax, expected);
 
+            // `DayOfWeek.Sunday` on a DayOfWeek: a .NET enum's member, compared as C# compares it.
+            case ConstructorPatternSyntax constructor when ClrEnumMemberPattern(constructor, expected) is { } member:
+                return new BoundLiteralPattern(member, expected);
+
             // `Point(x, y)` on a `Point?` or an `object?` (such as a nullable .NET property): there's a value and it
             // matches, so `Some(Point(x, y))`. None doesn't match, as null doesn't in C#'s `o is Point(var x, var y)`.
             case ConstructorPatternSyntax constructor when expected.IsOption && !NamesOptionVariant(constructor):
@@ -705,9 +709,39 @@ public sealed partial class Binder
         if (bound is BoundLiteralExpression { Value: TimeSpan duration } && IsDuration(expected))
             return duration;
 
+        // `const Weekend = DayOfWeek.Saturday;` matches a DayOfWeek.
+        if (ClrEnumValue(bound) is { } member && ClrTypes.ToClr(expected) == member.GetType())
+            return member;
+
         if (expected != TypeSymbol.Error)
             _diagnostics.ReportPatternTypeMismatch(syntax.Span, what, expected);
         return null;
+    }
+
+    /// <summary>The .NET enum member an expression is (<c>DayOfWeek.Sunday</c>), as a value of the enum's own type.</summary>
+    private static Enum? ClrEnumValue(BoundExpression bound) => bound switch
+    {
+        BoundConversionExpression conversion => ClrEnumValue(conversion.Expression),
+        BoundClrMemberExpression { Receiver: null, Member: System.Reflection.FieldInfo { IsLiteral: true, FieldType.IsEnum: true } field } =>
+            (Enum)Enum.ToObject(field.FieldType, field.GetRawConstantValue()!),
+        _ => null,
+    };
+
+    /// <summary>
+    /// <c>DayOfWeek.Sunday</c> (or <c>System.DayOfWeek.Sunday</c>) where a .NET enum is matched: the member, if the
+    /// pattern names the matched enum's type and one of its members.
+    /// </summary>
+    private static Enum? ClrEnumMemberPattern(ConstructorPatternSyntax syntax, TypeSymbol expected)
+    {
+        if (syntax is not { HasArgumentList: false, Qualifier: { IsMissing: false } qualifier, Name: { IsMissing: false } name } ||
+            ClrTypes.ToClr(expected) is not { IsEnum: true } type)
+            return null;
+        var written = string.Join(".", syntax.Namespace.Select(t => t.Text).Append(qualifier.Text));
+        var full = type.FullName?.Replace('+', '.');
+        if (written != type.Name && written != full)
+            return null;
+        var field = type.GetField(name.Text, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+        return field is { IsLiteral: true } ? (Enum)Enum.ToObject(type, field.GetRawConstantValue()!) : null;
     }
 
     /// <summary>Whether <paramref name="type"/> is <c>TimeSpan</c>, the type of duration literals (<c>30s</c>).</summary>

@@ -120,7 +120,7 @@ public sealed partial class Binder
             _trials = 0;
             InFile(declared.File);
             _scope = declared.Scope;
-            _currentClass = constant.Owner;
+            _currentClass = constant.Owner as ClassSymbol;
             EvaluateIn(constant);
         }
         finally
@@ -186,16 +186,63 @@ public sealed partial class Binder
         _ => syntax,
     };
 
-    /// <summary>A class's constant (or one of its Piper base classes').</summary>
-    private static ConstantSymbol? FindConstant(TypeSymbol type, string name) =>
-        (type.OriginalDefinition as ClassSymbol)?.SelfAndBases().SelectMany(c => c.Constants).FirstOrDefault(c => c.Name == name);
+    /// <summary>A type's constant (for a class, or one of its Piper base classes').</summary>
+    private static ConstantSymbol? FindConstant(TypeSymbol type, string name) => type.OriginalDefinition switch
+    {
+        ClassSymbol @class => @class.SelfAndBases().SelectMany(c => c.Constants).FirstOrDefault(c => c.Name == name),
+        NamedTypeDefinition definition => definition.Constants.FirstOrDefault(c => c.Name == name),
+        _ => null,
+    };
+
+    /// <summary>
+    /// The constants of an extend block whose type is declared in Piper (<c>extend Point { const Max = 10; }</c>),
+    /// added to the type's: named <c>Point.Max</c>, or <c>Max</c> in the block.
+    /// </summary>
+    private void DeclareExtendConstants(ExtendDeclarationSyntax syntax, TypeSymbol target, FileContext file, Scope blockScope)
+    {
+        if (syntax.Constants.IsEmpty)
+            return;
+        if (target is not NamedTypeDefinition { IsRuntimeType: false } definition)
+        {
+            foreach (var constant in syntax.Constants)
+                _diagnostics.ReportClassMember(constant.Name.Span,
+                    $"Only a type declared in Piper can have constants of its own, not '{target.Name}'; declare this one at the top level.");
+            return;
+        }
+        var own = definition.Constants.ToBuilder();
+        foreach (var syntaxConstant in syntax.Constants)
+        {
+            var constant = new ConstantSymbol(syntaxConstant)
+            {
+                Owner = definition, InExtend = true, Documentation = syntaxConstant.Documentation, DeclaringFile = file.Source, Namespace = file.Namespace,
+            };
+            _pendingConstants.Add(constant, (file, blockScope));
+            if (syntaxConstant.Name.IsMissing)
+                continue;
+            Declared(constant, syntaxConstant.Name);
+            bool clashes = constant.Name == definition.Name || ReservedMemberNames.Contains(constant.Name) ||
+                           own.Any(c => c.Name == constant.Name) || definition.Methods.Any(m => m.Name == constant.Name) ||
+                           (definition is EnumSymbol @enum && @enum.FindVariant(constant.Name) is not null) ||
+                           (definition is RecordSymbol record && record.Declaration.Fields.Any(f => f.Name.Text == constant.Name));
+            if (clashes || !blockScope.TryDeclare(constant))
+                ReportMemberClash(syntaxConstant.Name);
+            else
+                own.Add(constant);
+        }
+        definition.Constants = own.ToImmutable();
+    }
 
     /// <summary>Records a use of a class's constant, which must be accessible here.</summary>
     private void UseClassConstant(ConstantSymbol constant, Token name)
     {
         Record(name, constant);
-        if (!constant.IsPublic)
-            CheckMemberAccessible(constant.Name, constant.Owner!, constant.IsProtected, receiver: null, name.Span);
+        if (constant.IsPublic)
+            return;
+        if (constant.Owner is ClassSymbol owner)
+            CheckMemberAccessible(constant.Name, owner, constant.IsProtected, receiver: null, name.Span);
+        // A private constant of an extend block is its file's, as a private extend method is.
+        else if (constant.DeclaringFile != _file.Source)
+            _diagnostics.ReportPrivateMember(name.Span, constant.Name, constant.Owner!.Name);
     }
 
     /// <summary>The constant a pattern names (<c>Max</c>, <c>Limits.Max</c>), if it names one.</summary>
@@ -209,7 +256,7 @@ public sealed partial class Binder
                 return ResolvePatternQualifier(constructor.Namespace, qualifier, use: false) switch
                 {
                     NamespaceSymbol @namespace => MemberOf(@namespace, name.Text) as ConstantSymbol,
-                    ClassSymbol @class => FindConstant(@class, name.Text),
+                    NamedTypeDefinition type => FindConstant(type, name.Text),
                     _ => null,
                 };
             default:

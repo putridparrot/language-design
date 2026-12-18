@@ -16,6 +16,9 @@
 - **Doc tests:** an example in a `///` comment, fenced with ```` ``` ```` or ```` ```piper ````, is a test, checked by
   every build and run by `piper test` (named `Add example (math.piper:5)`). `Add(2, 3) // => 5` asserts a line's
   result. Errors and failures point at the example's line in the comment.
+- **Constants:** durations work in constant arithmetic (`const Long = 2 * Timeout;`, `Timeout + 500ms`, `Timeout / 2`);
+  a .NET enum's member is a pattern (`DayOfWeek.Sunday => …`), written out or through a constant; and an extend block
+  can declare constants, a record's or enum's own (`extend Point { const Max = 100; }`, used as `Point.Max`).
 
 ## 0.1.1
 

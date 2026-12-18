@@ -1200,17 +1200,31 @@ public sealed partial class Parser
                 traits.Add(ParseType());
             }
         }
-        var methods = ParseMethodBlock(inTrait: false);
-        return new ExtendDeclarationSyntax(SpanFrom(keyword), target.Name, target, traits.ToImmutable(), methods);
+        var constants = new List<ConstDeclarationSyntax>();
+        var methods = ParseMethodBlock(inTrait: false, constants);
+        return new ExtendDeclarationSyntax(SpanFrom(keyword), target.Name, target, traits.ToImmutable(), methods) { Constants = [.. constants] };
     }
 
-    private ImmutableArray<FunctionDeclarationSyntax> ParseMethodBlock(bool inTrait)
+    /// <param name="constants">Where an extend block's `const`s go; null in a trait, which can't have them.</param>
+    private ImmutableArray<FunctionDeclarationSyntax> ParseMethodBlock(bool inTrait, List<ConstDeclarationSyntax>? constants = null)
     {
         Expect(TokenKind.OpenBrace);
         var methods = ImmutableArray.CreateBuilder<FunctionDeclarationSyntax>();
         while (Current.Kind is not (TokenKind.CloseBrace or TokenKind.EndOfFile))
         {
             var documentation = DocumentationBefore(Current.Span.Start);
+
+            // `const Max = 10;` or `private const Max = 10;`: the type's constant, `Point.Max`.
+            if (IsConstStart() || (Current.Kind == TokenKind.PrivateKeyword && Peek(1) is { Kind: TokenKind.Identifier, Text: "const" }))
+            {
+                var @private = Current.Kind == TokenKind.PrivateKeyword ? NextToken() : null;
+                var constant = ParseConst() with { Private = @private, Documentation = documentation };
+                if (constants is null)
+                    _diagnostics.ReportClassMember(constant.Name.Span, "A trait can't declare constants; declare them in an extend block of the type, or at the top level.");
+                else
+                    constants.Add(constant);
+                continue;
+            }
             if (Current.Kind == TokenKind.OpenBracket)
             {
                 var attributes = ParseAttributes();

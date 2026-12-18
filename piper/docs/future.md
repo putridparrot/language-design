@@ -45,8 +45,9 @@ them too.
 ## Language
 
 - ~~**`const` declarations**~~, done (see [Constants](language.md#constants)), usable in patterns, attribute arguments
-  and default values. Still to come: constant arithmetic on durations (`2 * Timeout`), .NET enum constants in patterns,
-  and constants in extend blocks and traits.
+  and default values. ~~Constant arithmetic on durations, .NET enum constants in patterns and constants in extend
+  blocks~~ are done too. Still to come: constants in traits (each implementing type giving its own value, as C#'s
+  `static abstract` members), and a duration as an attribute argument (attributes can't hold a TimeSpan).
 - ~~**`using` on an Option**~~ (found writing the actor tracing test), done: `using let span = source.StartActivity("x");` (an `Activity?`) disposes it if there is one, as C#'s `using` skips a null.
 - **Spans:** `Span<T>` and `ReadOnlySpan<T>` (and ref structs generally), so APIs such as `AsSpan` and span overloads can be called. They can't be captured by lambdas or live across `await`, as in C#.
 - ~~**Namespace-qualified variants in patterns**~~, done: `Library.Loans.LoanError.UnknownBook(code)`, and records

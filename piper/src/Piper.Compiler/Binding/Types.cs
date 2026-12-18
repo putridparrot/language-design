@@ -141,6 +141,9 @@ public abstract class NamedTypeDefinition : GenericTypeDefinition
 
     internal void AddMethod(MethodSymbol method) => _methods.Add(method);
 
+    /// <summary>Its `const` members: a class's own, and those its extend blocks declare (a record's or enum's only place for them).</summary>
+    public ImmutableArray<ConstantSymbol> Constants { get; internal set; } = [];
+
     /// <summary>Methods implementing .NET interface methods whose C# signatures differ from theirs by nullability.</summary>
     public List<ClrInterfaceBridge> InterfaceBridges { get; } = [];
 
@@ -245,9 +248,6 @@ public sealed class ClassSymbol : NamedTypeDefinition
 
     /// <summary>Its `static` fields, in the order they're declared (and initialized).</summary>
     public ImmutableArray<FieldSymbol> StaticFields { get; internal set; } = [];
-
-    /// <summary>Its `const` members.</summary>
-    public ImmutableArray<ConstantSymbol> Constants { get; internal set; } = [];
 
     /// <summary>The class it derives from: a <see cref="ClassSymbol"/>, a .NET class, or null for <c>object</c>.</summary>
     public TypeSymbol? Base { get; internal set; }

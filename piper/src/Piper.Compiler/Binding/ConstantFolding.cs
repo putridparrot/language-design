@@ -60,6 +60,8 @@ public static class ConstantFolding
             case BoundUnaryExpression { Operator: BoundUnaryOperatorKind.LogicalNot } not:
                 return Constant(not.Operand) is bool b ? !b : null;
             case BoundUnaryExpression { Operator: BoundUnaryOperatorKind.Negate } negate when Constant(negate.Operand) is { } negated:
+                if (negated is TimeSpan duration)
+                    return duration == TimeSpan.MinValue ? null : -duration;
                 return IsNumber(negated) && Negate(negated, out var negative) == Failure.None ? negative : null;
             case BoundInterpolatedStringExpression interpolated:
                 return interpolated.Parts.All(p => Constant(p) is string) ? string.Concat(interpolated.Parts.Select(p => (string)Constant(p)!)) : null;
@@ -80,6 +82,9 @@ public static class ConstantFolding
                             BoundBinaryOperatorKind.Equals => a == c,
                             _ => null,
                         };
+                    case (TimeSpan, _) or (_, TimeSpan) when binary.Operator is BoundBinaryOperatorKind.Add or BoundBinaryOperatorKind.Subtract
+                        or BoundBinaryOperatorKind.Multiply or BoundBinaryOperatorKind.Divide:
+                        return Duration(binary.Operator, left, right);
                 }
                 return binary.Operator switch
                 {
@@ -98,6 +103,31 @@ public static class ConstantFolding
             if (ClrTypes.ToClr(type) == value.GetType())
                 return value;
             return Cast(value, type, out var result) == Failure.None ? result : null;
+        }
+    }
+
+    /// <summary>
+    /// TimeSpan's operators on constants: <c>Timeout + 500ms</c>, <c>2 * Timeout</c>, <c>Timeout / 2</c> (a duration), and
+    /// <c>Timeout / 1s</c> (a double). Null where .NET would throw (overflow, dividing by zero).
+    /// </summary>
+    private static object? Duration(BoundBinaryOperatorKind kind, object left, object right)
+    {
+        try
+        {
+            return (kind, left, right) switch
+            {
+                (BoundBinaryOperatorKind.Add, TimeSpan a, TimeSpan b) => a + b,
+                (BoundBinaryOperatorKind.Subtract, TimeSpan a, TimeSpan b) => a - b,
+                (BoundBinaryOperatorKind.Divide, TimeSpan a, TimeSpan b) => b == TimeSpan.Zero ? null : a / b,
+                (BoundBinaryOperatorKind.Multiply, TimeSpan a, _) when IsNumber(right) => a * System.Convert.ToDouble(right, CultureInfo.InvariantCulture),
+                (BoundBinaryOperatorKind.Multiply, _, TimeSpan b) when IsNumber(left) => System.Convert.ToDouble(left, CultureInfo.InvariantCulture) * b,
+                (BoundBinaryOperatorKind.Divide, TimeSpan a, _) when IsNumber(right) => a / System.Convert.ToDouble(right, CultureInfo.InvariantCulture),
+                _ => null,
+            };
+        }
+        catch (Exception e) when (e is OverflowException or ArgumentException)
+        {
+            return null;
         }
     }
 

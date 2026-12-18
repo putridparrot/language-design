@@ -70,7 +70,7 @@ condition       = expression [ "else" expression ] ;           (* else: the mess
 enum            = "enum" IDENT [ typeParameters ] "{" [ variant { "," variant } [ "," ] ] "}" ;
 variant         = IDENT [ "(" [ parameters ] ")" ] [ "=" STRING ] ;
 trait           = "trait" IDENT [ typeParameters ] [ ":" type { "," type } ] "{" { attributes ( function | property ) } "}" ;   (* ": Named" inherits *)
-extend          = "extend" namedType [ ":" type { "," type } ] "{" { attributes [ "private" ] ( function | [ "static" ] property ) } "}" ;
+extend          = "extend" namedType [ ":" type { "," type } ] "{" { attributes [ "private" ] ( function | [ "static" ] property | const ) } "}" ;
                   (* a trait's or extend block's property has a "get" alone, or a trait's "{ get; set; }" *)
 typeParameters  = "<" typeParameter { "," typeParameter } [ "," ] ">" ;
 typeParameter   = IDENT [ ":" type { "+" type } ] ;           (* bounds must be traits *)
@@ -1334,15 +1334,19 @@ fn Describe(n: int, limit: int = MaxRetries) => string = match n {
 ```
 
 - **Where:** at the top level, in a class (private unless `public` or `protected`, as fields are, and used through the
-  class, `Page.DefaultSize`, or bare inside it) and in a block, which sees it from there on.
+  class, `Page.DefaultSize`, or bare inside it), in an extend block of a type declared in Piper (public unless
+  `private`, as its methods are: `extend Point { const Max = 100; }` is `Point.Max`, or `Max` in the block; a record's or
+  enum's only place for them), and in a block, which sees it from there on. A trait can't have constants.
 - **Types:** numbers, `bool`, `char`, `string`, durations (`TimeSpan`) and .NET enums. Not optionals, records or newtypes.
 - **Values:** literals, other constants, .NET constants (`int.MaxValue`) and enum members, `nameof`, casts, and
   operators on those; strings joined with `+` or interpolated from constant strings. Arithmetic is checked, as for any
-  constant. Anything else (a call, say) is an error (PIP0411), as is a constant that depends on itself (PIP0412).
-  Arithmetic on durations isn't constant yet.
+  constant. Durations add, subtract, and multiply or divide by numbers (`const Long = 2 * Timeout;`), and one divided
+  by another is a `double`. Anything else (a call, say) is an error (PIP0411), as is a constant that depends on
+  itself (PIP0412).
 - **Uses:** anywhere a literal can go: [patterns](#pattern-matching), attribute arguments, default values, and
   conversions that depend on the value (`let b: byte = MaxRetries;`). As with a literal, a duration can be a pattern but
-  not an attribute argument or default value. A .NET enum constant can't be a pattern.
+  not an attribute argument or default value. A .NET enum's member is a pattern written out (`DayOfWeek.Sunday`) or
+  through a constant; as in C#, a match on one needs a `_`, since an enum can hold any number.
 - **In patterns,** a bare name that's a constant matches its value, as in C#, where any other name binds. A nearer
   variable of the name hides the constant, and a variant of the matched enum comes first. The names in `c: Circle` and
   `...rest` always bind.
