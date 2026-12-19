@@ -2046,7 +2046,7 @@ class Grid(width: int, height: int) requires width > 0, height > 0 { … }
   An implementation can't demand more than its trait does, since code calling it through the trait can't know to: a
   condition of its own that isn't one of the trait method's is a warning (PIP0415), and is still checked. Repeating one
   of the trait's, under any parameter names, is fine and is checked once.
-- **Not yet:** enum variants and lambdas can't have `requires` clauses.
+- **Not yet:** lambdas can't have `requires` clauses.
 
 ### Tests
 
