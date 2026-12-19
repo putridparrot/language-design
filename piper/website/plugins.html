@@ -621,6 +621,56 @@ workflow Fulfil(shop: Shop) {
 }
 </code></pre>
 
+<p>A workflow's history is kept in an event store, the same one persisted actors use, chosen by configuration. In a
+server or host, one clause runs the workflows for the app's life: it resumes those a restart interrupted as the app
+starts, and stops them cleanly as it stops.</p>
+
+<pre><code class="lang-piper">
+// piper.json: { "plugins": ["workflows", "data", "hosting"], "packages": { … an EF Core provider … } }
+// Events__Provider=sqlite, Events__Connection=…   (or postgres, sqlserver; in memory if nothing's configured)
+host Node(shop: Shop) {
+    provider store: IEventStore from "Events";
+    workflows Fulfil(shop) from store;            // an engine, registered for code to start workflows with
+}
+
+await Fulfil.Start(engine, order.id, order);      // once per id: starting it again does nothing
+let receipt = await Fulfil.Outcome(engine, order.id);
+</code></pre>
+
+<p><strong>Sagas:</strong> a workflow can wait for a signal from outside (a payment, an approval), up to a deadline,
+and compensate if it doesn't come.</p>
+
+<pre><code class="lang-piper">
+workflow Checkout(stock: Stock, shop: Shop) {
+    start (order: Order) =&gt; string {
+        activity stock.Reserve(order.id);
+        match await flow.Signal&lt;Payment&gt;("paid", 1days) {             // Some(payment), or None after a day
+            Some(payment) =&gt; { activity shop.Ship(order.id); "shipped" },
+            None =&gt; { activity stock.Release(order.id); "cancelled" },   // compensating
+        }
+    }
+}
+
+// From anywhere: a web handler, or a message consumer.
+await Checkout.Signal(engine, order.id, "paid", Payment(amount));
+</code></pre>
+
+<ul>
+  <li><strong>It survives restarts.</strong> A workflow's code runs from the start each time, but a step already
+    in its history gives its recorded result instead of running again. So a process that stops mid-workflow carries on
+    where it was when it starts again: an order's stock isn't reserved twice, and a timer waits only what's left.</li>
+  <li><strong>Replays are checked as it compiles.</strong> A workflow must take the same path every time, so reading
+    the clock, random numbers, new GUIDs, <code>Task.Delay</code>, or I/O outside an <code>activity</code> is an error
+    (PIP0513), saying what to use instead: <code>await flow.Now()</code> records the time, for example.</li>
+  <li><strong>Activities run at least once</strong>, and are retried if they throw, so make them idempotent. One that
+    still fails is thrown in the workflow, which can catch it to compensate.</li>
+  <li><strong>Changes are checked too.</strong> A workflow's steps are recorded in a <code>.shape.json</code> file to
+    check in. A change that running instances couldn't replay, such as a step inserted before others, is an error. Make
+    it a new version instead, with the old code kept for the instances still running.</li>
+  <li><strong>A signal can arrive early.</strong> It's kept until the workflow waits for it, even if it isn't running
+    anywhere at the time.</li>
+</ul>
+
 <h2>Writing your own</h2>
 
 <p><code>piper plugin new &lt;folder&gt;</code> makes a plugin project adding a small statement, with an example program
