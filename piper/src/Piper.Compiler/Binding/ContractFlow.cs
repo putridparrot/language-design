@@ -15,8 +15,9 @@ namespace Piper.Binding;
 /// <c>requires</c>, and constants given to a <c>let</c> or a <c>mut</c> variable; and from types: a record's or
 /// newtype's <c>requires</c> hold of any value of it, and a string's <c>Length</c> isn't negative. A string's
 /// <c>Length</c> and <c>Trim()</c> are terms too, and a term plus or minus a constant is followed where it can't
-/// overflow. A fact holds where it holds on every path, so paths that meet keep only what both know. An assignment replaces what's known of a variable, and a loop
-/// forgets what it assigns; a variable a lambda or local function assigns is never known.
+/// overflow. A fact holds where it holds on every path, so paths that meet keep only what both know. An assignment
+/// replaces what's known of a variable, and a loop forgets what it assigns; a variable a lambda or local function
+/// assigns is never known.
 /// </para>
 /// <para>
 /// A condition the facts make true, or that they say nothing about, says nothing. One that constants alone break is
