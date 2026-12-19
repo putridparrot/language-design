@@ -11,6 +11,7 @@ namespace Piper.Tests;
 /// <c>DatabaseIdempotency</c> (the data plugin's <c>idempotency;</c>), which must agree. What the endpoints do with them
 /// is in WebPluginTests.
 /// </summary>
+[Collection("data plugin")]
 public class IdempotencyTests
 {
     private static readonly IdempotentResponse Created = new(201, "application/json", "/issues/1", "{\"id\":1}"u8.ToArray());

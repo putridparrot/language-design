@@ -55,9 +55,14 @@ public class ClusterMembershipTests
         }
     }
 
+    /// <summary>
+    /// Leases are real time, timed by the database. So the steps listing members use a long lease, which no slowness
+    /// (a cold start, a busy test machine) can outlast, and only the node that runs out has a short one, checked by
+    /// readers opened fresh, so none lists what it read earlier.
+    /// </summary>
     [Fact]
     public void Leases_are_taken_given_up_and_run_out() => WithDatabase(connection =>
-        Assert.Equal("a, b\na\na\n\n", Run($$"""
+        Assert.Equal("a, b\na\na\na, z\na\n", Run($$"""
             using System;
             using System.Threading.Tasks;
             using Microsoft.EntityFrameworkCore;
@@ -65,8 +70,7 @@ public class ClusterMembershipTests
 
             async fn Main() {
                 let options = DbContextOptionsBuilder().UseSqlite("{{connection}}").Options;
-                // Long enough that a cold start (opening SQLite, EF Core building its model) can't outlast it.
-                let lease = TimeSpan.FromSeconds(3);
+                let lease = TimeSpan.FromMinutes(5);
                 let first = await DatabaseClusterMembership.OpenAsync(options, lease);
                 await first.JoinAsync("shop", "a");
                 await first.JoinAsync("shop", "b");
@@ -79,9 +83,13 @@ public class ClusterMembershipTests
                 let second = await DatabaseClusterMembership.OpenAsync(options, lease);
                 PrintLine(string.Join(", ", await second.MembersAsync("shop")));
 
-                // a stops renewing (its process gone): once its lease runs out, it isn't listed.
-                await Task.Delay(TimeSpan.FromSeconds(4));
-                PrintLine(string.Join(", ", await second.MembersAsync("shop")));
+                // z joins with a short lease, then stops renewing (its process gone): once its lease runs out, it isn't listed.
+                let brief = TimeSpan.FromSeconds(5);
+                let z = await DatabaseClusterMembership.OpenAsync(options, brief);
+                await z.JoinAsync("shop", "z");
+                PrintLine(string.Join(", ", await (await DatabaseClusterMembership.OpenAsync(options, brief)).MembersAsync("shop")));
+                await Task.Delay(TimeSpan.FromSeconds(6));
+                PrintLine(string.Join(", ", await (await DatabaseClusterMembership.OpenAsync(options, brief)).MembersAsync("shop")));
             }
             """)));
 

@@ -11,6 +11,7 @@ namespace Piper.Tests;
 /// migrations: <c>piper db migrate</c>'s SQL scripts, written from the change between shapes, and applied by the
 /// program (<c>db.Migrate()</c>, or a host's <c>database … migrate;</c>), once each.
 /// </summary>
+[Collection("data plugin")]
 public class MigrationTests
 {
     private static readonly Lazy<(ImmutableArray<IPiperPlugin> Plugins, ProgramReferences References)> Plugins = new(() =>
