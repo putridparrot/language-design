@@ -1271,7 +1271,7 @@ async fn Main(args: string[]) => Task = await WorkerNode(await StartNode(), Opti
 
 ### Providers, chosen by configuration
 
-Piper's cloud-type services are each a trait or interface (`IEventStore` now; a messaging transport next), with
+Piper's cloud-type services are each a trait or interface (`IEventStore`, `IMessageTransport`, `IActorTransport`), with
 implementations, called providers, that a program chooses among by configuration as it starts, not in code. So the
 same program runs locally, or on Azure, AWS or Google Cloud, by changing its settings. Every service has a local
 provider, used when nothing is configured, so a program runs and is tested with no cloud at all.
@@ -1293,13 +1293,15 @@ let store = PiperHost.Provider<IEventStore>(configuration, "Events");
 - **Choosing:** the section's `Provider` names one, and the rest of the section is its settings. With no `Provider`
   it's the local one. An unknown name, a missing setting or a provider whose package the program hasn't brought is a
   `ProviderException` at startup, saying which, and listing the names there are.
-- **Where providers come from:** the local ones with Piper.Runtime; others with the plugin that brings them, which a
+- **Where providers come from:** the local ones with Piper.Runtime (an actor transport's with the remote-actors
+  plugin, which actor transports need anyway); others with the plugin that brings them, which a
   program names in piper.json (with its packages). The compiler has the program register them as it starts.
 
 | Service | Local | Others |
 |---|---|---|
 | `IEventStore` (persisted actors) | `memory` | `sqlite`, `sqlserver`, `postgres` (the data plugin; each with its EF Core package) |
-| `IMessageTransport` (messaging) | `memory` | broker adapters to come (RabbitMQ, Azure Service Bus, Amazon SQS, Google Pub/Sub) |
+| `IMessageTransport` (messaging) | `memory` | `rabbitmq` (the rabbitmq plugin); adapters to come for Azure Service Bus, Amazon SQS and Google Pub/Sub |
+| `IActorTransport` (remote actors) | `memory` | `http` (HTTP/2); both come with the remote-actors plugin. `proto` (Proto.Actor's gRPC remoting, the proto-actor plugin) |
 
 - **Code doesn't depend on this:** an actor, a function or a test takes the service as a value
   (`Shelf.Spawn(store, …)`), so nothing outside a program's startup knows about configuration or dependency injection;
