@@ -2393,6 +2393,39 @@ The plugin generates:
   - `Fire(event)`, handling an event given as data, and `CanFire(event)`, which says whether it would be taken now
   - `Order.Resume(state, …)`: a machine made in a state it reached earlier, such as one saved in a database, without
     running that state's `enter` block
+  - `Order.New(…)` and `order.Now`, for its typestate (below)
+- **`OrderPending`, `OrderPaid`, …:** a class for each state, its typestate (below).
+
+**Typestate.** Each state is also a type, with only that state's events as methods, so calling an event the machine
+can't take where it is would be a compile error, not an exception:
+
+```piper
+let pending = Order.New("order-42", 30m);   // an OrderPending
+let paid = match pending.Pay(30m) {          // a guard decides, so Pay says which state it ended in
+    OrderPaidOrPending.Paid(paid) => paid,
+    OrderPaidOrPending.Pending(_) => return,
+};
+let shipped = paid.Ship("TRK-1");            // an OrderShipped
+pending.Ship("TRK-1");                       // error: OrderPending has no Ship
+```
+
+- **What an event returns:**
+  - The state it ends in, when its transitions from that state all go to one: `Ship` returns `OrderShipped`.
+  - Otherwise, an enum of the states it can end in, which `match` must handle: `OrderPaidOrPending`. The names are
+    in alphabetical order, so reordering states renames nothing. The same states make the same enum, from any event.
+  - When every transition for the event is guarded, it may be refused. The machine then stays where it is, and its
+    state is one of the outcomes: a typed view never throws for a refused event.
+- **Each view has:**
+  - its events, and `CanX` for those with a guard;
+  - `Machine`, the `Order` itself, for its data and everything else.
+- **`Order.New(…)`** takes the machine's parameters and gives its initial state's view.
+- **`order.Now`** gives a machine whose state isn't known (one in an actor, or resumed) as an enum of every state:
+  `match order.Now { OrderNow.Paid(paid) => paid.Ship(code), _ => … }`.
+- **A view that's out of date:** after `let paid = pending.Pay(30m)`, `pending` still wraps the machine, which has
+  moved on. Each method of a view first checks that the machine is still in its state, and otherwise throws `This
+  OrderPending is out of date: the Order is Paid now`.
+
+The untyped `Order` stays as it was, and both can be used on the same machine.
 
 How it behaves:
 
@@ -2408,10 +2441,11 @@ How it behaves:
   - a target that isn't a state, or a duplicate state
   - an event whose transitions take different parameters
   - a transition that's never taken, because an earlier one for the same event in that state has no guard
-  - an event named after a generated member (`Fire`, `CanFire`, `Resume`, `State`, `IsFinal`, `Events`, or `CanX`
-    when there's an `X`)
+  - an event named after a generated member (`Fire`, `CanFire`, `Resume`, `State`, `IsFinal`, `Events`, `New`, `Now`,
+    `Machine`, or `CanX` when there's an `X`)
+  - a state called `State`, `Event` or `Now`, whose view would clash with a generated type (`OrderState`)
   - untyped parameters, a second `enter` or `exit` in a state, and a machine with no states
-- **Analysis:** a warning for a state that no chain of transitions reaches from the first.
+- **Analysis:** a warning for a state that no chain of transitions reaches from the initial one.
 
 ### Packages and frameworks for plugins
 

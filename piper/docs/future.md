@@ -94,11 +94,9 @@ them too.
   `sql$` hole~~ (as its value), and ~~kinds declared in Piper~~ (a builder whose one `Hole` takes a type, trait or
   bounded type parameter), and ~~`Url` overloads for the web plugin's `htmx.Redirect`, `PushUrl` and
   `ReplaceUrl`~~ (beside the string ones, with PIP0406 quiet when no hole can do harm).
-- **Typestate from `statemachine`.** A machine's state as part of its type: `Order<Unpaid>`, `Order<Paid>`, where
-  `order.Ship()` on an unpaid one is a compile error rather than a refused transition at run time, and each
-  transition returns the machine in its next state. Protocols (pay, then pack, then ship; open before send) checked
-  where they're written. For a machine kept in a variable whose state isn't known statically (an actor's), it stays
-  as today, with `match` on its state giving the typed one.
+- **Typestate from `statemachine`.** A machine's state as part of its type: `OrderPending`, `OrderPaid`, where
+  `Ship()` on a pending order is a compile error rather than a refused transition at run time, and each transition
+  returns the machine in its next state. Designed below: [typestate](#typestate-from-state-machines-a-design).
 - **Error sets inferred** (as Zig's): `fn Place(…) => Result<Order, _>` gets as its error the union of what its `?`s
   can raise (`StockError | PaymentError`), so a `match` on it must handle exactly those, and a new failure deep down
   shows at every caller that doesn't. In C# it's a generated enum over the errors, or the errors' common trait.
@@ -531,6 +529,82 @@ every generic bound, and it warns rather than refuses at thread boundaries.
 4. **Whether to lift today's actor rule** that persisted state be immutable, now that "guarded by a lock" exists. No:
    rollback keeps old values, and a locked class kept is still the same object, changed. Immutable stays the rule
    there.
+
+### Typestate from state machines: a design
+
+**Status:** step 1 is built (see [`statemachine`](plugins.md#statemachine-state-machines)): the classes, the
+outcomes, `New` and `Now`, and the run-time check. Each event is split into `__TryX`, which the views call and which
+says whether a transition was taken, and `X`, which throws when none was, so a view runs each guard once.
+
+**Before.** A `statemachine` checks its events at run time. `order.Ship("x")` on a pending order compiles, then
+throws `Order can't Ship while Pending`. The order of a protocol (pay, then ship; open, then bid, then close) is
+written in the machine, but nothing checks it where the machine is used.
+
+**The idea:** each state is also a type, with only that state's events as methods. Each event returns the machine in
+the state it moves to, so `Ship` on a pending order is a compile error. As with Rust's typestate builders, it's done
+with ordinary types: nothing new in the type checker.
+
+```piper
+let pending = Order.New("order-42", 30m);   // an OrderPending: a new machine, in its initial state
+let paid = match pending.Pay(30m) {          // Pay can end in Paid or Pending, so it says which
+    OrderPaidOrPending.Paid(paid) => paid,
+    OrderPaidOrPending.Pending(_) => return,
+};
+let shipped = paid.Ship("TRK-1");            // an OrderShipped
+pending.Ship("TRK-1");                       // error: OrderPending has no Ship
+```
+
+**What's generated,** next to today's `Order`, `OrderState` and `OrderEvent`, all of which stay as they are:
+
+- **A class for each state, `Order{State}`** (`OrderPending`, `OrderPaid`, `OrderShipped`). It wraps the machine and
+  has:
+  - a method for each event that state has transitions for, and `CanX` for those with a guard;
+  - `Machine`, the `Order` itself, for its data and for what the typed views don't cover.
+  
+  A final state's class has only `Machine`.
+- **What an event returns:**
+  - When its transitions from that state can end in one state only, it returns that state's class: `Ship` returns
+    `OrderShipped`.
+  - When they can end in several, it returns an enum named after them, with a variant for each:
+    `OrderPaidOrPending`. A guard decides at run time, so the type says every state it could decide on, and `match`
+    makes the caller handle each.
+  - When every transition for the event is guarded, none may be taken, and the machine stays where it is. Its own
+    state is then one of the outcomes, rather than an exception: the typed view never throws for a refused event.
+  - The names in an outcome are in alphabetical order. They aren't in the order the states are written in, so
+    reordering states never renames a type ([explicit, not by position](ideas.md)). An outcome with the same states
+    is the same type, whichever state and event it comes from.
+- **`Order.New(…)`** takes the machine's parameters and returns its initial state's class.
+- **`order.Now`** gives a machine of unknown state (one kept in an actor, or resumed from a database) as an enum of
+  every state, `OrderNow`: `match order.Now { OrderNow.Paid(paid) => paid.Ship(code), _ => … }`.
+
+**A view that's out of date.** `let paid = pending.Pay(30m)` leaves `pending` still in scope, wrapping a machine that
+has moved on. Without linear types that can't be prevented, only caught:
+
+- **At run time** (step 1): each method of a view first checks that the machine is still in the view's state, and
+  otherwise throws `This OrderPending is out of date: the Order is Paid now`.
+- **At compile time** (step 2): a view in a local variable that's used after an event was called on it is a warning.
+  The check is by flow, as definite assignment is: a view passed to a function, or kept in a field, isn't followed.
+
+**Steps:**
+
+1. The classes, the outcomes, `New` and `Now`, with the run-time check.
+2. The warning for a view used after an event was called on it.
+3. Docs, the website, and samples/state-machines showing both ways in.
+
+**Checks this adds** to a machine's shape: a state called `State`, `Event` or `Now` would make a type that clashes
+with one the machine already has (`OrderState`), and events called `New` or `Machine` would clash with the new
+members.
+
+**Open questions:**
+
+1. **The order of transitions.** An event takes the first transition whose guard holds, as `match` takes its first
+   arm whose guard holds. It's the one place a machine's meaning depends on the order it's written in. The choice is
+   between keeping it as `match` does, which is familiar, or requiring that guards for the same event and state can't
+   both hold. That can't be checked in general, so it would be "at most one guard per event and state, plus an
+   unguarded fallback". Proposed: keep it as `match`, which Piper and C# already teach. Typestate doesn't depend on
+   the answer, as the outcome type lists every target either way.
+2. **Typed views in actors and persistence.** An actor holds the `Order`, and `Now` gives the typed view for one
+   message. Proposed: nothing more, unless an app needs it.
 
 ## Production web and services
 

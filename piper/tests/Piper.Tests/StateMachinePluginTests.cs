@@ -227,6 +227,82 @@ public class StateMachinePluginTests
         Assert.Equal("Running\nFalse True\nStart Finish\nTrue\n", output);
     }
 
+    /// <summary>
+    /// Typestate: each state is a class with only its events, each returning the state it ends in, or an enum of those
+    /// it can (the same enum for the same states, from any event); a refused event leaves the machine where it was.
+    /// </summary>
+    [Fact]
+    public void Each_state_is_a_type_whose_events_return_the_state_they_end_in()
+    {
+        var output = Run(Door + """
+            fn Main() {
+                let closed = Door.New("front");
+                let opened = closed.Open();
+                let again = opened.Close();
+                PrintLine($"{again.CanLock(0)} {again.CanLock(1)}");
+                match again.Lock(1) {
+                    DoorClosedOrLocked.Locked(locked) => match locked.Unlock(7) {
+                        DoorClosedOrLocked.Locked(still) => PrintLine($"still {still.Machine.State}"),
+                        DoorClosedOrLocked.Closed(_) => PrintLine("unlocked"),
+                    },
+                    DoorClosedOrLocked.Closed(_) => PrintLine("refused"),
+                }
+                match Door.New("back").Lock(0) {
+                    DoorClosedOrLocked.Locked(_) => PrintLine("locked"),
+                    DoorClosedOrLocked.Closed(back) => PrintLine($"refused, {back.Machine.State}"),
+                }
+                PrintLine(opened.Machine.opened);
+            }
+            """);
+        Assert.Equal(
+            "exit Closed\naction Open\nenter Opened\nenter Closed\nFalse True\nexit Closed\nwrong code 7\nstill Locked\n" +
+            "refused, Closed\n1\n", output);
+    }
+
+    [Fact]
+    public void A_view_kept_after_its_machine_moved_on_throws_and_Now_gives_the_current_one()
+    {
+        var output = Run(Door + """
+            fn Main() {
+                let closed = Door.New("front");
+                let _ = closed.Open();
+                try {
+                    let _ = closed.Knock();
+                } catch (e: System.InvalidOperationException) {
+                    PrintLine(e.Message);
+                }
+                let door = Door.Resume(DoorState.Locked, "back");
+                match door.Now {
+                    DoorNow.Locked(locked) => match locked.Unlock(42) {
+                        DoorClosedOrLocked.Closed(_) => PrintLine("unlocked"),
+                        DoorClosedOrLocked.Locked(_) => PrintLine("still locked"),
+                    },
+                    _ => PrintLine("not locked"),
+                }
+                PrintLine(door.State);
+            }
+            """);
+        Assert.Equal(
+            "exit Closed\naction Open\nenter Opened\nThis DoorClosed is out of date: the Door is Opened now\nenter Closed\nunlocked\nClosed\n",
+            output);
+    }
+
+    [Fact]
+    public void An_event_its_state_has_not_got_is_a_compile_error()
+    {
+        var text = Door + """
+            fn Main() {
+                let opened = Door.New("front").Open();
+                let _ = opened.Lock(1);
+            }
+            """;
+        var result = Compile(text);
+        Assert.False(result.Success);
+        var error = Assert.Single(result.Diagnostics, d => d.Severity == Piper.Diagnostics.DiagnosticSeverity.Error);
+        Assert.Contains("Lock", error.Message);
+        Assert.Contains("DoorOpened", error.Message);
+    }
+
     [Fact]
     public void An_error_in_a_guard_is_reported_at_the_users_code()
     {
@@ -267,6 +343,8 @@ public class StateMachinePluginTests
     [InlineData("initial state A { on Go(n: int) => A; on Stop() => B; } state B { on Go(n: string) => A; }", "Go(n: string)", "Every 'Go' needs the same parameters, as the first does: (n: int)")]
     [InlineData("initial state A { on Go() => B; on Go() => A; } state B;", "Go() => A", "is never taken")]
     [InlineData("initial state A { on Fire() => A; }", "Fire", "the name of a member every state machine has")]
+    [InlineData("initial state A { on New() => A; }", "New", "the name of a member every state machine has")]
+    [InlineData("state State; initial state A { on Go() => State; }", "State;", "would be the class 'SState', which every state machine already has")]
     [InlineData("initial state A { on Go() => A; on CanGo() => A; }", "CanGo", "says whether 'Go' can happen")]
     [InlineData("initial state A { on Go(n) => A; }", "n)", "Give 'n' a type")]
     [InlineData("initial state A { enter { } enter { } on Go() => A; }", "enter { } on", "already has an 'enter' block")]

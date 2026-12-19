@@ -53,6 +53,9 @@ internal sealed record StateMachineDeclaration(
 /// the current state has transitions for), a method for each event (<c>Pay</c>), which takes the first of the current
 /// state's transitions for it whose guard holds, or throws; <c>CanPay</c>, which says whether one would be taken; and
 /// <c>Fire(OrderEvent)</c>.</item>
+/// <item>its typestate: a class for each state (<c>OrderPaid</c>), with only that state's events, each returning the
+/// state it ends in or an enum of those it can (<c>OrderPaidOrPending</c>); <c>Order.New(…)</c>, a new machine in its
+/// initial state's class; and <c>order.Now</c>, an enum of every state's (<see cref="TypedViews"/>).</item>
 /// </list>
 /// A transition runs the state's <c>exit</c> block, then its own action, then moves and runs the new state's
 /// <c>enter</c> block; <c>exit</c> and <c>enter</c> run only when the state changes. Once the program is type-checked,
@@ -60,7 +63,13 @@ internal sealed record StateMachineDeclaration(
 /// </summary>
 public sealed class StateMachinePlugin : IPiperPlugin
 {
-    private static readonly HashSet<string> GeneratedNames = ["State", "IsFinal", "Events", "Fire", "CanFire", "Resume"];
+    private static readonly HashSet<string> GeneratedNames = ["State", "IsFinal", "Events", "Fire", "CanFire", "Resume", "New", "Now", "Machine"];
+
+    /// <summary>
+    /// State names that would make a typed view clashing with a type every machine has: a state <c>State</c> in
+    /// <c>Order</c> would be the class <c>OrderState</c>, which is the enum of its states.
+    /// </summary>
+    private static readonly HashSet<string> ReservedStateNames = ["State", "Event", "Now"];
 
     /// <summary>The states each expansion can't reach, keyed by the class it wrote, for <see cref="Analyze"/>.</summary>
     private static readonly ConditionalWeakTable<SyntaxNode, List<Token>> Unreachable = new();
@@ -72,7 +81,8 @@ public sealed class StateMachinePlugin : IPiperPlugin
         new DeclarationKeyword("statemachine", p => Parse(p) is { } machine ? Expand(p, machine) : [])
         {
             Description = "Declares a state machine: a class that moves between named states as events happen to it. " +
-                          "Each event is a method (`order.Pay(10m)`), with `CanPay(…)`, `State`, `IsFinal`, `Events`, and `Fire(OrderEvent)` to replay stored events.",
+                          "Each event is a method (`order.Pay(10m)`), with `CanPay(…)`, `State`, `IsFinal`, `Events`, and `Fire(OrderEvent)` to replay stored events. " +
+                          "Each state is also a type with only its events (`Order.New(…)` gives an `OrderPending`), so an event its state hasn't got is a compile error.",
             Snippet = "statemachine ${1:Order} {\n\tinitial state ${2:Pending} {\n\t\ton ${3:Pay}() => ${4:Paid};\n\t}\n\tstate ${4:Paid};\n}",
             Words = new Dictionary<string, string>
             {
@@ -307,6 +317,11 @@ public sealed class StateMachinePlugin : IPiperPlugin
                 p.Report(state.Name.Span, $"State machine '{name.Text}' already has a state called '{state.Name.Text}'.");
                 valid = false;
             }
+            if (ReservedStateNames.Contains(state.Name.Text))
+            {
+                p.Report(state.Name.Span, $"A state called '{state.Name.Text}' would be the class '{name.Text}{state.Name.Text}', which every state machine already has as another type; call the state something else.");
+                valid = false;
+            }
         }
 
         var events = new Dictionary<string, Transition>();
@@ -390,6 +405,141 @@ public sealed class StateMachinePlugin : IPiperPlugin
         return [.. states.Where(s => !reached.Contains(s.Name.Text)).Select(s => s.Name)];
     }
 
+    /// <summary>
+    /// The machine's typestate: a class for each state (<c>OrderPaid</c>), with only that state's events, each returning
+    /// the state it ends in, or an enum of those it can end in (<c>OrderPaidOrPending</c>); <c>OrderNow</c>, every state,
+    /// for a machine whose state isn't known; and, added to <paramref name="members"/>, the machine's <c>New</c> and
+    /// <c>Now</c>. Returns the declarations to write after the machine's class.
+    /// </summary>
+    private static List<string> TypedViews(TemplateHoles hole, StateMachineDeclaration declaration, List<Transition> events, List<string> members)
+    {
+        var machine = declaration.Name.Text;
+        var stateType = machine + "State";
+        var states = declaration.States;
+        string View(string state) => machine + state;
+        string Arguments(Transition transition) => string.Join(", ", transition.Parameters.Select(parameter => parameter.Name.Text));
+
+        var declarations = new List<string>();
+        // Each outcome once, by name: the same states make the same type, whichever state and event it comes from.
+        var outcomes = new SortedDictionary<string, List<string>>(StringComparer.Ordinal);
+        string Outcome(List<string> targets)
+        {
+            var name = machine + string.Join("Or", targets);
+            outcomes.TryAdd(name, targets);
+            return name;
+        }
+        // Wraps the machine, as the view of the state it's in, in the enum `type`.
+        string Wrapped(string type, IEnumerable<string> of, string machineValue) => string.Join("\n", of.Select(state =>
+            $"{stateType}.{state} => {type}.{state}({View(state)}({machineValue})),"));
+
+        foreach (var state in states)
+        {
+            var name = state.Name.Text;
+            var view = View(name);
+            var methods = new List<string>();
+            foreach (var @event in events.Where(e => state.Transitions.Any(t => t.Event.Text == e.Event.Text)))
+            {
+                var eventName = @event.Event.Text;
+                var arguments = Arguments(@event);
+                var transitions = state.Transitions.Where(t => t.Event.Text == eventName).ToList();
+                var targets = transitions.Select(t => t.Target.Text).ToHashSet(StringComparer.Ordinal);
+                // When every transition is guarded, none may be taken: the machine stays, and that's an outcome too.
+                if (transitions.All(t => t.Guard is not null))
+                    targets.Add(name);
+                var ordered = targets.Order(StringComparer.Ordinal).ToList();
+
+                string returns, result;
+                if (ordered.Count == 1)
+                {
+                    returns = View(ordered[0]);
+                    result = $"{returns}(__machine)";
+                }
+                else
+                {
+                    returns = Outcome(ordered);
+                    var otherwise = ordered.Count < states.Count
+                        ? $"_ => throw System.InvalidOperationException($\"{machine} is {{__machine.State}} after {eventName}, which no transition from {name} goes to\"),"
+                        : "";
+                    result = $"match __machine.State {{\n{Wrapped(returns, ordered, "__machine")}\n{otherwise}\n}}";
+                }
+                methods.Add($$"""
+                    /// Handles the '{{eventName}}' event, as the machine's own method does, and gives the machine in the state it's in after.
+                    fn {{eventName}}({{hole[@event.Parameters]}}: unit) => {{returns}} {
+                        __Check();
+                        let _ = __machine.__Try{{eventName}}({{arguments}});
+                        {{result}}
+                    }
+                    """);
+                if (transitions.Any(t => t.Guard is not null))
+                {
+                    methods.Add($$"""
+                        /// Whether '{{eventName}}' would take a transition now, with these arguments.
+                        fn Can{{eventName}}({{hole[@event.Parameters]}}: unit) => bool = match __machine.State {
+                            {{stateType}}.{{name}} => __machine.Can{{eventName}}({{arguments}}),
+                            _ => false,
+                        };
+                        """);
+                }
+            }
+            if (methods.Count > 0)
+            {
+                methods.Add($$"""
+                    /// Throws if the machine has moved on from {{name}}, as when this view was kept after one of its events.
+                    private fn __Check() {
+                        match __machine.State {
+                            {{stateType}}.{{name}} => {},
+                            _ => throw System.InvalidOperationException($"This {{view}} is out of date: the {{machine}} is {__machine.State} now"),
+                        }
+                    }
+                    """);
+            }
+            var describes = state.IsFinal ? "a final state" : "its events are the methods here";
+            declarations.Add($$"""
+                /// A {{machine}} in {{name}} ({{describes}}): the machine's typestate, so an event its state hasn't got
+                /// is a compile error.
+                class {{view}}(__machine: {{machine}}) {
+                    /// The {{machine}} itself: its data, and what this view doesn't cover.
+                    prop Machine => {{machine}} = __machine;
+
+                    {{string.Join("\n\n", methods)}}
+                }
+                """);
+        }
+
+        foreach (var (name, targets) in outcomes)
+        {
+            declarations.Add($$"""
+                /// The states a {{machine}} can be in after an event: match on it to go on in the one it's in.
+                enum {{name}} {
+                    {{string.Join(",\n", targets.Select(t => $"{t}(machine: {View(t)})"))}}
+                }
+                """);
+        }
+
+        var all = states.Select(s => s.Name.Text).ToList();
+        declarations.Add($$"""
+            /// A {{machine}} in whichever state it's in, as that state's typed view: from `{{machine}}.Now`.
+            enum {{machine}}Now {
+                {{string.Join(",\n", all.Select(s => $"{s}(machine: {View(s)})"))}}
+            }
+            """);
+
+        var initial = View(Initial(states).Name.Text);
+        var parameters = declaration.Parameters.IsEmpty ? "" : hole[declaration.Parameters] + ": unit";
+        var given = string.Join(", ", declaration.Parameters.Select(p => p.Name.Text));
+        members.Add($$"""
+            /// A new {{machine}}, as its constructor makes one, in its initial state's typed view.
+            static fn New({{parameters}}) => {{initial}} = {{initial}}({{machine}}({{given}}));
+            """);
+        members.Add($$"""
+            /// The machine in its current state's typed view: match on it to use that state's events.
+            prop Now => {{machine}}Now = match this.__state {
+                {{Wrapped(machine + "Now", all, "this")}}
+            };
+            """);
+        return declarations;
+    }
+
     private static ImmutableArray<DeclarationSyntax> Expand(PluginParser p, StateMachineDeclaration declaration)
     {
         var hole = new TemplateHoles();
@@ -458,21 +608,31 @@ public sealed class StateMachinePlugin : IPiperPlugin
                     body.Add($"this.__state = {stateType}.{target.Name.Text};");
                     if (moves && target.Enter is not null)
                         body.Add($"this.__Enter{target.Name.Text}();");
-                    body.Add("return;");
+                    body.Add("return true;");
                     var block = $"{{ {string.Join(" ", body)} }}";
                     return guards.TryGetValue(transition, out var guard) ? $"if this.{guard}({arguments}) {block}" : block;
                 });
                 return $"{stateType}.{state.Name.Text} => {{ {string.Join("\n", steps)} }},";
             });
+            // `__TryX` takes the transition and says whether there was one; the typed views call it, as a refused
+            // event isn't an error for them, and `X` throws when it says no.
             members.Add($$"""
-                /// Handles the '{{name}}' event: the current state's first transition for it whose guard holds is taken.
-                /// Throws an InvalidOperationException if there's none.
-                fn {{hole[@event.Event]}}({{hole[@event.Parameters]}}: unit) {
+                /// Takes the current state's first transition for '{{name}}' whose guard holds, and says whether there was one.
+                fn __Try{{name}}({{hole[@event.Parameters]}}: unit) => bool {
                     match this.__state {
                         {{string.Join("\n", arms)}}
                         {{(otherwise ? "_ => {}," : "")}}
                     }
-                    throw System.InvalidOperationException($"{{machine}} can't {{name}} while {this.__state}");
+                    false
+                }
+                """);
+            members.Add($$"""
+                /// Handles the '{{name}}' event: the current state's first transition for it whose guard holds is taken.
+                /// Throws an InvalidOperationException if there's none.
+                fn {{hole[@event.Event]}}({{hole[@event.Parameters]}}: unit) {
+                    if !this.__Try{{name}}({{arguments}}) {
+                        throw System.InvalidOperationException($"{{machine}} can't {{name}} while {this.__state}");
+                    }
                 }
                 """);
 
@@ -490,6 +650,8 @@ public sealed class StateMachinePlugin : IPiperPlugin
                 };
                 """);
         }
+
+        var typed = TypedViews(hole, declaration, events, members);
 
         var stateNames = states.Select(s => s.Name.Text).ToList();
         var finals = states.Select(s => $"{stateType}.{s.Name.Text} => {(s.IsFinal ? "true" : "false")},");
@@ -560,10 +722,12 @@ public sealed class StateMachinePlugin : IPiperPlugin
                     {{string.Join("\n", events.Count == 0 ? ["_ => false,"] : cans)}}
                 };
             }
+
+            {{string.Join("\n\n", typed)}}
             """;
         var result = p.Template.Declarations(template, hole.All);
         // The machine's own functions are its class's methods, as written.
-        var @class = result.OfType<ClassDeclarationSyntax>().Single();
+        var @class = result.OfType<ClassDeclarationSyntax>().Single(c => c.Name.Text == machine);
         if (declaration.Functions.Count > 0)
         {
             var withFunctions = @class with { Methods = @class.Methods.AddRange(declaration.Functions) };
