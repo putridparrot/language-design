@@ -95,20 +95,22 @@ public class RemoteActorPluginTests
                 on Add() => string { count += 1; $"node {node}: {count}" }
             }
 
-            /// Asks node `to`'s counter from node `from`, within a second: long enough for a busy machine (a CI runner's) to
-            /// answer one that gets through.
-            async fn Ask(cluster: PiperCluster, from: int, to: int) => Task<string> {
+            /// Asks node `to`'s counter from node `from`. An ask the faults should stop waits a second; one that should get
+            /// through waits ten, so a busy machine (a CI runner's) can't make it time out. Either way the output shows
+            /// what happened.
+            async fn Ask(cluster: PiperCluster, from: int, to: int, through: bool) => Task<string> {
+                let wait = if through { TimeSpan.FromSeconds(10) } else { TimeSpan.FromSeconds(1) };
                 try {
-                    return await Counter.Connect(cluster[from], cluster.Addresses[to], "counter").WithTimeout(TimeSpan.FromSeconds(1)).Add();
+                    return await Counter.Connect(cluster[from], cluster.Addresses[to], "counter").WithTimeout(wait).Add();
                 } catch (_: TimeoutException) {
                     return $"node {to}: timed out";
                 }
             }
 
-            async fn Line(cluster: PiperCluster, asks: List<(int, int)>) => Task<string> {
+            async fn Line(cluster: PiperCluster, asks: List<(int, int, bool)>) => Task<string> {
                 mut answers: List<string> = [];
-                for (from, to) in asks {
-                    answers.Add($"{from}->{await Ask(cluster, from, to)}");
+                for (from, to, through) in asks {
+                    answers.Add($"{from}->{await Ask(cluster, from, to, through)}");
                 }
                 string.Join(", ", answers)
             }
@@ -122,22 +124,22 @@ public class RemoteActorPluginTests
                     Counter.Spawn(node, "counter", started);
                     started += 1;
                 }, ClusterOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromMinutes(1)));
-                PrintLine(await Line(cluster, [(0, 1), (1, 2), (2, 0)]));
+                PrintLine(await Line(cluster, [(0, 1, true), (1, 2, true), (2, 0, true)]));
                 cluster.Isolate(1);
-                PrintLine(await Line(cluster, [(0, 1), (2, 1), (1, 0), (1, 1), (0, 2)]));
+                PrintLine(await Line(cluster, [(0, 1, false), (2, 1, false), (1, 0, false), (1, 1, true), (0, 2, true)]));
                 cluster.Heal();
                 cluster.Partition(0, 2);
-                PrintLine(await Line(cluster, [(0, 2), (2, 0), (1, 2)]));
+                PrintLine(await Line(cluster, [(0, 2, false), (2, 0, false), (1, 2, true)]));
                 cluster.Heal();
                 cluster.Drop(0, 1);
-                PrintLine(await Line(cluster, [(0, 1), (1, 0)]));
+                PrintLine(await Line(cluster, [(0, 1, false), (1, 0, true)]));
                 cluster.Heal();
                 cluster.Slow(2, TimeSpan.FromSeconds(2));       // longer than an ask waits
-                PrintLine(await Line(cluster, [(0, 2)]));
+                PrintLine(await Line(cluster, [(0, 2, false)]));
                 cluster.Heal();
                 await cluster.StopAsync(2);
                 let added = await cluster.AddNodeAsync();
-                PrintLine(await Line(cluster, [(0, 2), (0, 3)]));
+                PrintLine(await Line(cluster, [(0, 2, false), (0, 3, true)]));
                 PrintLine(cluster.Nodes.Count);
                 await cluster.StopAsync();
             }
