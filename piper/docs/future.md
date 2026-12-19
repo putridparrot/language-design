@@ -109,8 +109,9 @@ them too.
   ~~With inferred error sets (above), a transient failure deep down staying one in every caller's error~~, done.
 - **`requires` proven where it can be.** Constant checking already reports a `requires` that constant arguments
   break. Following the code's flow, the compiler could also know that after `if amount > 0m`, `Money(amount)` can't
-  fail (and leave the check out), and warn where a `requires` must fail on some path. A light refinement type, with
-  nothing new to write: newtypes and their `requires` are the refinements.
+  fail, and warn where a `requires` must fail on some path. A light refinement type, with
+  nothing new to write: newtypes and their `requires` are the refinements. Designed below:
+  [`requires` proven](#requires-proven-where-it-can-be-a-design).
 - ~~**Nested updates in a spread:** `{ ...order, address.city: "Leeds" }`~~, done: through records to any depth,
   updates along one path sharing a copy, ~~and `{ ...board, cells[i].worker: "a" }` for a collection's item~~,
   done: through an immutable collection's `SetItem` (apps/grid's board uses it). A `List` or an array, changed in
@@ -714,6 +715,83 @@ members.
    doesn't depend on it, as the outcome type lists every target either way.
 2. **Typed views in actors and persistence.** An actor holds the `Order`, and `Now` gives the typed view for one
    message. Proposed: nothing more, unless an app needs it.
+
+### `requires` proven where it can be: a design
+
+**Status:** decided; not started.
+
+**Before.** A `requires` is checked at run time on every call, and at compile time only when every argument it
+mentions is a constant (PIP0340: `Sqrt(-1.0)`, `Percentage(150)`). What the code around a call already knows is
+ignored:
+
+```piper
+fn Refund(amount: decimal) => Money {
+    if amount <= 0m {
+        return Money(amount);       // always fails (Money requires value > 0m), and compiles quietly
+    }
+    Money(amount)                   // can't fail: checked anyway, and nothing says so
+}
+```
+
+**The idea:** the compiler follows each function's flow and keeps what it learns about values (*facts*). It checks
+each call's and construction's conditions against them. There's nothing new to write: newtypes and records with
+`requires` are already the refinement types (as Liquid Haskell's, without the annotations), and this makes them
+known where they're used.
+
+- **Where facts come from:**
+  - an `if`'s or `while`'s condition, in its branches: `&&`, `||` and `!` are followed;
+  - an early exit (`if amount <= 0m { return …; }`, also `throw`, `break` and `continue`), after it;
+  - a `match`'s constant and range patterns and guards, in their arms, and `let … else`;
+  - the function's own `requires`, in its body: they were checked on the way in;
+  - a `let` of a constant, and a `mut` variable's assignments: assigning one replaces what was known about it, and a
+    loop forgets what's known of the variables it assigns.
+- **What a fact is about** (a *term*): a parameter, a `let`, a `mut` variable, or a field of one of these, through
+  records, as those can't change (`order.quantity`). Step 2 adds a record's or newtype's own `requires` as facts about
+  any value of it in hand (a `Percentage`'s `value` is between 0 and 100), and a few members known to be pure, kept on
+  a list: a string's `Length` and `Trim()`, so `title.Trim().Length > 0` can be followed.
+- **What's known about a term:** a range for numbers (`int`, `long`, `decimal`, `double`, durations), with its ends
+  open or closed; equal or not equal to a constant (an enum's variants, `bool`, strings); and `Some` or `None` for an
+  Option. A condition beyond these (a call, two terms compared with each other) teaches nothing, and checks nothing.
+- **What a call is checked for:** with the arguments put in place of the parameters, each condition is evaluated over
+  the facts. It's *proven* (always holds), *refuted* (never holds), or neither, which is most calls, and nothing is
+  said.
+
+**What's reported:**
+
+- **A call that can only fail** (refuted) is reported, saying why: `Money(amount)` "always fails here: Money requires
+  value > 0m, and amount <= 0m on this path (from the if on line 2)". PIP0340 stays the error for constant arguments.
+  It's a warning (decided 1).
+- **A call that might fail** is never reported: almost every call might.
+- **A condition that's always true** isn't reported either. It's what a guard before a call is for.
+
+**What it doesn't do:** nothing about loops beyond forgetting (no counting, no induction); no arithmetic between terms
+(`a + b > 0` from `a > 0` and `b > 0`); no facts across calls (a function's result knows nothing, unless its type is a
+newtype or record with `requires`, in step 2); lambdas and local functions start knowing only their captures that
+can't change.
+
+**Leaving checks out** (decided 2, not now): a call proven to hold could skip its run-time check. Today the check is in
+the callee (before its body, or in a record's constructor), so skipping it at one call needs a second, unchecked
+entry for each function and record with `requires`, called only where proven.
+
+**Steps:**
+
+1. The facts over numbers, Options, enums and `bool`, from conditions, early exits, patterns and the function's own
+   `requires`; refuted calls reported. A flow analysis over the bound tree, in the compiler, after binding.
+2. Facts from values in hand (a record's or newtype's `requires`, through its fields), and the list of pure members
+   for strings.
+3. Hover in the language server saying what's known of a variable where it's used. (Leaving proven checks out isn't
+   planned: see decided 2.)
+
+**Decided:**
+
+1. **A call that can only fail is a warning,** not an error as PIP0340 is for constants. It leaves room for a mistake
+   in the analysis while it's new, and for a path that's written on purpose but never taken. It can become an error
+   once it proves reliable.
+2. **Proven checks stay in,** for now. Leaving them out would need an unchecked entry for every function and record
+   with `requires`, and the check would no longer guard against a mistake in the analysis. The checks are cheap, and
+   the analysis earns its keep through what it reports. Revisit if a program's profile shows checks mattering.
+3. **`mut` variables:** an assignment replaces what's known of the variable, and a loop forgets what it assigns.
+   Tracking `x += 1` through a loop would need induction, which isn't done.
 
 ## Production web and services
 
