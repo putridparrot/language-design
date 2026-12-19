@@ -325,6 +325,67 @@ async fn Main() {
     same way: the <code>rabbitmq</code> plugin is a transport for it.</li>
 </ul>
 
+<h3>Clusters: actors shared out among nodes</h3>
+
+<p>Nodes can form a <em>cluster</em>, which shares actors out among them. Each actor (a kind and a key,
+<code>Product/tea</code>) runs on one node, its owner, and moves when a node stops, crashes or joins. Code asks for an
+actor by its key without knowing where it is. The transport, the membership (how nodes find each other) and the event
+store are each chosen by configuration.</p>
+
+<pre><code class="lang-piper">
+// piper.json: { "plugins": ["remote-actors", "data", "hosting"], "packages": { … an EF Core provider … } }
+// On each node, in appsettings.json or the environment:
+//   Actors__Provider=http, Actors__Port=8000
+//   Cluster__Provider=static, Cluster__Members=10.0.0.5:8000,10.0.0.6:8000   (or a database the nodes share)
+//   Events__Provider=postgres, Events__Connection=…                          (shared, so actors can move)
+using Microsoft.Extensions.DependencyInjection;
+using Piper.Actors.Remote;
+using Piper.Runtime;
+
+actor Product(sku: string) persisted by sku {
+    mut stock = 10;
+    event Reserved(quantity: int) { stock -= quantity; }
+    on Reserve(quantity: int) =&gt; int { emit Reserved(quantity); stock }
+}
+
+host Node {
+    provider transport: IActorTransport from "Actors";
+    provider membership: IClusterMembership from "Cluster";
+    provider store: IEventStore from "Events";
+}
+
+async fn Main() {
+    let services = Node().Services;
+    let store = services.GetRequiredService&lt;IEventStore&gt;();
+    let node = await PiperNode.StartAsync(services.GetRequiredService&lt;IActorTransport&gt;());
+    await Cluster.JoinAsync(node, services.GetRequiredService&lt;IClusterMembership&gt;(), "shop");
+
+    // This node can run products: one starts here when a message for it arrives and this node owns it.
+    Product.HostInCluster(node.Cluster, (n, name, sku) =&gt; Product.Spawn(n, name, store, sku));
+
+    let tea = Product.InCluster(node, "tea");    // a handle with no fixed node
+    PrintLine(await tea.Reserve(1));              // goes to tea's owner, wherever that is
+}
+</code></pre>
+
+<ul>
+  <li><strong>Every node agrees on the owner.</strong> Owners are picked by hashing over the nodes that are up, so
+    nodes that see the same members pick the same one, and a node joining or leaving moves only its share of the
+    actors. <code>node.Cluster.OwnerOf("Product/tea")</code> says which node.</li>
+  <li><strong>Actors move.</strong> A node that stops hands its actors over; one that crashes is found down (the
+    nodes ping each other), and its actors start elsewhere. A persisted actor replays its events on its new node, so
+    <strong>the nodes must share their event store</strong> for it to carry on where it was.</li>
+  <li><strong>Membership</strong> is <code>memory</code> (nodes in one process, for tests), <code>static</code> (a list
+    of seed nodes), or, with the <code>data</code> plugin, leases in a database the nodes share (<code>sqlite</code>,
+    <code>sqlserver</code> or <code>postgres</code>), so no node needs a list of the others.</li>
+  <li><strong>Singletons:</strong> <code>Scheduler.HostSingleton(node.Cluster, …)</code> on every node, and
+    <code>Scheduler.Singleton(node)</code> from any, run one actor of a kind in the whole cluster: a scheduler or
+    coordinator, which covers most needs for leader election.</li>
+  <li><strong>Not exact during a split:</strong> while nodes disagree on the members, two may each start an actor.
+    A persisted actor's store refuses the second writer, so its events are never written twice. An actor that isn't
+    persisted has no such guard.</li>
+</ul>
+
 <h3>State machines</h3>
 
 <p>With <code>"plugins": ["state-machines"]</code>. Each event is a method; an event the current state has no
