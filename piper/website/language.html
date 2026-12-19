@@ -517,6 +517,33 @@ PrintLine(4.IsEven());
   <li><code>extend</code> blocks can be in any file of the program.</li>
 </ul>
 
+<p>A trait can declare constants too. The trait gives each one's type, and optionally a default; each implementing
+type gives its own value with a <code>const</code> in its <code>extend</code> block or class. Generic code reads it
+through a bound, as C#'s <code>static abstract</code> members are.</p>
+
+<pre><code class="lang-piper">
+trait Unit {
+    const Symbol: string;
+    const Scale: double = 1.0;                             // a default
+}
+
+record Metre(value: double);
+extend Metre: Unit { const Symbol = "m"; }                 // takes Scale's default
+
+record Kilometre(value: double);
+extend Kilometre: Unit {
+    const Symbol = "km";
+    const Scale = 1000.0;
+}
+
+fn Label&lt;T: Unit&gt;(amount: double) => string = $"{amount}{T.Symbol} = {amount * T.Scale}m";
+
+PrintLine(Label&lt;Kilometre&gt;(1.5));                     // 1.5km = 1500m
+</code></pre>
+
+<p>A trait with constants is only a bound, not the type of a value, and a constant read through one isn't known when
+compiling, so it can't be a pattern.</p>
+
 <h2>Generics</h2>
 
 <pre><code class="lang-piper">
