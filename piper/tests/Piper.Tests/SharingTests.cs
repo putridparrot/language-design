@@ -69,4 +69,107 @@ public class SharingTests
         Assert.NotNull(Sharing.Check(order, SharingLevel.Shareable));
         Assert.Null(Sharing.Check(Type("Nested"), SharingLevel.Shareable, new HashSet<TypeSymbol> { order }));
     }
+
+    /// <summary>The types <paramref name="text"/> declares, by name, and what binding it reported.</summary>
+    private static (Func<string, TypeSymbol> Type, ImmutableArray<Diagnostics.Diagnostic> Diagnostics) Bind(string text)
+    {
+        var analysis = Compilation.Analyze([new SourceText(text, "main.piper")]);
+        return (name => analysis.Program.Types.Single(t => t.Name == name), analysis.Diagnostics);
+    }
+
+    [Fact]
+    public void A_class_of_let_fields_is_as_shareable_as_what_they_hold_but_never_data()
+    {
+        var (type, _) = Bind("""
+            using System.Collections.Generic;
+            using System.Collections.Concurrent;
+            record Point(x: int, y: int);
+            class Fixed(origin: Point) { let scale = 2; }
+            class Tally { let counts = ConcurrentDictionary<string, int>(); }
+            class Names { let names: List<string> = []; fn Add(name: string) { names.Add(name); } }
+            class Counter { mut count = 0; fn Add() { count += 1; } }
+            """);
+        Assert.True(Sharing.Is(type("Fixed"), SharingLevel.Immutable));
+        Assert.True(Sharing.Is(type("Fixed"), SharingLevel.Shareable));
+        Assert.Equal("Fixed", Sharing.Check(type("Fixed"), SharingLevel.Data));
+        // A concurrent collection is shareable, but it still changes.
+        Assert.True(Sharing.Is(type("Tally"), SharingLevel.Shareable));
+        Assert.Equal("ConcurrentDictionary<string, int>", Sharing.Check(type("Tally"), SharingLevel.Immutable));
+        Assert.Equal("List<string>", Sharing.Check(type("Names"), SharingLevel.Shareable));
+        Assert.Equal("Counter with a mut field 'count'", Sharing.Check(type("Counter"), SharingLevel.Shareable));
+    }
+
+    [Fact]
+    public void A_field_used_only_inside_a_lock_is_shareable_but_not_immutable()
+    {
+        var (type, diagnostics) = Bind("""
+            using System.Collections.Generic;
+            using System.Threading;
+            class Store {
+                let gate = Lock();
+                let names: List<string> = [];
+                mut count = 0;
+                Store(first: string) { names.Add(first); count = 1; }   // a constructor runs before anything shares it
+                fn Add(name: string) { lock gate { names.Add(name); count += 1; } }
+                fn Count() => int { lock gate { return count; } }
+            }
+            """);
+        Assert.Empty(diagnostics);
+        Assert.True(Sharing.Is(type("Store"), SharingLevel.Shareable));
+        // Not immutable: its lock, and what it guards, change.
+        Assert.Equal("Lock", Sharing.Check(type("Store"), SharingLevel.Immutable));
+    }
+
+    [Theory]
+    [InlineData("fn Peek() => int = count;", "a use outside the lock")]
+    [InlineData("fn Later() => () => int { lock gate { return () => count; } }", "a lambda made inside the lock, run after it")]
+    public void A_field_used_outside_a_lock_isnt_guarded(string method, string why)
+    {
+        var (type, _) = Bind($$"""
+            using System.Threading;
+            class Store {
+                let gate = Lock();
+                mut count = 0;
+                fn Add() { lock gate { count += 1; } }
+                {{method}}
+            }
+            """);
+        Assert.True(Sharing.Check(type("Store"), SharingLevel.Shareable) == "Store with a mut field 'count'", why);
+    }
+
+    [Fact]
+    public void A_static_field_holding_what_isnt_shareable_is_warned_about()
+    {
+        var text = """
+            using System.Collections.Generic;
+            using System.Threading;
+            class Registry {
+                static let names: List<string> = [];
+                static fn Name(name: string) { names.Add(name); }
+                static mut issued = 0;
+                static let gate = Lock();
+                static let guarded: List<string> = [];
+                static fn Add(name: string) { lock gate { guarded.Add(name); } }
+            }
+            """;
+        var warning = Assert.Single(Bind(text).Diagnostics);
+        Assert.Equal(("PIP0421", Diagnostics.DiagnosticSeverity.Warning), (warning.Code, warning.Severity));
+        Assert.Equal(text.IndexOf("names", StringComparison.Ordinal), warning.Span.Start);
+        Assert.Contains("'names' is static, so every thread shares the one value, but it holds a List<string>", warning.Message);
+    }
+
+    [Fact]
+    public void A_static_mut_changed_on_several_threads_is_a_data_race()
+    {
+        var diagnostics = Bind("""
+            using System.Threading.Tasks;
+            class Hits {
+                static mut count = 0;
+                static fn Count(items: int[]) {
+                    Parallel.ForEach(items, (item) => { count += item; });
+                }
+            }
+            """).Diagnostics;
+        Assert.Equal("PIP0387", Assert.Single(diagnostics).Code);
+    }
 }

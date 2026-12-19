@@ -120,7 +120,7 @@ public sealed class WorkflowsPlugin : IPiperPlugin
             _inWorkflow--;
         }
         p.Expect(TokenKind.CloseBrace);
-        p.Data = new WorkflowData(name, label.Text, version, Steps(body));
+        p.Data = new WorkflowData(name, label.Text, version, Steps(body), inputs, result);
 
         // The input arrives as a record, `FulfilStart(order)`, saved with the workflow; its fields are its parameters again.
         var input = new Token(TokenKind.Identifier, name.Span, name.Text + "Start");
@@ -204,8 +204,8 @@ public sealed class WorkflowsPlugin : IPiperPlugin
         return [p.Template.Statement("await flow.Delay($wait);", ("wait", wait))];
     }
 
-    /// <summary>What a workflow noted as it was read: its name, and its steps, in the order they're written.</summary>
-    private sealed record WorkflowData(Token Name, string Label, int Version, List<string> Steps);
+    /// <summary>What a workflow noted as it was read: its name, its steps in the order they're written, its input and its result.</summary>
+    private sealed record WorkflowData(Token Name, string Label, int Version, List<string> Steps, List<ParameterSyntax> Inputs, TypeSyntax Result);
 
     /// <summary>
     /// The workflow's steps as its code writes them: each call on <c>flow</c> that its history records (an activity, a
@@ -240,6 +240,8 @@ public sealed class WorkflowsPlugin : IPiperPlugin
     /// is an error: a step inserted, removed or reordered before others, a new input they weren't started with, another
     /// result. A step added after the others, or an optional input, is fine. <c>--accept-breaking</c> records a
     /// deliberate one (with no instances running, or ready to fail).
+    /// What's saved and replayed must be data (<see cref="SharingLevel.Data"/>): its input, its result, and what its
+    /// activities answer, its signals carry and it records. A stream, a connection or a List can't be; it's an error.
     /// </summary>
     public void Analyze(PluginAnalysis analysis)
     {
@@ -255,6 +257,7 @@ public sealed class WorkflowsPlugin : IPiperPlugin
             if (input is null || run is null)
                 continue;
             var result = run.ReturnType.TypeArguments.FirstOrDefault() ?? run.ReturnType;
+            CheckData(analysis, expansion.File, data, input, result, analysis.Program.Methods.First(m => m.Symbol == run));
             List<WireOperation> operations =
             [
                 new WireOperation("start", $"start {name}", [.. input.Fields.Select(f => (f.Name, f.Type))], result.ToString(), [result]),
@@ -263,6 +266,34 @@ public sealed class WorkflowsPlugin : IPiperPlugin
             // Each version its own shape: version 1 as `Fulfil.shape.json`, so keeping it unchanged as `FulfilV1` still matches.
             var shape = data.Version > 1 ? $"{data.Label}.v{data.Version}" : data.Label;
             analysis.CheckWireShape(expansion.File, data.Name.Span, shape, operations, replayed: true);
+        }
+    }
+
+    /// <summary>The workflow's input, result, and each value its history records, as data: each report names the part that isn't.</summary>
+    private static void CheckData(PluginAnalysis analysis, SourceText file, WorkflowData data, RecordSymbol input, TypeSymbol result, BoundFunction run)
+    {
+        const string Instead = "Use records, enums, Piper's builtin types and immutable collections (ImmutableList)";
+        var name = data.Name.Text;
+        foreach (var (syntax, field) in data.Inputs.Zip(input.Fields))
+        {
+            if (analysis.Sharing(field.Type, SharingLevel.Data) is { } part)
+                analysis.ReportError(file, syntax.Span, $"{name}'s input '{field.Name}' holds a {part}, which can't be saved with it and read back: it isn't data. {Instead}.");
+        }
+        if (analysis.Sharing(result, SharingLevel.Data) is { } returned)
+            analysis.ReportError(file, data.Result.Span, $"{name}'s result holds a {returned}, which can't be saved and read back: it isn't data. {Instead}.");
+
+        foreach (var call in BoundTreeWalker.DescendantsAndSelf(run.Body).OfType<BoundClrInvocationExpression>())
+        {
+            if (call.Member.DeclaringType?.FullName != "Piper.Workflows.WorkflowContext" || call.SourceSpan is not { } span ||
+                call.Type.TypeArguments is not [var value] || analysis.Sharing(value, SharingLevel.Data) is not { } part)
+                continue;
+            var what = call.Member.Name switch
+            {
+                "Activity" => "This activity's result",
+                "Signal" => "This signal",
+                _ => "This recorded value",
+            };
+            analysis.ReportError(file, span, $"{what} holds a {part}, which {name}'s history can't save and replay: it isn't data. {Instead}.");
         }
     }
 

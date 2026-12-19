@@ -1943,30 +1943,37 @@ public class WebPluginTests
             using System.Net;
             using System.Net.Http;
             using System.Text;
+            using System.Threading;
             using System.Threading.Tasks;
             using Microsoft.AspNetCore.Http;
             using Piper.Web;
 
             record NewIssue(title: string);
             record Issue(id: int, title: string);
-            class Counter { public mut count = 0; }
+            // Singletons requests share, so the count is only touched inside a lock.
+            class Counter {
+                let gate = Lock();
+                mut count = 0;
+                fn Next() => int { lock gate { count += 1; return count; } }
+                prop Count => int { get { lock gate { return count; } } }
+            }
             class Gate {
-                public mut entered: TaskCompletionSource = TaskCompletionSource();
-                public mut release: TaskCompletionSource = TaskCompletionSource();
+                public let entered: TaskCompletionSource = TaskCompletionSource();
+                public let release: TaskCompletionSource = TaskCompletionSource();
             }
 
             endpoints Issues "/issues" idempotent {
-                get "/count" (counter: Counter) => counter.count;
+                get "/count" (counter: Counter) => counter.Count;
                 post "/" (issue: NewIssue, counter: Counter) => {
-                    counter.count += 1;
-                    TypedResults.Created($"/issues/{counter.count}", Issue(counter.count, issue.title))
+                    let id = counter.Next();
+                    TypedResults.Created($"/issues/{id}", Issue(id, issue.title))
                 };
                 put "/{id:int}" (id: int, issue: NewIssue, counter: Counter) => {
-                    counter.count += 1;
+                    counter.Next();
                     Issue(id, issue.title)
                 };
                 post "/broken" (counter: Counter) => {
-                    counter.count += 1;
+                    counter.Next();
                     let zero = 0;
                     $"{1 / zero}"
                 };
@@ -1979,12 +1986,10 @@ public class WebPluginTests
 
             endpoints Other {
                 post "/other" (counter: Counter) => {
-                    counter.count += 1;
-                    counter.count
+                    counter.Next()
                 };
                 post "/once" idempotent (counter: Counter) => {
-                    counter.count += 1;
-                    counter.count
+                    counter.Next()
                 };
             }
 
@@ -2024,12 +2029,12 @@ public class WebPluginTests
                 AssertEqual("/issues/1", match again.Headers.Location { Some(l) => l.ToString(), None => "" });
                 AssertEqual("application/json", again.Content.Headers.ContentType?.MediaType ?? "");
                 Assert(Replayed(again));
-                AssertEqual(1, counter.count);
+                AssertEqual(1, counter.Count);
 
                 // A put is covered by the group's word as well.
                 AssertEqual(HttpStatusCode.OK, (await site.SendAsync(Request(HttpMethod.Put, "/issues/7", "k2", """{"title": "b"}"""))).StatusCode);
                 Assert(Replayed(await site.SendAsync(Request(HttpMethod.Put, "/issues/7", "k2", """{"title": "b"}"""))));
-                AssertEqual(2, counter.count);
+                AssertEqual(2, counter.Count);
                 AssertEqual("2", await site.GetStringAsync("/issues/count"));
             }
 
@@ -2041,11 +2046,11 @@ public class WebPluginTests
                 AssertEqual(HttpStatusCode.UnprocessableEntity, otherBody.StatusCode);
                 AssertEqual("application/problem+json", otherBody.Content.Headers.ContentType?.MediaType ?? "");
                 AssertEqual(HttpStatusCode.UnprocessableEntity, (await site.SendAsync(Request(HttpMethod.Put, "/issues/1", "k1", """{"title": "a"}"""))).StatusCode);
-                AssertEqual(1, counter.count);
+                AssertEqual(1, counter.Count);
 
                 let tooLong = await site.SendAsync(Request(HttpMethod.Post, "/issues", string('k', 256), """{"title": "a"}"""));
                 AssertEqual(HttpStatusCode.BadRequest, tooLong.StatusCode);
-                AssertEqual(1, counter.count);
+                AssertEqual(1, counter.Count);
             }
 
             async test "without a key, or on an endpoint that isn't idempotent, every request runs" {
@@ -2053,7 +2058,7 @@ public class WebPluginTests
                 using let site = await TestClient.Start(() => Site(counter, Gate()));
                 await site.SendAsync(Request(HttpMethod.Post, "/issues", "", """{"title": "a"}"""));
                 await site.SendAsync(Request(HttpMethod.Post, "/issues", "", """{"title": "a"}"""));
-                AssertEqual(2, counter.count);
+                AssertEqual(2, counter.Count);
                 await site.SendAsync(Request(HttpMethod.Post, "/other", "k1", "{}"));
                 let other = await site.SendAsync(Request(HttpMethod.Post, "/other", "k1", "{}"));
                 AssertEqual("4", await other.Content.ReadAsStringAsync());
@@ -2062,7 +2067,7 @@ public class WebPluginTests
                 // An endpoint's own word, in a group without one.
                 AssertEqual("5", await (await site.SendAsync(Request(HttpMethod.Post, "/once", "k1", "{}"))).Content.ReadAsStringAsync());
                 AssertEqual("5", await (await site.SendAsync(Request(HttpMethod.Post, "/once", "k1", "{}"))).Content.ReadAsStringAsync());
-                AssertEqual(5, counter.count);
+                AssertEqual(5, counter.Count);
             }
 
             async test "a request that failed runs again" {
@@ -2072,7 +2077,7 @@ public class WebPluginTests
                 let again = await site.SendAsync(Request(HttpMethod.Post, "/issues/broken", "k1", "{}"));
                 AssertEqual(HttpStatusCode.InternalServerError, again.StatusCode);
                 Assert(!Replayed(again));
-                AssertEqual(2, counter.count);
+                AssertEqual(2, counter.Count);
             }
 
             async test "a repeat while the first is running is 409, and replayed once it's done" {

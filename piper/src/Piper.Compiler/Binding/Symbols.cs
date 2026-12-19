@@ -60,6 +60,13 @@ public sealed class FieldSymbol(string name, TypeSymbol type) : Symbol(name)
     /// <summary>A class's `static` field: one for the class, not one per instance.</summary>
     public bool IsStatic { get; init; }
 
+    /// <summary>
+    /// A class's field that the program only reads and changes inside a <c>lock</c> (its class's constructors aside, which
+    /// run before anything else has the object), so one thread at a time: shareable, though not immutable. See
+    /// <see cref="Sharing"/>.
+    /// </summary>
+    public bool IsGuarded { get; internal set; }
+
     /// <summary>A class's property (`prop`), used like a field but read and set through accessors.</summary>
     public bool IsProperty { get; init; }
 

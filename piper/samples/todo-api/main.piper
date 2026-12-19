@@ -15,6 +15,7 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -49,52 +50,69 @@ extend SystemClock: Clock {
 }
 
 // The store: one for the whole app (a singleton), so what one request adds the next one sees. DI makes it, passing the
-// Clock it's registered with.
+// Clock it's registered with. Requests run at once, so the to-dos and the next id are only touched inside the lock,
+// one request at a time: the compiler warns about a singleton's state used outside one.
 class TodoStore(clock: Clock) {
+    let gate = Lock();
     let todos: Dictionary<TodoId, Todo> = Dictionary();
     let started = clock.Now();
     mut nextId = 1;
 
-    prop Count => int = todos.Count;
-    prop Done => int = todos.Values.Count(t => t.done);
+    prop Count => int { get { lock gate { return todos.Count; } } }
+    prop Done => int { get { lock gate { return todos.Values.Count(t => t.done); } } }
     prop Since => string = started.ToString("HH:mm:ss");
 
-    // All of them, or only those done (or not), as asked.
-    fn All(done: bool?) => List<Todo> = todos.Values
-        .Where(t => match done {
-            Some(wanted) => t.done == wanted,
-            None => true,
-        })
-        .OrderBy(t => t.id)
-        .ToList();
+    // All of them, or only those done (or not), as asked: a list of its own, made inside the lock.
+    fn All(done: bool?) => List<Todo> {
+        lock gate {
+            return todos.Values
+                .Where(t => match done {
+                    Some(wanted) => t.done == wanted,
+                    None => true,
+                })
+                .OrderBy(t => t.id)
+                .ToList();
+        }
+    }
 
     fn Find(id: TodoId) => Todo? {
-        if todos.TryGetValue(id, out let todo) {
-            return Some(todo);
+        lock gate {
+            if todos.TryGetValue(id, out let todo) {
+                return Some(todo);
+            }
+            return None;
         }
-        None
     }
 
     fn Add(request: NewTodo) => Todo {
-        let todo = Todo(TodoId(nextId), request.title.Trim(), false, request.priority ?? Priority.Normal, request.note);
-        todos[todo.id] = todo;
-        nextId += 1;
-        todo
+        lock gate {
+            let todo = Todo(TodoId(nextId), request.title.Trim(), false, request.priority ?? Priority.Normal, request.note);
+            todos[todo.id] = todo;
+            nextId += 1;
+            return todo;
+        }
     }
 
-    fn Complete(id: TodoId) => Todo? = Find(id) ?> MarkDone;
+    // Found and marked done in one go, so another request can't remove it in between.
+    fn Complete(id: TodoId) => Todo? {
+        lock gate {
+            if todos.TryGetValue(id, out let todo) {
+                let done = { ...todo, done: true };
+                todos[id] = done;
+                return Some(done);
+            }
+            return None;
+        }
+    }
 
     // The to-do removed, or None if there was none.
     fn Remove(id: TodoId) => Todo? {
-        let found = Find(id);
-        todos.Remove(id);
-        found
-    }
-
-    private fn MarkDone(todo: Todo) => Todo {
-        let done = { ...todo, done: true };
-        todos[todo.id] = done;
-        done
+        lock gate {
+            if todos.Remove(id, out let removed) {
+                return Some(removed);
+            }
+            return None;
+        }
     }
 }
 

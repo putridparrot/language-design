@@ -433,4 +433,35 @@ public class WorkflowSyntaxTests
         var error = Assert.Single(Compile(text).Diagnostics, d => d.Message.Contains(message));
         Assert.Equal(text.IndexOf(at, text.IndexOf(program, StringComparison.Ordinal), StringComparison.Ordinal), error.Span.Start);
     }
+
+    /// <summary>What a workflow's history saves and replays must be data: its input, its result, its activities' results, its signals.</summary>
+    [Fact]
+    public void What_a_workflow_saves_must_be_data()
+    {
+        var text = "using System.Collections.Generic;\n" + Shop + """
+            class Lines {
+                fn For(order: Order) => List<string> = [order.id];
+            }
+
+            workflow Pack(lines: Lines) {
+                start (order: Order, tags: List<string>) => List<string> {
+                    activity picked = lines.For(order);
+                    let extra = await flow.Signal<List<string>>("extra");
+                    picked
+                }
+            }
+
+            fn Main() {}
+            """;
+        var errors = Compile(text).Diagnostics.Where(d => d.Severity == Diagnostics.DiagnosticSeverity.Error).OrderBy(d => d.Span.Start).ToList();
+        Assert.All(errors, e => Assert.Equal("PIP0503", e.Code));
+        Assert.Equal(
+            [text.IndexOf("tags: List<string>", StringComparison.Ordinal), text.IndexOf("List<string> {", StringComparison.Ordinal),
+             text.IndexOf("activity picked", StringComparison.Ordinal), text.IndexOf("flow.Signal", StringComparison.Ordinal)],
+            errors.Select(e => e.Span.Start));
+        Assert.StartsWith("Pack's input 'tags' holds a List<string>, which can't be saved with it and read back: it isn't data.", errors[0].Message);
+        Assert.StartsWith("Pack's result holds a List<string>, which can't be saved and read back: it isn't data.", errors[1].Message);
+        Assert.StartsWith("This activity's result holds a List<string>, which Pack's history can't save and replay: it isn't data.", errors[2].Message);
+        Assert.StartsWith("This signal holds a List<string>, which Pack's history can't save and replay: it isn't data.", errors[3].Message);
+    }
 }

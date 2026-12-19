@@ -2,6 +2,7 @@
 // container makes each service, and the services it needs, when it's first asked for.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -20,11 +21,13 @@ trait Log {
     fn Lines() => List<string>;
 }
 
+// A singleton is shared by everything that uses it, perhaps at once, so its lines are in a concurrent collection: a
+// plain List here is a warning. (Or keep a List and touch it only inside a `lock`.)
 class MemoryLog: Log {
-    let lines: List<string> = [];
+    let lines = ConcurrentQueue<string>();
 
-    fn Write(message: string) { lines.Add(message); }
-    fn Lines() => List<string> = lines;
+    fn Write(message: string) { lines.Enqueue(message); }
+    fn Lines() => List<string> = List<string>(lines);
 }
 
 // DI constructs it, passing the Clock and Log it was registered with.

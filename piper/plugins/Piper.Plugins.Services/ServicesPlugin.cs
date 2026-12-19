@@ -49,6 +49,16 @@ public sealed class ServicesPlugin : IPiperPlugin
         },
     ];
 
+    /// <summary>Warns about a singleton whose class isn't shareable: one instance, used by every request at once.</summary>
+    public void Analyze(PluginAnalysis analysis)
+    {
+        foreach (var expansion in analysis.Expansions)
+        {
+            if (analysis.Program.Functions.FirstOrDefault(f => expansion.Result.Any(r => ReferenceEquals(r, f.Symbol.Declaration))) is { } function)
+                Shared.SingletonChecks.Check(analysis, expansion, function);
+        }
+    }
+
     /// <summary>
     /// services     = "services" IDENT "{" { registration } "}" ;
     /// registration = ( "singleton" | "scoped" | "transient" ) type [ "=>" type | "=" expression ] ";" ;

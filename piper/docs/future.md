@@ -393,8 +393,11 @@ a local alias in the body, `scope.Token`, and passing the scope to a function ar
 
 ### What can cross between threads: a design
 
-**Status:** step 1 is built: the model is `Piper.Binding.Sharing`, which the actor, remote-actor and messaging
-plugins ask through `PluginAnalysis.Sharing`. Steps 2 to 5 are proposed.
+**Status:** steps 1 and 2 are built, and step 3's lock rule: the model is `Piper.Binding.Sharing`, which the
+plugins ask through `PluginAnalysis.Sharing`; singletons, static fields and workflows are checked; a private field
+used only inside a `lock` is guarded. `[Shareable]` and steps 4 and 5 are proposed. Built differently from the
+proposal: `static let` fields are checked as `static mut` ones are (the type is what's shared), and a public field is
+never guarded (code outside the program could use it).
 
 **Before.** Five checks each ask, in their own way, whether a value is safe to share:
 
@@ -509,8 +512,8 @@ every generic bound, and it warns rather than refuses at thread boundaries.
 1. **One model in the compiler,** exposed to plugins (`PluginAnalysis.Sharing(type, level)`, giving the part that
    isn't immutable, shareable or data, or none). The actor, remote-actor and messaging plugins move to it, and
    `MutablePart` goes. Nothing reported changes yet. **Done.**
-2. **The new places:** singletons, `static mut` fields, and workflows' inputs, signals and results.
-3. **Classes guarded by `lock`,** inferred, and `[Shareable]`.
+2. **The new places:** singletons, `static mut` fields, and workflows' inputs, signals and results. **Done.**
+3. **Classes guarded by `lock`,** inferred, and `[Shareable]`. **The lock rule is done;** `[Shareable]` isn't.
 4. **The data-race check learning what changes a Piper class,** from the model, in place of its method list.
 5. **Remote actors' messages as errors,** in a release whose changelog says so.
 

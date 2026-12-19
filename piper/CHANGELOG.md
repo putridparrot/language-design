@@ -4,6 +4,16 @@
 
 What an existing program may notice:
 
+- New warning (PIP0421): a static field holding what isn't safe to share between threads (a `List`, a class with
+  `mut` fields), unless it's only used inside a `lock`.
+- New warning: a `singleton` (in `services`, a `server` or a `host`) whose class has a `mut` field or holds a `List`,
+  outside a lock: one instance, used by every request at once. Use the field only inside a `lock`, a concurrent
+  collection, or a scoped service. The `web` template's store, and the `services` and `todo-api` samples, now do.
+- New errors: a workflow's input, result, activity results, signals and recorded values that aren't data (a `List`,
+  a stream, a class), as they're saved and replayed.
+- An in-process actor's message may now hold a class of `let` fields, a concurrent collection, a function or a .NET
+  interface without a warning, and a persisted actor's state a class of `let` fields holding immutable values; tuples
+  of immutable values are accepted everywhere, where before any tuple was reported.
 - New warnings (PIP0333): subscribing to an obsolete .NET event, and using a .NET property whose getter or setter
   alone is obsolete in the way that is (setting it, reading it, or `+=` both), as C# reports them.
 - New warning (PIP0415): a method implementing a trait's with a `requires` condition the trait's method doesn't have.
@@ -27,7 +37,8 @@ What's new:
 - **One model of sharing** in the compiler, `Piper.Binding.Sharing`: whether a type is immutable, shareable between
   threads, or data to send between processes, and the part that isn't. Plugins ask it through
   `PluginAnalysis.Sharing(type, level)`; the actor, remote-actor and messaging plugins' message and state checks now do,
-  reporting just what they did. The first step of [what can cross between threads](docs/future.md).
+  reporting just what they did; it now checks singletons, static fields and workflows too (above), and infers that a
+  private field used only inside a `lock` is safe to share. [What can cross between threads](docs/future.md).
 - **`requires` on trait methods**, required ones or ones with a default: `fn Scale(k: double) => Shape requires
   k > 0.0;`. Every implementation checks the trait's conditions, under its own parameter names, however it's called;
   a constant call breaking one is an error (PIP0340) through the trait, a bound or the implementing type.

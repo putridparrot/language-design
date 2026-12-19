@@ -622,6 +622,12 @@ A program calls them as `AppServices(builder.Services)` and `Api(app)`.
 
 - **Writing the output:** the plugin calls the extension methods through their classes (fully qualified, shortened
   above), so the code works whatever the user's file imports. A plugin can't add a `using`.
+- **A singleton is shared:** one instance, used by every request and worker at once. So a `singleton` whose class
+  has a `mut` field, or holds a `List` or another value that isn't safe to share, is a warning, here and in a
+  `server` or `host`, unless the field is private and only used inside a `lock` (see [shared
+  state](language.md#threads-and-locks)): `ListLog is a singleton, one instance used by every request and worker at
+  once, but its 'lines' holds a List<string>, which two of them could change at once.` A scoped or transient service
+  isn't shared, and isn't reported.
 - **Without the web:** a console program builds a provider from the function and asks it for services:
 
   ```piper

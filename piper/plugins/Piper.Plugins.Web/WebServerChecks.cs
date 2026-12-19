@@ -1,5 +1,6 @@
 using Piper.Binding;
 using Piper.Plugins;
+using Piper.Plugins.Shared;
 using static Piper.Plugins.Shared.ServiceChecks;
 
 namespace Piper.Plugins.Web;
@@ -26,6 +27,7 @@ public sealed partial class WebPlugin
             var server = (ServerData)expansion.Data!;
             if (FunctionOf(analysis, expansion) is not { } function)
                 continue;
+            SingletonChecks.Check(analysis, expansion, function);
             var registered = RegisteredBy(analysis.Program, function);
 
             // Endpoints' handlers take services of the program's own (classes, traits) by type; a record is the request's body.

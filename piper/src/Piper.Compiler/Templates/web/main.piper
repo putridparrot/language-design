@@ -7,6 +7,7 @@
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Http.Json;
+using System.Threading;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Piper.Web;
@@ -15,16 +16,23 @@ using Piper.Web;
 record Note(id: int, text: string);
 record NewNote(text: string);
 
-// One store for the whole app (a singleton), so what one request adds the next one sees.
+// One store for the whole app (a singleton), so what one request adds the next one sees. Requests run at once, so
+// the list is only touched inside the lock: one request at a time. (Without it, the compiler warns.)
 class NoteStore {
+    let gate = Lock();
     let notes: List<Note> = [];
 
-    fn All() => List<Note> = notes;
+    // A copy, so the caller can't see the list change under it.
+    fn All() => List<Note> {
+        lock gate { return List<Note>(notes); }
+    }
 
     fn Add(text: string) => Note {
-        let note = Note(notes.Count + 1, text);
-        notes.Add(note);
-        note
+        lock gate {
+            let note = Note(notes.Count + 1, text);
+            notes.Add(note);
+            return note;
+        }
     }
 }
 

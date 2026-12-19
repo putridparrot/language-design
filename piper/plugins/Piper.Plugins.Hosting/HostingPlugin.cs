@@ -57,6 +57,7 @@ public sealed class HostingPlugin : IPiperPlugin
             var host = (HostData)expansion.Data!;
             if (ServiceChecks.FunctionOf(analysis, expansion) is not { } function)
                 continue;
+            SingletonChecks.Check(analysis, expansion, function);
             var hooks = ServiceChecks.HandlerLambdas(function.Body, call => ServiceChecks.IsHostCall(call, "OnStopping"));
             var workers = ServiceChecks.HandlerLambdas(function.Body, call => ServiceChecks.IsHostCall(call, "Worker"));
             ServiceChecks.CheckServices(analysis, expansion.File, host.Name, ServiceChecks.RegisteredBy(analysis.Program, function),

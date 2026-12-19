@@ -455,6 +455,8 @@ public sealed partial class Binder
         }
 
         CheckDataRaces([.. boundFunctions, .. boundMethods]);
+        MarkGuardedFields(types, [.. boundFunctions, .. boundMethods]);
+        CheckStaticFields(types);
         CheckUnobservedTasks([.. boundFunctions, .. boundMethods, .. boundTests.Select(t => t.Function)]);
         CheckUndisposedValues([.. boundFunctions, .. boundMethods, .. boundTests.Select(t => t.Function)]);
         CheckScopeEscapes([.. boundFunctions, .. boundMethods, .. boundTests.Select(t => t.Function)]);

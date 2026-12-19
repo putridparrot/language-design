@@ -49,8 +49,19 @@ public class HostingPluginTests
                 name: string = "grid";
             }
 
-            class Log { public mut lines: List<string> = []; }
-            class Ticks { public mut count = 0; }
+            // Singletons the workers share, so their state is only touched inside a lock.
+            class Log {
+                let gate = Lock();
+                let lines: List<string> = [];
+                fn Add(line: string) { lock gate { lines.Add(line); } }
+                fn Lines() => List<string> { lock gate { return List<string>(lines); } }
+            }
+            class Ticks {
+                let gate = Lock();
+                mut count = 0;
+                fn Tick() { lock gate { count += 1; } }
+                prop Count => int { get { lock gate { return count; } } }
+            }
 
             host Worker(log: Log) {
                 config settings: Settings;
@@ -58,17 +69,17 @@ public class HostingPluginTests
                 singleton Log = log;
                 singleton Ticks;
                 worker async (log: Log, settings: Settings, stopping: CancellationToken) => {
-                    log.lines.Add($"{settings.name} working");
+                    log.Add($"{settings.name} working");
                     try {
                         await Task.Delay(Timeout.Infinite, stopping);
                     } catch (_: OperationCanceledException) {
-                        log.lines.Add("finished");
+                        log.Add("finished");
                     }
                 };
                 worker every 10 milliseconds (ticks: Ticks) => {
-                    ticks.count += 1;
+                    ticks.Tick();
                 };
-                stopping (log: Log) => log.lines.Add("stopping");
+                stopping (log: Log) => log.Add("stopping");
                 shutdown 5 seconds;
             }
 
@@ -80,12 +91,12 @@ public class HostingPluginTests
                 await host.StartAsync();
                 let ticks = host.Services.GetRequiredService<Ticks>();
                 for attempt in 1..200 {
-                    if ticks.count >= 3 { break; }
+                    if ticks.Count >= 3 { break; }
                     await Task.Delay(10);
                 }
-                Assert(ticks.count >= 3, $"ticked {ticks.count} times");
+                Assert(ticks.Count >= 3, $"ticked {ticks.Count} times");
                 await host.StopAsync();
-                AssertEqual(["grid working", "stopping", "finished"], log.lines);
+                AssertEqual(["grid working", "stopping", "finished"], log.Lines());
             }
             """", "main.piper")],
             new CompilationOptions(LineDirectives: true, IncludeTests: true) { Plugins = Hosting.Value.Plugins, References = Hosting.Value.References });

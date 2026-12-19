@@ -1708,6 +1708,40 @@ Parallel.ForEach(items, item => {
   `HashSet` or other collection from outside it. For a group of tasks, only what another task in the group uses too.
 - **What isn't:** anything inside a `lock`, `Interlocked` calls, what the lambda declares itself, and reading.
 
+**Shared state.** The compiler infers from types what's safe to share between threads, with nothing to write:
+
+- **Shareable:** Piper's builtin types, records, enums and tuples of shareable values, immutable collections, and a
+  class whose fields are all `let` and hold shareable values. So are concurrent collections (`ConcurrentDictionary`),
+  `Lock`, `SemaphoreSlim`, `Task`, `HttpClient`, `ILogger` and the other .NET types documented as safe on several
+  threads; traits, functions and .NET interfaces other than collections, which say nothing either way; and Piper's
+  actor systems, buses and workflow engines. A `List`, a `Dictionary`, an array, a `StringBuilder` and other .NET
+  classes aren't.
+- **Guarded by a lock:** a private field, `mut` or holding a `List`, that the program only uses inside a `lock` (its
+  class's constructors aside) makes its class shareable. A use in a lambda made inside the lock doesn't count, as it
+  may run after the lock is let go; nor can a public field be guarded, as code elsewhere could use it.
+
+```piper
+class Store {
+    let gate = Lock();
+    let names: List<string> = [];
+    mut count = 0;
+
+    fn Add(name: string) { lock gate { names.Add(name); count += 1; } }
+    fn Count() => int { lock gate { return count; } }
+}
+```
+
+It's checked where a value is shared:
+
+- **A static field** holding what isn't shareable is a warning (PIP0421): one value, which every thread sees.
+  `static let cache: List<string> = [];` is reported unless it's only used inside a `lock`; `static mut issued = 0;`
+  isn't (changing it from several threads at once is a data race, above).
+- **A singleton** in `services`, a `server` or a `host` whose class has a `mut` field or holds what isn't shareable,
+  outside a lock, is a warning: one instance, used by every request at once (see [plugins](plugins.md)).
+- **A workflow's** input, result, activities' results, signals and recorded values must be data (records, enums,
+  builtin types, immutable collections), as they're saved and replayed: anything else is an error.
+- **An actor's messages:** shareable in one process, data across processes.
+
 ### Async and await
 
 As in C#: an `async fn` returns `Task<T>`, `Task`, `ValueTask<T>` or `ValueTask`, and its body produces the `T` (or

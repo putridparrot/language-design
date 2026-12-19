@@ -123,4 +123,35 @@ public class ServicesPluginTests
             fn Main() {}
             """, "forever", "Expected 'singleton', 'scoped' or 'transient'.");
     }
+
+    [Fact]
+    public void A_singleton_whose_class_isnt_shareable_is_warned_about()
+    {
+        var text = """
+            using System.Collections.Generic;
+            using System.Threading;
+            trait Log { fn Write(message: string); }
+            class ListLog: Log { let lines: List<string> = []; fn Write(message: string) { lines.Add(message); } }
+            class Hits { mut count = 0; fn Hit() { count += 1; } }
+            class Guarded { let gate = Lock(); mut count = 0; fn Hit() { lock gate { count += 1; } } }
+            class Fresh { mut count = 0; fn Hit() { count += 1; } }
+            services AppServices {
+                singleton Log => ListLog;
+                singleton Hits = Hits();
+                singleton Guarded;
+                scoped Fresh;
+            }
+            fn Main() {}
+            """;
+        var result = Compile(text);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        Assert.All(result.Diagnostics, d => Assert.Equal(("PIP0505", Diagnostics.DiagnosticSeverity.Warning), (d.Code, d.Severity)));
+        Assert.Equal(
+            [text.IndexOf("singleton Log", StringComparison.Ordinal), text.IndexOf("singleton Hits", StringComparison.Ordinal)],
+            result.Diagnostics.Select(d => d.Span.Start));
+        Assert.Contains("ListLog is a singleton, one instance used by every request and worker at once, but its 'lines' holds a List<string>",
+            result.Diagnostics[0].Message);
+        Assert.Contains("Hits is a singleton, one instance used by every request and worker at once, but its 'count' is mut",
+            result.Diagnostics[1].Message);
+    }
 }
