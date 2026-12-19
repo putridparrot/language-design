@@ -116,11 +116,62 @@ public class ErrorSetTests
     [InlineData("fn Mixed(flag: bool) => Result<int, _> { if flag { Err(\"text\") } else { Err(IssueError.NoIssue(1)) } }\nfn Main() {}", "PIP0422", "several types (IssueError, string)")]
     [InlineData("fn Down(n: int) => Result<int, _> = if n == 0 { Err(IssueError.NoIssue(0)) } else { Down(n - 1) };\nfn Main() {}", "PIP0422", "'Down' calls itself (Down → Down)")]
     [InlineData("fn Narrow() => Result<int, IssueError.Invalid> = Err(IssueError.NoIssue(1));\nfn Main() {}", "PIP0202", "to 'IssueError.Invalid'")]
+    [InlineData("fn Main() { let checks: System.Collections.Generic.List<Result<int, IssueError>> = Checks(); }\nfn Checks() => System.Collections.Generic.List<Result<int, IssueError.Invalid>> = [];", "PIP0202", "to 'List<Result<int, IssueError>>'")]
+    [InlineData("fn Main() { let r = Check(1); fn Check(id: int) => Result<int, _> = Err(IssueError.NoIssue(id)); }", "PIP0422", "'Check' is used before its errors are worked out")]
+    [InlineData("fn Main() { fn Count(n: int) => Result<int, _> = if n == 0 { Err(IssueError.NoIssue(0)) } else { Count(n - 1) }; }", "PIP0422", "'Count' is used before its errors are worked out")]
     public void Mistakes_with_error_sets_are_reported(string code, string diagnostic, string message)
     {
         var result = Compilation.Compile(Issues + code);
         Assert.Contains(result.Diagnostics, d => d.Code.StartsWith(diagnostic) && d.Message.Contains(message));
         Assert.False(result.Success);
+    }
+
+    /// <summary>
+    /// A local function's `_` is worked out where it's declared, so the calls after it see its set (and the aspects'
+    /// decorators, which wrap a body in one, work on a function with `_`).
+    /// </summary>
+    [Fact]
+    public void A_local_functions_errors_are_worked_out_where_its_declared()
+    {
+        var output = Run(Issues + """
+            fn Main() {
+                fn Status(text: string) => Result<int, _> {
+                    let status = ParseStatus(text)?;
+                    if status == 2 { Err(IssueError.NoProject(0)) } else { Ok(status) }
+                }
+                for text in ["open", "closed", "x"] {
+                    match Status(text) {
+                        Ok(status) => PrintLine(status),
+                        Err(Invalid(detail)) => PrintLine(detail),
+                        Err(NoProject(_)) => PrintLine("no project"),
+                    }
+                }
+            }
+            """);
+        Assert.Equal("1\nno project\nno status 'x'\n", output);
+    }
+
+    /// <summary>A set widens inside a Task too (the same C# type), so an async function can move to `_`.</summary>
+    [Fact]
+    public void A_set_widens_inside_a_task()
+    {
+        var output = Run("using System.Threading.Tasks;\n" + Issues + """
+            async fn Load(id: int) => Task<Result<string, _>> {
+                await Task.Yield();
+                Find(id)
+            }
+
+            async fn Report(work: Task<Result<string, IssueError>>) => Task<string> = match await work {
+                Ok(text) => text,
+                Err(error) => $"{error}",
+            };
+
+            async fn Main() {
+                PrintLine(await Report(Load(1)));
+                PrintLine(await Report(Load(2)));
+            }
+            """);
+        Assert.Equal("first\nNoIssue { id = 2 }\n", output);
     }
 
     [Fact]

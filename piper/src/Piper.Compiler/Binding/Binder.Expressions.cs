@@ -1189,6 +1189,7 @@ public sealed partial class Binder
 
             case FunctionSymbol function:
             {
+                CheckErrorsWorkedOut(function, syntax.Callee.Span);
                 var map = new Dictionary<TypeParameterSymbol, TypeSymbol>();
                 if (!ApplyExplicitTypeArguments(explicitArguments, function.TypeParameters, map, syntax.Callee.Span, calleeName))
                     return BindArgumentsForDiagnostics(syntax.Arguments);

@@ -1575,7 +1575,7 @@ public sealed partial class Binder
 
         // An async function with no return type returns a Task, as a plain one returns unit.
         // `Result<T, _>` in a function's result: its errors, worked out from the body (see Binder.ErrorSets).
-        _inferredErrorsRefused = RefusesInferredErrors(declaration, containingType, isLocal) ?? (declaration.HasBody ? null : "A function without a body writes its errors out.");
+        _inferredErrorsRefused = RefusesInferredErrors(declaration, containingType) ?? (declaration.HasBody ? null : "A function without a body writes its errors out.");
         _inferredErrorsFor = _inferredErrorsRefused is null ? declaration : null;
         var returnType = declaration.ReturnType is null
             ? declaration.Async is null ? TypeSymbol.Unit : TaskType
@@ -2116,9 +2116,12 @@ public sealed partial class Binder
     {
         var saved = (_scope, _file, _return, _yieldReturnForbidden, _yieldBreakForbidden, _sawAwait, _finallyLoopDepth, _loopDepth, _outScope);
         _outScope = null;
-        var function = BindFunctionBody(_localFunctions[syntax]);
+        var info = _localFunctions[syntax];
+        var function = BindFunctionBody(info);
         (_scope, _file, _return, _yieldReturnForbidden, _yieldBreakForbidden, _sawAwait, _finallyLoopDepth, _loopDepth, _outScope) = saved;
         _diagnostics.CurrentSource = _file.Source;
+        // Its `_`, worked out here, where it's declared: calls after it see the set (one before it is reported).
+        ResolveInferredErrors(info.Symbol, function, info.Syntax);
         return function is null ? new BoundBlockStatement([]) : new BoundLocalFunctionStatement(function);
     }
 

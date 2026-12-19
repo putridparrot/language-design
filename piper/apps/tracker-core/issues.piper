@@ -65,7 +65,7 @@ extend IssueError {
 }
 
 /// Moves an issue through its workflow, as `event` asks, if its status allows it.
-fn Apply(issue: Issue, event: WorkflowEvent, now: DateTime) => Result<Issue, IssueError> {
+fn Apply(issue: Issue, event: WorkflowEvent, now: DateTime) => Result<Issue, _> {
     let workflow = Workflow.Resume(issue.status, issue);
     if !workflow.CanFire(event) {
         return Err(IssueError.NotAllowed(event.Name, issue.status));

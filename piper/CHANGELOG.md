@@ -8,7 +8,11 @@ What an existing program may notice:
   (`Result<int, IssueError.Invalid>`), so a `match` handles just those; sets can be written too
   (`IssueError.NoIssue | IssueError.Invalid`), and convert to their enum. New diagnostics: PIP0422 (`_` or a set in
   the wrong place, on a public function, or in a cycle of calls), PIP0423 (a function that never fails), PIP0424 (a
-  pattern for a variant a set doesn't hold). `|` between types in a type argument now parses, as a set.
+  pattern for a variant a set doesn't hold). `|` between types in a type argument now parses, as a set. Local
+  functions can use `_` too (the aspects plugin's decorators wrap a body in one, so `[Retry]` works on a function with
+  `_`); one used before it's declared, or inside itself, is PIP0422. A set widens to its enum inside a `Task`,
+  `ValueTask` or Option as well. `[Retry]`'s warning that no error can be transient is exact for a set, and a web
+  handler may answer some of the variants its `api` call's error has.
 - New: `TaskScope.First(arm, …)` awaits whichever arm finishes first, then cancels the others and waits for them;
   `TaskScope.After(30s, value)` is a timeout arm. A generic .NET method's type arguments are now inferred from lambdas
   given to its `params` array, so calls that were "no overload accepts arguments (Delegate, …)" may now compile.

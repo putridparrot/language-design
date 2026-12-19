@@ -873,11 +873,16 @@ fn Compute(a: int, b: int) => Result<int, MathError> {
   - **`match`** is exhaustive once every variant in the set is handled. A pattern for a variant that isn't in it is an
     error (PIP0424).
   - **Widening:** a set converts to its enum, and to a set holding all its variants, so `Result<Issue,
-    IssueError.Invalid>` is a `Result<Issue, IssueError>` wherever one is expected. A function can move to `_` without
-    changing its callers.
-  - **Where `_` goes:** in a function's or method's result, async ones too (`Task<Result<T, _>>`). Not in a `public`
-    one, a library's API, which writes its errors out, as its callers' matches would otherwise change with its body.
-    Not in a local function, or in one that calls itself, directly or through others: those write theirs out (PIP0422).
+    IssueError.Invalid>` is a `Result<Issue, IssueError>` wherever one is expected, inside a `Task`, `ValueTask` or
+    Option too (not a `List`, which could then be given an error the set doesn't hold). A function can move to `_`
+    without changing its callers.
+  - **Where `_` goes:** in a function's, method's or local function's result, async ones too (`Task<Result<T, _>>`).
+    Not in a `public` one, a library's API, which writes its errors out, as its callers' matches would otherwise change
+    with its body. Not in one that calls itself, directly or through others; and a local function's set is worked out
+    where it's declared, so one used above that, or inside itself, writes its errors out (PIP0422).
+  - **Transient errors** stay transient: a set holding a `[Transient]` variant is retried by `[Retry]`, through every
+    caller that passes it on with `?`, and `[Retry]` warns only when none of the set's own variants is transient (see
+    [Transient errors](#transient-errors)).
   - **A function that never gives back an `Err`** is a warning (PIP0423): it needn't return a `Result`.
   - **In C#** a set is its enum, so values aren't wrapped, and C# code sees `Result<Issue, IssueError>`.
   - **Not yet:** sets of errors from different types (`StockError | PaymentError`); write a type they all convert to,
@@ -900,7 +905,8 @@ enum FetchError { [Transient] Timeout, [Transient] Unavailable, NotFound }   // 
   [aspects plugin](plugins.md#aspects-decorators-trace-timed-retry-timeout-circuitbreaker-bulkhead-and-notify)). A workflow's
   activity is retried on one too ([workflows](plugins.md#workflows-durable-workflows)).
 - **A `[Retry]` that can't help** is a warning: on a function whose error type can never be transient (an enum with no
-  `[Transient]` on it or a variant, a record without one, a `string`), it would only retry throws.
+  `[Transient]` on it or a variant, a record without one, a `string`, or an [error set](#errors-as-values-result) none
+  of whose variants is), it would only retry throws.
 - **In code:** `PiperTransient.IsTransient(error)` and `PiperTransient.IsTransientFailure(result)` (in Piper.Runtime)
   say whether an error, or a `Result`'s `Err`, is transient, for a policy of your own. A `TimeoutException` held as an
   error always is.

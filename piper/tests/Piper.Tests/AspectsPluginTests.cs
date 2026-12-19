@@ -732,6 +732,61 @@ public class AspectsPluginTests
             output);
     }
 
+    /// <summary>
+    /// An inferred set (`_`) keeps its errors' marks: a transient failure deep down is retried by a caller that passes
+    /// it on with `?`, and [Retry] warns only when none of the set's own errors can be transient.
+    /// </summary>
+    [Fact]
+    public void Retry_works_through_inferred_error_sets()
+    {
+        const string Program = """
+            using System.Collections.Generic;
+
+            enum FetchError { [Transient] Unavailable, NotFound, Invalid }
+
+            class State { public static mut calls = 0; }
+
+            fn Download(errors: List<FetchError>) => Result<string, _> {
+                State.calls += 1;
+                if State.calls <= errors.Count {
+                    return match errors[State.calls - 1] {
+                        Unavailable => Err(FetchError.Unavailable),
+                        _ => Err(FetchError.NotFound),
+                    };
+                }
+                Ok("page")
+            }
+
+            [Retry(3)]
+            fn Fetch(errors: List<FetchError>) => Result<string, _> {
+                let page = Download(errors)?;
+                Ok($"{page} after {State.calls}")
+            }
+
+            [Retry(3)]
+            fn Parse(text: string) => Result<int, _> = if text == "" { Err(FetchError.Invalid) } else { Ok(text.Length) };
+
+            fn Main() {
+                for errors in [[FetchError.Unavailable], [FetchError.NotFound]] {
+                    State.calls = 0;
+                    match Fetch(errors) {
+                        Ok(text) => PrintLine(text),
+                        Err(Unavailable) => PrintLine("unavailable"),
+                        Err(NotFound) => PrintLine($"not found after {State.calls}"),
+                    }
+                }
+                PrintLine(Parse("abc"));
+            }
+            """;
+        var result = Compile(Program);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        var warning = Assert.Single(result.Diagnostics);
+        Assert.Contains("None of 'FetchError.Invalid''s errors are [Transient]", warning.Message);
+        var run = Runner.Run(result.Files);
+        Assert.True(run.Success, string.Join("\n", run.Errors));
+        Assert.Equal("page after 2\nnot found after 1\nOk(3)\n", run.Output.Replace("\r\n", "\n"));
+    }
+
     /// <summary>[Transient] on a whole enum (or record) marks every error of it.</summary>
     [Fact]
     public void Transient_on_a_type_marks_all_its_errors()
@@ -798,6 +853,9 @@ public class AspectsPluginTests
     [InlineData("", "Result<int, System.Exception>", false)]   // a subclass could be
     [InlineData("trait E {}", "Result<int, E>", false)]          // an implementation could be
     [InlineData("enum E { A }", "int", false)]                   // not a Result: only throws to retry
+    [InlineData("enum E { A, [Transient] B }", "Result<int, E.A>", true)]    // a set: only its own variants count
+    [InlineData("enum E { A, [Transient] B }", "Result<int, E.A | E.B>", false)]
+    [InlineData("[Transient] enum E { A, B }", "Result<int, E.A>", false)]
     public void Retry_warns_when_no_err_can_be_transient(string declarations, string returns, bool warns)
     {
         var result = Compile($$"""

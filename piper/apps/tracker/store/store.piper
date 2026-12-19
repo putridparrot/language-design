@@ -29,7 +29,7 @@ async fn OpenDatabase(connection: string) => Task<TrackerDb> {
 async fn FindIssue(db: TrackerDb, id: IssueId) => Task<Issue?> =
     await db.Issues.FirstOrDefaultAsync(i => i.id == id);
 
-async fn AddIssue(db: TrackerDb, projectId: ProjectId, request: NewIssue, now: DateTime) => Task<Result<Issue, IssueError>> {
+async fn AddIssue(db: TrackerDb, projectId: ProjectId, request: NewIssue, now: DateTime) => Task<Result<Issue, _>> {
     if !await db.Projects.AnyAsync(p => p.id == projectId) {
         return Err(IssueError.NoProject(projectId));
     }
@@ -41,7 +41,7 @@ async fn AddIssue(db: TrackerDb, projectId: ProjectId, request: NewIssue, now: D
 
 /// Moves an issue through its workflow, and saves it, with the `IssueChanged` that tells of it in the same transaction
 /// (the database's outbox), so the change and its notification are saved together or not at all.
-async fn Transition(db: TrackerDb, id: IssueId, event: WorkflowEvent, now: DateTime, bus: Bus) => Task<Result<Issue, IssueError>> {
+async fn Transition(db: TrackerDb, id: IssueId, event: WorkflowEvent, now: DateTime, bus: Bus) => Task<Result<Issue, _>> {
     let Some(issue) = await FindIssue(db, id) else { return Err(IssueError.NoIssue(id)); };
     let result = Apply(issue, event, now);
     if result is Ok(_) {
@@ -63,7 +63,7 @@ async fn Search(db: TrackerDb, projectId: ProjectId, status: WorkflowState?, tex
     await query.OrderByDescending(i => i.created).ThenByDescending(i => i.id).ToListAsync()
 }
 
-async fn AddComment(db: TrackerDb, issueId: IssueId, author: string, text: string, now: DateTime) => Task<Result<Comment, IssueError>> {
+async fn AddComment(db: TrackerDb, issueId: IssueId, author: string, text: string, now: DateTime) => Task<Result<Comment, _>> {
     if !await db.Issues.AnyAsync(i => i.id == issueId) {
         return Err(IssueError.NoIssue(issueId));
     }

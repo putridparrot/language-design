@@ -99,14 +99,14 @@ them too.
   returns the machine in its next state. Designed below: [typestate](#typestate-from-state-machines-a-design).
 - **Error sets inferred** (as Zig's): `fn Place(…) => Result<Order, _>` gets as its error exactly what it can fail
   with, so a `match` on it handles exactly those, and a new failure deep down shows at every caller that doesn't.
-  Designed below: [error sets](#error-sets-a-design).
+  Designed below: [error sets](#error-sets-a-design); steps 1 and 3 are built.
 - ~~**Transient errors, which retries understand**~~, done (see [Transient errors](language.md#transient-errors)):
   `[Transient]` on a variant, an enum or a record; `[Retry]` on a function returning a `Result` tries again on a
   transient `Err` and gives the rest back at once, `[CircuitBreaker]` counts only transient `Err`s as failures, a
   workflow's activity is retried on one, and a `[Retry]` whose errors can never be transient is a warning. Still to
   come: asks to remote actors (once those take policies, item 4 of [Cloud and distributed](#cloud-and-distributed));
-  a function returning a type alias for a `Result`, which the decorators, reading syntax, don't see as one; and, with
-  inferred error sets (above), a transient failure deep down staying one in every caller's error.
+  and a function returning a type alias for a `Result`, which the decorators, reading syntax, don't see as one.
+  ~~With inferred error sets (above), a transient failure deep down staying one in every caller's error~~, done.
 - **`requires` proven where it can be.** Constant checking already reports a `requires` that constant arguments
   break. Following the code's flow, the compiler could also know that after `if amount > 0m`, `Money(amount)` can't
   fail (and leave the check out), and warn where a `requires` must fail on some path. A light refinement type, with
@@ -532,11 +532,15 @@ every generic bound, and it warns rather than refuses at thread boundaries.
 
 ### Error sets: a design
 
-**Status:** step 1 is built (see [Errors as values](language.md#errors-as-values-result)): variant sets of one enum,
-`_` inferred, sets written with `|`, exhaustiveness, widening, and erasure to the enum. How it works: a function whose
-set is worked out is bound before its callers, ordered by the names its body calls, so each body is bound once, and a
-cycle of `_` functions is reported. Not in the proposal: local functions write their errors out too, as they can be
-called before their body is bound.
+**Status:** steps 1 and 3 are built (see [Errors as values](language.md#errors-as-values-result)): variant sets of one
+enum, `_` inferred, sets written with `|`, exhaustiveness, widening, and erasure to the enum; transient errors through
+sets, `[Retry]`'s exact warning, and apps/tracker's functions moved to `_`. How it works: a function whose set is
+worked out is bound before its callers, ordered by the names its body calls, so each body is bound once, and a cycle
+of `_` functions is reported. A local function's set is worked out where it's declared (the aspects' decorators wrap
+a body in one); a use above that, or inside it, is reported. Moving the tracker found two things, both done: a set
+widens inside a `Task` (and a `ValueTask` or Option), and a web handler may answer some of its `api` call's error's
+variants. Still to come: step 2, and OpenAPI listing only a set's statuses (it lists the enum's, read at run time
+from the erased type). apps/tracker-core's `Apply` is the only function there that fails, so it alone moved.
 
 **Before.** A function's error is one type, and in practice one enum for a whole area: apps/tracker-core's
 `IssueError` has `NoIssue`, `NoProject`, `NotAllowed` and `Invalid`, and every function in the tracker returns it.

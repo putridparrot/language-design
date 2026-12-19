@@ -149,13 +149,11 @@ public sealed partial class Binder
     };
 
     /// <summary>
-    /// Why a function can't have <c>_</c> in its result: it's public (a library's callers would see its errors change
-    /// with its body), or local (called before its body is bound). Null if it can.
+    /// Why a function can't have <c>_</c> in its result: it's public, as a library's callers would see its errors change
+    /// with its body. Null if it can.
     /// </summary>
-    private static string? RefusesInferredErrors(FunctionDeclarationSyntax declaration, TypeSymbol? containingType, bool isLocal)
+    private static string? RefusesInferredErrors(FunctionDeclarationSyntax declaration, TypeSymbol? containingType)
     {
-        if (isLocal)
-            return "A local function writes its errors out: '_' is for a program's top-level functions and methods.";
         var exportedType = containingType?.OriginalDefinition switch
         {
             RecordSymbol record => record.Declaration.Public is not null,
@@ -214,6 +212,21 @@ public sealed partial class Binder
         foreach (var function in inferring)
             Visit(function);
         return [.. ordered, .. functions.Where(f => !state.ContainsKey(f))];
+    }
+
+    /// <summary>
+    /// A local function with <c>_</c> is used before its body is bound (from above it in its block, or from inside
+    /// itself), so its errors aren't known yet: reported, and its errors taken as unknown from here on.
+    /// </summary>
+    private void CheckErrorsWorkedOut(FunctionSymbol function, TextSpan span)
+    {
+        if (function.IsLocal && InferredErrors(function.ReturnType) is { Resolved: null } inferred)
+        {
+            _diagnostics.ReportErrorSet(span,
+                $"'{function.Name}' is used before its errors are worked out, which is where it's declared, so a call above it, or inside it, " +
+                "can't know them. Move it above where it's used, or write its errors out instead of '_'.");
+            inferred.Resolved = TypeSymbol.Error;
+        }
     }
 
     private static IEnumerable<string> CalledNames(FunctionDeclarationSyntax declaration) =>
@@ -370,6 +383,13 @@ public sealed partial class Binder
         // Any Result the body gives back, while its `_` is being worked out.
         if (from.IsResult && to.IsResult && to.TypeArguments[1] is InferredErrorSymbol { Resolved: null } && from.TypeArguments[0] == to.TypeArguments[0])
             return true;
+        // Through a Task, ValueTask or Option, which nothing is written into once made: the same C# type, its errors
+        // widened (Task<Result<T, IssueError.Invalid>> to Task<Result<T, IssueError>>). Not a List, which could then be
+        // given an error its own type says it can't hold.
+        if (from != to && IsReadOnlyWrapper(from) && from.OriginalDefinition == to.OriginalDefinition &&
+            from.TypeArguments is [var fromValue] && to.TypeArguments is [var toValue] && fromValue != toValue &&
+            IsErrorSetConversion(fromValue, toValue))
+            return true;
         // Result<T, IssueError.Invalid> to Result<T, IssueError>: the same C# type.
         return from.IsResult && to.IsResult && from.TypeArguments[0] == to.TypeArguments[0] &&
                from.TypeArguments[1] != to.TypeArguments[1] &&
@@ -377,6 +397,10 @@ public sealed partial class Binder
                Erased(from.TypeArguments[1]) == Erased(to.TypeArguments[1]) &&
                IsConvertible(from.TypeArguments[1], to.TypeArguments[1]);
     }
+
+    private static bool IsReadOnlyWrapper(TypeSymbol type) =>
+        type.IsOption ||
+        type is ClrTypeSymbol { Definition.Type: var definition } && (definition == typeof(Task<>) || definition == typeof(ValueTask<>));
 
     /// <summary>What an error type is in C#: a set is its enum.</summary>
     private static TypeSymbol? Erased(TypeSymbol type) => type switch

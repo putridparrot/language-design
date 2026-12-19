@@ -76,7 +76,7 @@ endpoints Api: TrackerApi "/api" authorize idempotent {
         await AddComment(db, id, user.Identity?.Name ?? "someone", comment.text, clock.Now());
 }
 
-async fn AddProject(db: TrackerDb, request: NewProject) => Task<Result<Project, IssueError>> {
+async fn AddProject(db: TrackerDb, request: NewProject) => Task<Result<Project, _>> {
     if await db.Projects.AnyAsync(p => p.code == request.code) {
         return Err(IssueError.Invalid($"There's already a project {request.code}."));
     }
@@ -86,13 +86,13 @@ async fn AddProject(db: TrackerDb, request: NewProject) => Task<Result<Project, 
     Ok(project)
 }
 
-async fn SearchViews(db: TrackerDb, projectId: ProjectId, status: string?, text: string?) => Task<Result<List<IssueView>, IssueError>> {
+async fn SearchViews(db: TrackerDb, projectId: ProjectId, status: string?, text: string?) => Task<Result<List<IssueView>, _>> {
     let wanted = ParseStatus(status)?;
     Ok((await Search(db, projectId, wanted, text)).Select(View).ToList())
 }
 
 /// A status filter from the query string, `?status=InProgress`, if there's one.
-fn ParseStatus(text: string?) => Result<WorkflowState?, IssueError> = match text {
+fn ParseStatus(text: string?) => Result<WorkflowState?, _> = match text {
     None => Ok(None),
     Some(name) => match WorkflowState.Parse(name) {
         Some(status) => Ok(Some(status)),

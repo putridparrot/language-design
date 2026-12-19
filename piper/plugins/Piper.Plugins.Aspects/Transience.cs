@@ -12,6 +12,11 @@ internal static class Transience
     /// </summary>
     public static bool CanBeTransient(TypeSymbol error)
     {
+        // A set (some of an enum's variants) can be transient only through those variants, or the enum's own mark.
+        if (error is InferredErrorSymbol { Resolved: { } resolved })
+            return CanBeTransient(resolved);
+        if (error is ErrorSetSymbol set)
+            return IsMarked(set.Enum) || set.Variants.Any(IsMarked);
         var definition = error.OriginalDefinition;
         switch (definition)
         {

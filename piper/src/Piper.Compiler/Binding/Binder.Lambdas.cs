@@ -301,6 +301,7 @@ public sealed partial class Binder
     {
         if (function.Declaration is null)
             return null;
+        CheckErrorsWorkedOut(function, span);
 
         var signature = expected is null ? null : DelegateSignature(expected);
         var map = new Dictionary<TypeParameterSymbol, TypeSymbol>();

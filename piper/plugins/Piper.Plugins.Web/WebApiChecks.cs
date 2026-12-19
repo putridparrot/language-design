@@ -139,10 +139,15 @@ public sealed partial class WebPlugin
         return failure is ClrTypeSymbol { TypeArguments: [var error] } ? (value, error) : (value, null);
     }
 
+    /// <summary>
+    /// Whether a handler answers what the call says: the same value, and the same error, or some of its variants (an
+    /// error set: the handler can fail in fewer ways than the call allows).
+    /// </summary>
     private static bool Same((TypeSymbol Value, TypeSymbol? Error) expected, TypeSymbol answers) =>
         expected.Error is null
             ? SameType(expected.Value, answers)
-            : answers.IsResult && answers.TypeArguments is [var value, var error] && SameType(value, expected.Value) && SameType(error, expected.Error);
+            : answers.IsResult && answers.TypeArguments is [var value, var error] && SameType(value, expected.Value) &&
+              (SameType(error, expected.Error) || error is ErrorSetSymbol set && SameType(set.Enum, expected.Error));
 
     private static string Describe((TypeSymbol Value, TypeSymbol? Error) expected) =>
         expected.Error is null ? expected.Value.ToString() : $"Result<{expected.Value}, {expected.Error}>";
