@@ -23,9 +23,12 @@ const string Usage = """
                                            left out when the first starts with '-': piper run app --port 8001.
                                            --watch runs it again whenever a .piper file or piper.json changes,
                                            and reloads a web program's open pages
-      piper test  <inputs...> [--filter <text>] [--seed <n>]
+      piper test  <inputs...> [--filter <text>] [--seed <n>] [--prune]
                                            Run the program's test blocks (those whose name contains <text>);
-                                           --seed repeats a property test's failure, from the seed it showed
+                                           --seed repeats a property test's failure, from the seed it showed.
+                                           Property and simulated tests' failures are saved in piper.failures.json
+                                           (beside piper.json, or <file>.failures.json), and tried first every run;
+                                           commit it. --prune removes the cases no test can replay any more
       piper fmt   <inputs...> [--check]    Lay out .piper files as Piper is written (indentation and blank lines),
                                            rewriting those that change; --check only lists them, failing if any would
       piper new   <folder> [--template <name>]
@@ -104,6 +107,7 @@ string? outputDirectory = null;
 string? assemblyName = null;
 string? filter = null;
 int? seed = null;
+bool prune = false;
 bool executable = false, library = false, watch = false, publish = false, acceptBreaking = false;
 string? runtime = null;
 string? referencesFile = null;
@@ -128,6 +132,8 @@ for (int i = 1; i < args.Length; i++)
         seed = seedValue;
         i++;
     }
+    else if (args[i] == "--prune" && command == "test")
+        prune = true;
     else if (args[i] == "--exe" && command == "build")
         executable = true;
     else if (args[i] == "--publish" && command == "build")
@@ -279,7 +285,33 @@ switch (command)
             Console.WriteLine("No tests found; write them as test \"name\" { … } blocks.");
             return 0;
         }
-        var tests = Runner.RunTests(result.Files, filter, result.References, seed);
+        // Failures saved by earlier runs, tried first; this run's are saved too. Beside the program: its folder's
+        // piper.failures.json, or a single file's <name>.failures.json.
+        PiperFailures? failures = null;
+        var failuresPath = inputs switch
+        {
+            [var dir] when Directory.Exists(dir) => Path.Combine(dir, PiperFailures.FileName),
+            [var file] => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file))!, Path.GetFileNameWithoutExtension(file) + ".failures.json"),
+            _ => null,
+        };
+        if (failuresPath is not null && seed is null)
+        {
+            try
+            {
+                failures = PiperFailures.Load(failuresPath);
+            }
+            catch (InvalidDataException ex)
+            {
+                Console.Error.WriteLine(ex.Message);
+                return 2;
+            }
+        }
+        else if (prune && seed is not null)
+        {
+            Console.Error.WriteLine("--prune can't be used with --seed, which repeats one run without saved failures.");
+            return 2;
+        }
+        var tests = Runner.RunTests(result.Files, filter, result.References, seed, failures);
         foreach (var error in tests.Errors)
             Console.Error.WriteLine(error);
         foreach (var test in tests.Results)
@@ -291,6 +323,16 @@ switch (command)
         int failed = tests.Results.Count(t => !t.Passed);
         Console.WriteLine();
         Console.WriteLine($"{tests.Results.Length - failed} passed, {failed} failed");
+        if (failures is not null && tests.Errors.IsEmpty)
+        {
+            var pruned = prune ? failures.Prune() : 0;
+            failures.Write();
+            var file = Path.GetFileName(failures.FilePath);
+            if (failures.Added > 0)
+                Console.WriteLine(failures.Added == 1 ? $"Saved 1 failing case in {file}: every run tries it first. Commit it." : $"Saved {failures.Added} failing cases in {file}: every run tries them first. Commit it.");
+            if (prune)
+                Console.WriteLine(pruned == 0 ? $"Nothing to prune in {file}." : $"Pruned {pruned} saved {(pruned == 1 ? "case" : "cases")} no test can replay from {file}.");
+        }
         return tests.Success ? 0 : 1;
     }
 

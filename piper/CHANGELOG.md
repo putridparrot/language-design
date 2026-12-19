@@ -4,6 +4,11 @@
 
 What an existing program may notice:
 
+- `piper test` saves a property test's smallest failing case, and a `simulate` test's failing seed, in
+  `piper.failures.json` beside `piper.json` (or `<name>.failures.json` beside a single file), and every later run tries
+  them first. A failing run may now leave that file behind: commit it. Saved cases are kept once they pass;
+  `piper test --prune` removes those whose test is gone or whose parameters changed. `--seed` neither reads nor writes
+  the file.
 - New warning (PIP0425): a call or construction whose `requires` can't hold on the path it's on, from what the code
   there knows: `Money(amount)` inside `if amount <= 0m`. Facts come from conditions, early exits, patterns, the
   function's own `requires` and constants; from what a record's or newtype's `requires` say of any value of it; and

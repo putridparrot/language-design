@@ -2239,7 +2239,7 @@ async test "waits" {
 
 - **`Assert(condition)`** fails the test when the condition is false, reporting its source text: `Assertion failed: Add(-1, 1) == 0`. `Assert(condition, message)` reports the message instead.
 - **`AssertEqual(expected, actual)`** fails unless the values are equal (by `Equals`, as `==` compares). Sequences other than strings are compared element by element, so `AssertEqual([1, 2], xs)` works on a List. They must have a common type. A failure shows both: `Expected [1, 2] but got [1, 2, 3]`.
-- **Running:** `piper test src/` runs every test in order and prints `PASS` or `FAIL` for each, with the reason and the Piper line for a failure, then a count. It exits with 1 if any failed. `--filter text` runs only the tests whose name contains `text`, and `--seed n` repeats a property test's failure. An exception fails a test too.
+- **Running:** `piper test src/` runs every test in order and prints `PASS` or `FAIL` for each, with the reason and the Piper line for a failure, then a count. It exits with 1 if any failed. `--filter text` runs only the tests whose name contains `text`, and `--seed n` repeats a property test's failure. Property and simulated tests' failures are saved, to be tried first by every run, with `--prune` to remove those no test can replay (see [property tests](#property-tests)). An exception fails a test too.
 - **Names** are plain strings (no interpolation), unique in the program. A test can't be called and returns nothing; `async test` can `await`.
 
 #### Doc tests
@@ -2310,6 +2310,23 @@ FAIL small sums
 - **How many:** 100 cases must pass, or as many as `runs` says, after the parameters:
   `test "bids never fall" for (bids: List<int>) runs 1000 { … }`. It's a whole number above 0 (PIP0115).
 - **Seeds:** each run starts from a new seed, shown with a failure; `piper test --seed 403656620` repeats it.
+- **Saved failures:** `piper test` saves a failure's smallest case in `piper.failures.json`, beside `piper.json` (or
+  `main.failures.json` beside a single file, `main.piper`), and every later run tries the saved cases before drawing
+  new ones, so a rare failure fails every run until it's fixed. Commit the file, so CI and everyone else try them too:
+
+  ```json
+  {
+    "under fifty": [
+      { "shape": "x: int in …", "size": 2, "choices": "50", "values": "x = 50" }
+    ]
+  }
+  ```
+
+  A case is the random choices its values were made from (`values` is only for reading), tried by its test while the
+  test's parameters keep the same names and types: its *shape*. A saved case that fails again says so,
+  `Falsified by a case saved from an earlier run:`. One that passes is kept, as a check that its bug stays fixed;
+  `piper test --prune` removes those whose test is gone or has changed shape. A `simulate` test without parameters
+  saves its failing seed the same way. `--seed` repeats one run exactly, so it neither tries nor saves cases.
 - **Writing generators:** for values a type doesn't describe, `in` also takes a `PiperGen<T>` (no `using` is needed),
   made by `PiperGen`'s functions and changed with LINQ's names, as C#'s generator libraries
   do. A function returning one names it:

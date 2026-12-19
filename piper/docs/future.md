@@ -150,9 +150,9 @@ Weighed against what the apps needed (see each); in rough order of value for the
   scenario is counted once" now check any order and any count, and apps/auction checks that bids never fall. Writing
   generators in Piper is done too (`PiperGen`'s `Select`, `Where`, `SelectMany`, `OneOf`, `ListOf` and `Shuffled`;
   the grid's order test uses `Shuffled`), as are ~~a per-test number of cases~~ (`runs 1000`) and ~~`PiperGen` without
-  `using Piper.Runtime;`~~. Still to come: keeping the failures found, to try first next time (as Hypothesis's
-  database does): each failure's shrunk choices kept in a file in the project, and replayed before new cases.
-  Designed below: [saved property-test failures](#saved-property-test-failures-a-design).
+  `using Piper.Runtime;`~~, and ~~keeping the failures found~~ (as Hypothesis's database does): each failure's shrunk
+  choices, and a simulated test's seed, saved in a committed `piper.failures.json` and tried before new cases (see
+  [saved property-test failures](#saved-property-test-failures-a-design)).
 - **Structured concurrency** (Swift's `async let` and task groups, Kotlin's coroutine scopes): tasks started in a scope
   are awaited or cancelled when it ends, and their exceptions aren't lost. Designed below:
   [structured concurrency](#structured-concurrency-a-design).
@@ -808,7 +808,7 @@ entry for each function and record with `requires`, called only where proven.
 
 ### Saved property-test failures: a design
 
-**Status:** decided; not started.
+**Status:** done (see [property tests](language.md#property-tests)).
 
 **Before.** A property test (`test "…" for (a: int in 1..500)`) draws new random cases on every run, and shrinks a
 failure to the smallest case that still fails. That case lives only in the run that found it:
@@ -825,7 +825,8 @@ before drawing new ones. Piper's generators make this cheap: a case is exactly t
 record's or a `PiperGen`'s alike, with nothing per type.
 
 **What's saved:** for each failing test, its shrunk case: the choices, the size it was made at (which bounds
-collections' lengths), and the test's *shape*, its parameters' names and types (or their generators' function names).
+collections' lengths), and the test's *shape*, its parameters' names and types (in … for one with a range, a list or a
+`PiperGen`).
 A test whose shape has changed skips its saved cases, rather than reading old choices as new values.
 
 **Where:** one committed file per project (decided 1), `piper.failures.json` beside `piper.json` (or
@@ -834,7 +835,7 @@ A test whose shape has changed skips its saved cases, rather than reading old ch
 ```json
 {
   "small sums": [
-    { "shape": "xs: List<int>", "size": 9, "choices": [1, 100, 0], "values": "xs = [100]" }
+    { "shape": "xs: List<int>", "size": 9, "choices": "1 100 0", "values": "xs = [100]" }
   ]
 }
 ```
@@ -844,7 +845,7 @@ A test whose shape has changed skips its saved cases, rather than reading old ch
 **When it runs:**
 
 - **Each run** tries a test's saved cases first, then draws new ones as now. A saved case that still fails reports at
-  once, as it did before, saying it was saved: `Falsified by a saved case (from piper.failures.json): xs = [100]`.
+  once, as it did before, saying it was saved: `Falsified by a case saved from an earlier run: xs = [100]`.
 - **A new failure** adds its shrunk case to the file.
 - **A saved case that passes** stays, as a check that the bug doesn't come back (decided 2).
 - **`--seed`** repeats a run exactly, so it doesn't try saved cases, and doesn't save.
@@ -852,9 +853,9 @@ A test whose shape has changed skips its saved cases, rather than reading old ch
 
 **Steps:**
 
-1. In Piper.Runtime: `PiperProperty.Check` takes a test's saved cases to try first, and gives back the case that
+1. ~~Done.~~ In Piper.Runtime: `PiperProperty.Check` takes a test's saved cases to try first, and gives back the case that
    failed. In the compiler's runner and the CLI: reading and writing the file, the shape, and the report.
-2. `--prune`; the docs, and samples/testing.piper showing a saved case.
+2. ~~Done.~~ `--prune`, and the docs.
 
 **Decided:**
 

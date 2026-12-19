@@ -576,6 +576,12 @@ public static class PiperGen
 public sealed class PiperPropertyException(string message, Exception? failure) : Exception(message, failure);
 
 /// <summary>
+/// A failing case kept from an earlier run, to try before new ones: the choices its values were made from, and the
+/// size they were made at. Replaying them remakes the same values (see <see cref="PiperChoices"/>).
+/// </summary>
+public sealed record PiperSavedCase(int Size, IReadOnlyList<ulong> Choices);
+
+/// <summary>
 /// Runs a property test (<c>test "name" for (x: int) { … }</c>): the body over generated values, and if it fails, the
 /// smallest values found that still fail it.
 /// </summary>
@@ -614,8 +620,25 @@ public static class PiperProperty
         Check(names, generators, test, Runs);
 
     /// <summary>As <see cref="Check(IReadOnlyList{string}, IReadOnlyList{IPiperGen}, Action{object?[]})"/>, until <paramref name="runs"/> cases pass.</summary>
-    public static void Check(IReadOnlyList<string> names, IReadOnlyList<IPiperGen> generators, Action<object?[]> test, int runs)
+    public static void Check(IReadOnlyList<string> names, IReadOnlyList<IPiperGen> generators, Action<object?[]> test, int runs) =>
+        Check(names, generators, test, runs, [], null);
+
+    /// <summary>
+    /// As <see cref="Check(IReadOnlyList{string}, IReadOnlyList{IPiperGen}, Action{object?[]}, int)"/>, trying the
+    /// <paramref name="saved"/> cases (from earlier runs' failures) first. A failure's smallest case, if it's new, is
+    /// given to <paramref name="found"/>, with its values as they're shown, to save before it's reported.
+    /// </summary>
+    public static void Check(
+        IReadOnlyList<string> names, IReadOnlyList<IPiperGen> generators, Action<object?[]> test, int runs,
+        IReadOnlyList<PiperSavedCase> saved, Action<PiperSavedCase, string>? found)
     {
+        foreach (var @case in saved)
+        {
+            var replayed = new PiperChoices(@case.Choices, null, @case.Size);
+            if (Run(replayed, generators, test).Failure is { } failure)
+                Fail(names, generators, test, [.. replayed.Drawn], failure, @case.Size, "a case saved from an earlier run", @case, found);
+        }
+
         var seed = Seed ?? Random.Shared.Next();
         var random = new Random(seed);
         int passed = 0, discarded = 0;
@@ -629,20 +652,35 @@ public static class PiperProperty
             var outcome = Run(choices, generators, test);
             if (outcome.Failure is { } first)
             {
-                var (smallest, failure, shrinks) = Shrink([.. choices.Drawn], first, size, generators, test);
-                // Remake the smallest values to show them: the test may have changed the ones it was given.
-                var values = Generate(new PiperChoices(smallest, null, size), generators);
-                var lines = names.Select((name, i) => $"\n  {name} = {PiperAssert.Format(values[i])}");
                 var cases = passed == 0 ? "the first case" : $"{passed + 1} cases";
-                var shrunk = shrinks == 0 ? "" : $", shrunk {shrinks} {(shrinks == 1 ? "time" : "times")}";
-                throw new PiperPropertyException(
-                    $"Falsified after {cases}{shrunk} (seed {seed}):{string.Concat(lines)}\n{Describe(failure)}", failure);
+                Fail(names, generators, test, [.. choices.Drawn], first, size, $"{cases}", null, found, seed);
             }
             if (outcome.Discarded)
                 discarded++;
             else
                 passed++;
         }
+    }
+
+    /// <summary>
+    /// Shrinks a failing case, saves it (through <paramref name="found"/>) unless it's the saved case it came from, and
+    /// throws, naming the smallest values: "Falsified after 9 cases, shrunk 3 times (seed 1):", or "Falsified by a case
+    /// saved from an earlier run:".
+    /// </summary>
+    [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+    private static void Fail(
+        IReadOnlyList<string> names, IReadOnlyList<IPiperGen> generators, Action<object?[]> test, List<ulong> drawn,
+        Exception first, int size, string after, PiperSavedCase? from, Action<PiperSavedCase, string>? found, int? seed = null)
+    {
+        var (smallest, failure, shrinks) = Shrink(drawn, first, size, generators, test);
+        // Remake the smallest values to show them: the test may have changed the ones it was given.
+        var values = Generate(new PiperChoices(smallest, null, size), generators);
+        var lines = string.Concat(names.Select((name, i) => $"\n  {name} = {PiperAssert.Format(values[i])}"));
+        if (from is null || !smallest.SequenceEqual(from.Choices))
+            found?.Invoke(new PiperSavedCase(size, smallest), lines.TrimStart('\n').Replace("\n  ", ", ").Trim());
+        var shrunk = shrinks == 0 ? "" : $", shrunk {shrinks} {(shrinks == 1 ? "time" : "times")}";
+        var heading = from is null ? $"Falsified after {after}{shrunk} (seed {seed})" : $"Falsified by {after}{shrunk}";
+        throw new PiperPropertyException($"{heading}:{lines}\n{Describe(failure)}", failure);
     }
 
     private static string Describe(Exception failure) => failure switch

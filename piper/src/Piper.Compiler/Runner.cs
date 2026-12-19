@@ -263,8 +263,15 @@ public static class Runner
     /// whose name contains <paramref name="filter"/>, if one is given.
     /// </summary>
     /// <param name="seed">The seed property tests generate values from; by default a new one each run.</param>
-    public static TestRunResult RunTests(IEnumerable<GeneratedFile> files, string? filter = null, ProgramReferences? references = null, int? seed = null)
+    /// <param name="failures">
+    /// The cases earlier runs' failures saved, which property and simulated tests try first, and where this run's new
+    /// failures are saved. Not used with a <paramref name="seed"/>, which repeats one run exactly.
+    /// </param>
+    public static TestRunResult RunTests(
+        IEnumerable<GeneratedFile> files, string? filter = null, ProgramReferences? references = null, int? seed = null, PiperFailures? failures = null)
     {
+        if (seed is not null)
+            failures = null;
         var (assembly, context, name, errors) = Load(files, "PiperTests", references);
         var culture = Thread.CurrentThread.CurrentCulture;
         var outerSeed = Piper.Runtime.PiperProperty.Seed;
@@ -273,15 +280,22 @@ public static class Runner
         {
             if (assembly is null)
                 return new TestRunResult([], errors);
-            var tests = assembly.GetTypes()
+            var all = assembly.GetTypes()
                 .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static).OrderBy(m => m.MetadataToken))
                 .Select(m => (Method: m, Name: m.GetCustomAttribute<Piper.Runtime.PiperTestAttribute>()?.Name))
-                .Where(t => t.Name is not null && (filter is null || t.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)))
+                .Where(t => t.Name is not null)
                 .ToList();
+            // Every test's shape, run or not, so pruning keeps the cases of those a filter left out.
+            foreach (var (method, testName) in all)
+            {
+                if (Shape(method) is { } shape)
+                    failures?.Known(testName!, shape);
+            }
+            var tests = all.Where(t => filter is null || t.Name!.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
 
             // As the generated Main does, so results don't depend on the machine's culture.
             Thread.CurrentThread.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
-            return new TestRunResult([.. tests.Select(t => RunTest(t.Name!, t.Method))], []);
+            return new TestRunResult([.. tests.Select(t => RunTest(t.Name!, t.Method, failures))], []);
         }
         finally
         {
@@ -291,18 +305,67 @@ public static class Runner
         }
     }
 
-    private static TestResult RunTest(string name, MethodInfo method)
+    /// <summary>
+    /// What a test's saved cases must match to be replayed: its parameters (<c>xs: List&lt;int&gt;, n: int in …</c>),
+    /// or <c>simulate</c> for a simulated test without any. Null for a test with nothing to save.
+    /// </summary>
+    private static string? Shape(MethodInfo method)
     {
+        var parameters = method.GetParameters();
+        var simulate = method.GetCustomAttribute<Piper.Runtime.PiperTestAttribute>()?.Simulate == true;
+        if (parameters.Length == 0)
+            return simulate ? "simulate" : null;
+        var shape = string.Join(", ", parameters.Select((p, i) =>
+            $"{p.Name}: {TypeName(p.ParameterType)}{(Generator(method, i) is null ? "" : " in …")}"));
+        return simulate ? shape + " (simulated)" : shape;
+
+        static string TypeName(Type type) => type.IsGenericType
+            ? $"{type.Name[..type.Name.IndexOf('`')]}<{string.Join(", ", type.GetGenericArguments().Select(TypeName))}>"
+            : type.IsArray ? TypeName(type.GetElementType()!) + "[]" : Type.GetTypeCode(type) switch
+            {
+                TypeCode.Boolean => "bool", TypeCode.Char => "char", TypeCode.String => "string",
+                TypeCode.SByte => "sbyte", TypeCode.Byte => "byte", TypeCode.Int16 => "short", TypeCode.UInt16 => "ushort",
+                TypeCode.Int32 => type.IsEnum ? type.Name : "int", TypeCode.UInt32 => "uint", TypeCode.Int64 => "long",
+                TypeCode.UInt64 => "ulong", TypeCode.Single => "float", TypeCode.Double => "double", TypeCode.Decimal => "decimal",
+                _ => type == typeof(object) ? "object" : type.Name,
+            };
+    }
+
+    /// <summary>The function making a property test's parameter's generator, for an <c>in</c> range or collection.</summary>
+    private static MethodInfo? Generator(MethodInfo test, int index) =>
+        test.DeclaringType!.GetMethod($"{test.Name}_{index}", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+
+    private static TestResult RunTest(string name, MethodInfo method, PiperFailures? failures)
+    {
+        var (added, fromSaved) = (failures?.Added ?? 0, false);
         try
         {
             var parameters = method.GetParameters();
             var attribute = method.GetCustomAttribute<Piper.Runtime.PiperTestAttribute>();
             var simulate = attribute?.Simulate == true;
+            var shape = Shape(method);
             if (parameters.Length == 0 && simulate)
             {
+                // Seeds saved from earlier failures first, each run as it was.
+                foreach (var saved in failures?.For(name, shape!) ?? [])
+                {
+                    if (saved.Seed is not { } savedSeed)
+                        continue;
+                    fromSaved = true;
+                    Piper.Runtime.PiperSimulation.Explore(1, _ => InvokeSimulated(method, null), savedSeed);
+                    fromSaved = false;
+                }
                 // `simulate`: a run in a simulation for each of so many seeds, from --seed's on (so it repeats one).
                 var runs = attribute!.Runs > 0 ? attribute.Runs : Piper.Runtime.PiperTestAttribute.SimulatedRuns;
-                Piper.Runtime.PiperSimulation.Explore(runs, _ => InvokeSimulated(method, null), Piper.Runtime.PiperProperty.Seed);
+                try
+                {
+                    Piper.Runtime.PiperSimulation.Explore(runs, _ => InvokeSimulated(method, null), Piper.Runtime.PiperProperty.Seed);
+                }
+                catch (Piper.Runtime.SimulationFailedException failed) when (failures is not null && failed.HasSeed)
+                {
+                    failures.Add(name, new PiperFailures.Entry(shape!, Seed: failed.Seed));
+                    throw;
+                }
             }
             else if (parameters.Length == 0)
             {
@@ -313,11 +376,17 @@ public static class Runner
                 // A property test: each parameter's generator is made by the function named after its position (for
                 // an `in` range or collection), or else from its type.
                 var generators = parameters.Select((p, i) =>
-                    method.DeclaringType!.GetMethod($"{method.Name}_{i}", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static) is { } make
+                    Generator(method, i) is { } make
                         ? (Piper.Runtime.IPiperGen)Invoke(make, null)!
                         : Piper.Runtime.PiperGen.For(p.ParameterType)).ToList();
                 List<string> names = [.. parameters.Select(p => p.Name ?? "")];
                 var runs = attribute?.Runs is > 0 and var own ? own : Piper.Runtime.PiperProperty.Runs;
+                // Cases saved from earlier failures, tried first; a new failure's smallest case is saved.
+                List<Piper.Runtime.PiperSavedCase> saved = [.. (failures?.For(name, shape!) ?? [])
+                    .Where(e => e is { Size: not null, Choices: not null })
+                    .Select(e => new Piper.Runtime.PiperSavedCase(e.Size!.Value, e.ChoiceList))];
+                Action<Piper.Runtime.PiperSavedCase, string>? found = failures is null ? null : (failing, values) =>
+                    failures.Add(name, new PiperFailures.Entry(shape!, failing.Size, string.Join(' ', failing.Choices), Values: values));
                 if (simulate)
                 {
                     // Simulated, each case's run goes on drawing from the choices its values were made from, so the
@@ -325,22 +394,34 @@ public static class Runner
                     generators.Add(Piper.Runtime.PiperSimulation.Choices);
                     names.Add("simulation");
                     Piper.Runtime.PiperProperty.Check(names, generators,
-                        values => Piper.Runtime.PiperSimulation.Run((Piper.Runtime.PiperChoices)values[^1]!, _ => InvokeSimulated(method, values[..^1])), runs);
+                        values => Piper.Runtime.PiperSimulation.Run((Piper.Runtime.PiperChoices)values[^1]!, _ => InvokeSimulated(method, values[..^1])),
+                        runs, saved, found);
                 }
                 else
                 {
-                    Piper.Runtime.PiperProperty.Check(names, generators, values => Invoke(method, values), runs);
+                    Piper.Runtime.PiperProperty.Check(names, generators, values => Invoke(method, values), runs, saved, found);
                 }
             }
             return new TestResult(name, null);
         }
         catch (TargetInvocationException ex) when (ex.InnerException is { } inner)
         {
-            return new TestResult(name, Failure(inner));
+            return new TestResult(name, Noted(Failure(inner)));
         }
         catch (Exception ex)
         {
-            return new TestResult(name, Failure(ex));
+            return new TestResult(name, Noted(Failure(ex)));
+        }
+
+        // Says where a failure's case came from, or went: a seed saved before, or a case saved now.
+        string Noted(string failure)
+        {
+            var file = failures is null ? "" : Path.GetFileName(failures.FilePath);
+            if (fromSaved)
+                failure = $"A seed saved in {file} by an earlier run: " + failure;
+            if (failures is not null && failures.Added > added)
+                failure += $"\nSaved in {file}, so every run tries it first.";
+            return failure;
         }
 
         // Calls a test, or a generator's function, waiting for a Task, and throwing what it threw rather than a
