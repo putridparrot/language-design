@@ -43,8 +43,24 @@ fn Process(name: string) {
     PrintLine($"  {log}");
 }
 
+// Whichever finishes first: the first arm to finish gives the result, and the others are cancelled and waited for.
+enum Answer { Fetched(text: string), TimedOut }
+
+async fn FetchWithin(name: string, delayMs: int, limit: TimeSpan) => Task<Answer> {
+    await TaskScope.First(
+        async stop => {
+            await Task.Delay(delayMs, stop);
+            Answer.Fetched($"{name} (after {delayMs}ms)")
+        },
+        TaskScope.After(limit, Answer.TimedOut),
+    )
+}
+
 // `Main` can be async too.
 async fn Main() {
+    PrintLine(await FetchWithin("quick", 10, 1s));     // Fetched { text = quick (after 10ms) }
+    PrintLine(await FetchWithin("slow", 5000, 50ms));  // TimedOut: the fetch is cancelled
+
     let results = await FetchAll();
     // Task.WhenAll keeps the order the tasks were given in.
     PrintLine(string.Join(", ", results));

@@ -1243,14 +1243,22 @@ public sealed partial class Binder
                 InferClr(parameters[i].ParameterType is { IsByRef: true } byRef ? byRef.GetElementType()! : parameters[i].ParameterType, bound.Type, result, generics);
         }
 
+        // A lambda's parameter: for one past the fixed ones, the `params` array's element (`First(stop => …, stop => …)`).
+        Type? LambdaParameter(int i) =>
+            hasParams && i >= parameters.Length - 1 ? parameters[^1].ParameterType.GetElementType()
+            : i < count ? parameters[i].ParameterType
+            : null;
+
         bool progress = true;
         while (progress)
         {
             progress = false;
-            for (int i = 0; i < count; i++)
+            for (int i = 0; i < arguments.Count; i++)
             {
+                if (LambdaParameter(i) is not { } parameterType)
+                    continue;
                 // `Expression<Func<T, R>>` (Queryable's) infers as its Func does.
-                var delegateType = LambdaTarget(parameters[i].ParameterType);
+                var delegateType = LambdaTarget(parameterType);
                 if (arguments[i].Lambda is not { } lambda || !delegateType.IsSubclassOf(typeof(MulticastDelegate)))
                     continue;
                 var invoke = delegateType.GetMethod("Invoke")!;

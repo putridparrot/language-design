@@ -169,6 +169,119 @@ public class TaskScopeTests
             """), 1);
     }
 
+    private const string Arms = """
+        enum Outcome { Got(value: int), TimedOut }
+
+        /// Waits until `stop` is cancelled, then says so in `stopped`.
+        async fn Slow(name: string, stopped: ConcurrentBag<string>, stop: CancellationToken) => Task<int> {
+            try {
+                await Task.Delay(TimeSpan.FromMinutes(10), stop);
+            } catch (e: OperationCanceledException) {
+                stopped.Add(name);
+                throw e;
+            }
+            0
+        }
+
+        """;
+
+    /// <summary>
+    /// <c>TaskScope.First</c>: the first arm to finish gives the result; the others are cancelled and waited for, so none
+    /// outlives the call. A failure is thrown, a cancelled arm isn't one, and <c>TaskScope.After</c> is a timeout.
+    /// </summary>
+    [Fact]
+    public void First_takes_whichever_finishes_first_and_cancels_the_rest()
+    {
+        AssertAllPass(Run(Usings + Arms + """
+            async test "the first to finish gives the result, and the others are cancelled before it returns" {
+                let stopped = ConcurrentBag<string>();
+                let outcome = await TaskScope.First(
+                    async stop => { await Task.Delay(20, stop); Outcome.Got(42) },
+                    async stop => Outcome.Got(await Slow("slow", stopped, stop)),
+                );
+                AssertEqual(Outcome.Got(42), outcome);
+                AssertEqual(1, stopped.Count);
+            }
+
+            async test "After is a timeout" {
+                let stopped = ConcurrentBag<string>();
+                let outcome = await TaskScope.First(
+                    async stop => Outcome.Got(await Slow("work", stopped, stop)),
+                    TaskScope.After(20ms, Outcome.TimedOut),
+                );
+                AssertEqual(Outcome.TimedOut, outcome);
+                AssertEqual("work", string.Join(",", stopped));
+            }
+
+            async test "an arm that fails first is thrown" {
+                let stopped = ConcurrentBag<string>();
+                mut caught = "";
+                try {
+                    let _ = await TaskScope.First(
+                        async stop => { await Task.Delay(20, stop); throw InvalidOperationException("broken") },
+                        async stop => await Slow("slow", stopped, stop),
+                    );
+                } catch (e: InvalidOperationException) {
+                    caught = e.Message;
+                }
+                AssertEqual("broken", caught);
+                AssertEqual(1, stopped.Count);
+            }
+
+            async test "an outer token cancels every arm" {
+                let stopped = ConcurrentBag<string>();
+                using let outer = CancellationTokenSource();
+                outer.CancelAfter(20);
+                mut cancelled = false;
+                try {
+                    let _ = await TaskScope.First(outer.Token,
+                        async stop => await Slow("a", stopped, stop),
+                        async stop => await Slow("b", stopped, stop),
+                    );
+                } catch (_: OperationCanceledException) {
+                    cancelled = true;
+                }
+                Assert(cancelled);
+                AssertEqual(2, stopped.Count);
+            }
+
+            async test "a timeout on the simulation's clock takes no real time" simulate runs 5 {
+                let stopped = ConcurrentBag<string>();
+                let start = DateTime.UtcNow;
+                let outcome = await TaskScope.First(
+                    async stop => Outcome.Got(await Slow("work", stopped, stop)),
+                    TaskScope.After(30s, Outcome.TimedOut),
+                );
+                AssertEqual(Outcome.TimedOut, outcome);
+                Assert(DateTime.UtcNow - start >= 30s);
+            }
+            """), 5);
+    }
+
+    [Fact]
+    public void First_s_arms_are_checked_for_races_with_each_other()
+    {
+        const string text = """
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+
+            async fn Races() {
+                let names: List<string> = [];
+                let _ = await TaskScope.First(
+                    stop => { names.Add("a"); Task.FromResult(1) },
+                    stop => { names.Add("b"); Task.FromResult(2) },
+                );
+            }
+
+            fn Main() {}
+            """;
+        var result = Compilation.Compile(text, "first.piper", new CompilationOptions());
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        Assert.Equal(
+            [("PIP0387", "names.Add(\"a\")"), ("PIP0387", "names.Add(\"b\")")],
+            result.Diagnostics.OrderBy(d => d.Span.Start).Select(d => (d.Code, text[d.Span.Start..d.Span.End])));
+    }
+
     private const string Checked = """
         using System;
         using System.Collections.Generic;

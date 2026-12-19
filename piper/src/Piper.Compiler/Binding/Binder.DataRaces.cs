@@ -140,6 +140,12 @@ public sealed partial class Binder
         }
         if (declaring.FullName == "Piper.Runtime.TaskScope" && method.Name == "Run")
             return ScopeTasks(call);
+        // `TaskScope.First(a, b, …)`: its arms run alongside each other until one finishes.
+        if (declaring.FullName == "Piper.Runtime.TaskScope" && method.Name == "First")
+        {
+            var arms = Flatten(call.Arguments).Select(Lambda).OfType<BoundLambdaExpression>().ToImmutableArray();
+            return arms.Length < 2 ? [] : arms.Select(l => (l, arms.Remove(l)));
+        }
         return [];
 
         static IEnumerable<BoundExpression> Flatten(ImmutableArray<BoundExpression> arguments) =>

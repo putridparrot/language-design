@@ -1838,6 +1838,31 @@ await TaskScope.Run { scope =>
   reading `scope.Token`, and passing it to a function (`StartWorkers(scope)`) are fine.
 - `TaskScope` is in Piper.Runtime, and needs no `using`.
 
+**Whichever finishes first.** `TaskScope.First` starts each arm as a task in a scope of its own. It gives the result
+of the first to finish, then cancels the others and waits for them, so none outlives the call. It replaces
+`Task.WhenAny` and the cancellation written around it:
+
+```piper
+enum Outcome { Got(reply: Reply), TimedOut }
+
+let outcome = await TaskScope.First(
+    async stop => Outcome.Got(await jobs.Take(worker, stop)),
+    TaskScope.After(30s, Outcome.TimedOut),           // a timeout: this value, unless cancelled first
+);
+```
+
+- **Each arm** takes the token it's cancelled with, and every arm gives the same type, so it's usually an enum saying
+  which one finished.
+- **A failure** is thrown: by the first arm to finish, or by an arm that fails, rather than stopping, once it's
+  cancelled. An arm stopping because it was cancelled isn't a failure.
+- **An outer token:** `TaskScope.First(stop, …)` cancels every arm when `stop` is cancelled, and then throws an
+  `OperationCanceledException`.
+- **Ties:** if several arms have finished by the time it looks, it takes the first of them as written, as
+  `Task.WhenAny` does.
+- **`TaskScope.After(delay, value)`** is an arm giving `value` after `delay`. In a [simulated test](#simulated-tests)
+  it runs on the simulation's clock, so a 30-second timeout takes no real time.
+- **Data races:** the arms run at once, so they're checked against each other, as a scope's tasks are (PIP0387).
+
 ### Iterators: `yield`
 
 As in C#, a function whose body contains `yield` is an iterator: it returns `IEnumerable<T>` (or `IEnumerator<T>`, or with

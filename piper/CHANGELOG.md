@@ -4,6 +4,9 @@
 
 What an existing program may notice:
 
+- New: `TaskScope.First(arm, …)` awaits whichever arm finishes first, then cancels the others and waits for them;
+  `TaskScope.After(30s, value)` is a timeout arm. A generic .NET method's type arguments are now inferred from lambdas
+  given to its `params` array, so calls that were "no overload accepts arguments (Delegate, …)" may now compile.
 - A `statemachine` also generates its typestate: a class for each state (`OrderPaid`) with only that state's events,
   each returning the state it ends in or an enum of those it can (`OrderPaidOrPending`), plus `Order.New(…)` and
   `order.Now`. A program with its own type named like one of these (`OrderPaid`) gets a duplicate-type error, and

@@ -103,6 +103,51 @@ public sealed class TaskScope
     }
 
     /// <summary>
+    /// Whichever finishes first: starts each arm as a task in a new scope, gives the first to finish's result, and
+    /// cancels the others and waits for them, so none outlives the call:
+    /// <code>
+    /// let outcome = await TaskScope.First(
+    ///     async stop => Outcome.Got(await jobs.Take(worker, stop)),
+    ///     TaskScope.After(30s, Outcome.TimedOut),
+    /// );
+    /// </code>
+    /// <list type="bullet">
+    /// <item>If the first to finish failed, <c>First</c> throws its failure; so does an arm that fails, rather than
+    /// stopping, once it's cancelled. An arm stopping because it was cancelled isn't a failure.</item>
+    /// <item>If several have finished by the time it looks, it takes the first of them as written, as
+    /// <c>Task.WhenAny</c> does.</item>
+    /// </list>
+    /// </summary>
+    public static Task<T> First<T>(params Func<CancellationToken, Task<T>>[] arms) => First(CancellationToken.None, arms);
+
+    /// <summary>
+    /// The same, cancelled when <paramref name="cancellation"/> is, as well: then every arm is, and <c>First</c> throws an
+    /// <see cref="OperationCanceledException"/>.
+    /// </summary>
+    public static Task<T> First<T>(CancellationToken cancellation, params Func<CancellationToken, Task<T>>[] arms)
+    {
+        if (arms.Length == 0)
+            throw new ArgumentException("TaskScope.First needs at least one arm to wait for.", nameof(arms));
+        return Run(cancellation, async scope =>
+        {
+            var tasks = arms.Select(scope.Start).ToArray();
+            var first = await Task.WhenAny(tasks);
+            scope.Cancel();
+            return await first;
+        });
+    }
+
+    /// <summary>
+    /// An arm for <see cref="First{T}(Func{CancellationToken, Task{T}}[])"/> that gives <paramref name="value"/> after
+    /// <paramref name="delay"/>, unless it's cancelled first: a timeout. On the simulation's clock in a simulated test.
+    /// </summary>
+    public static Func<CancellationToken, Task<T>> After<T>(TimeSpan delay, T value) => async token =>
+    {
+        await PiperRouting.Delay(delay, token);
+        return value;
+    };
+
+    /// <summary>
     /// Starts <paramref name="work"/> as one of the scope's tasks, giving it the scope's token. The task it gives can be
     /// awaited for its result; the scope waits for it anyway.
     /// </summary>

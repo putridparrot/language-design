@@ -263,7 +263,8 @@ The alternatives are counting steps and working out the value (`for k in 0..<(n 
 
 ### Structured concurrency: a design
 
-**Status:** parts 1 and 2 are done: `TaskScope`, and the three checks. Part 3 is for later.
+**Status:** parts 1 and 2 are done: `TaskScope`, and the three checks. From part 3, "whichever happens first" is done
+(`TaskScope.First`); `async let` and implicit cancellation were left out.
 
 **The problem.** A task Piper code starts isn't tied to anything. It can outlive the code that started it, and if it
 fails and nothing awaits it, its exception is lost. The apps work around this by hand, the same way each time:
@@ -358,20 +359,19 @@ token rather than each caller making and threading a `CancellationTokenSource`.
   surprising to anyone who knows C#.
 - ~~**Async event handlers**~~ ([above](#language)), done, as C#'s `async void`. A shared hook reporting their
   failures, as `[Command]`'s are, is still to consider.
-- **Whichever happens first** (Go's `select`, made structured): waiting on several things, taking the first, and
-  cancelling the others, as a `TaskScope` cancels its tasks:
-
-  ```piper
-  let outcome = await first {
-      reply from jobs.Take(worker) => Got(reply),
-      after 30s => TimedOut,
-      stop.Cancelled => Stopping,
-  };
-  ```
-
-  Each arm is awaited in the same scope; the first to finish gives the value, the rest are cancelled and waited for,
-  and an arm that fails fails the whole. It replaces `Task.WhenAny` and the cancellation written around it, which
-  apps/grid's leases and workers do by hand. Exhaustive in the sense that matters: every arm's type is the result's.
+- ~~**Whichever happens first**~~ (Go's `select`, made structured), done (see [Structured
+  concurrency](language.md#structured-concurrency-taskscope)): `TaskScope.First(arm, …)` starts each arm in a scope
+  of its own, gives the first to finish's result, and cancels the rest and waits for them. `TaskScope.After(30s,
+  value)` is a timeout arm, on the simulation's clock in simulated tests. The arms are checked for data races against
+  each other.
+  - **Built differently from the sketch:** the sketch was syntax, `await first { reply from jobs.Take(worker) =>
+    Got(reply), after 30s => TimedOut }`. It's a method instead, for the same reason `async let` was left out: it's
+    syntax C# doesn't have, and `TaskScope` is already a library type used with closures. The sketch's `stop.Cancelled`
+    arm is the outer token, `TaskScope.First(stop, …)`, which throws `OperationCanceledException` as C# code expects.
+  - **The compiler change it needed:** inferring a generic method's type arguments from lambdas given to its `params`
+    array, as it already did from other arguments there.
+  - The sketch said apps/grid's leases did this by hand. They don't: a lease expires by its timestamp, so no app
+    needed moving to it.
 
 #### Decided
 
