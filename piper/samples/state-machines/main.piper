@@ -76,7 +76,33 @@ fn Main() {
     PrintLine($"{gate.State} after a coin; can push: {gate.CanPush()}");
     gate.Push();
     PrintLine($"{gate.State} after a push, {gate.coins} coins taken");
+
+    Typed();
 }
+
+// Typestate: each state is also a type with only its events, so shipping an unpaid order doesn't compile. An event
+// returns the state it ends in or, when a guard decides, an enum of those it can, which `match` must handle.
+fn Typed() {
+    let pending = Order.New("order-44", 30m);     // an OrderPending
+    // pending.Ship("TRK-2");                     // error: OrderPending has no method 'Ship'
+    let paid = PayInParts(pending, 10m);          // an OrderPaid
+    // pending.Cancel("late");                    // warning: pending is out of date, as Pay moved the order on
+    let shipped = paid.Ship("TRK-2");             // an OrderShipped: final, so it has no events
+    PrintLine($"typed: {shipped.Machine.State}, tracking {shipped.Machine.tracking}");
+
+    // A machine whose state isn't known, such as one resumed from a database, as its state's type.
+    let saved = Order.Resume(OrderState.Paid, "order-45", 20m);
+    match saved.Now {
+        OrderNow.Paid(ready) => PrintLine($"order-45 ships: {ready.Ship("TRK-3").Machine.State}"),
+        _ => PrintLine("order-45 isn't ready to ship"),
+    }
+}
+
+// Pays until the order is paid: Pay ends in Paid or still Pending, and the type says so.
+fn PayInParts(order: OrderPending, amount: decimal) => OrderPaid = match order.Pay(amount) {
+    OrderPaidOrPending.Paid(paid) => paid,
+    OrderPaidOrPending.Pending(still) => PayInParts(still, amount),
+};
 
 test "a guard picks between transitions" {
     let order = Order("o", 10m);
@@ -84,6 +110,13 @@ test "a guard picks between transitions" {
     AssertEqual(OrderState.Pending, order.State);
     order.Pay(6m);
     AssertEqual(OrderState.Paid, order.State);
+}
+
+test "a typed order goes from pending to paid when it's paid in full" {
+    match Order.New("o", 10m).Pay(10m) {
+        OrderPaidOrPending.Paid(paid) => AssertEqual(OrderState.Paid, paid.Machine.State),
+        OrderPaidOrPending.Pending(_) => Assert(false),
+    }
 }
 
 test "an event the state has no transition for is refused" {

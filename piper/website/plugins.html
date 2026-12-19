@@ -477,6 +477,28 @@ PrintLine(order.IsFinal);                    // True
 let saved = Order.Resume(OrderState.Paid, "order-43", 15m);   // back in a state saved earlier
 </code></pre>
 
+<p><strong>Each state is also a type</strong>, with only that state's events, so the order of a protocol (pay, then
+ship) is checked where the machine is used. An event returns the state it ends in or, when a guard decides, an enum
+of the states it can end in, which <code>match</code> must handle.</p>
+
+<pre><code class="lang-piper">
+let pending = Order.New("order-44", 30m);    // an OrderPending: a new order, in its initial state
+let paid = match pending.Pay(30m) {          // a guard decides, so Pay says where it ended up
+    OrderPaidOrPending.Paid(paid) =&gt; paid,
+    OrderPaidOrPending.Pending(_) =&gt; return,
+};
+let shipped = paid.Ship("TRACK-2");          // an OrderShipped, which has no events: it's final
+PrintLine(shipped.Machine.tracking);         // TRACK-2: Machine is the Order itself
+
+// pending.Ship("TRACK-2");                  // error: OrderPending has no method 'Ship'
+// pending.Cancel("late");                   // warning: pending is out of date, as Pay moved the order on
+
+match saved.Now {                            // a machine of unknown state, as its state's type
+    OrderNow.Paid(ready) =&gt; { let _ = ready.Ship("TRACK-3"); },
+    _ =&gt; PrintLine("not ready to ship"),
+}
+</code></pre>
+
 <ul>
   <li><strong>Events are data too.</strong> Each machine gets an enum of its states (<code>OrderState</code>) and one
     of its events (<code>OrderEvent</code>), so an event can be stored, sent to another process, and replayed with
@@ -487,7 +509,11 @@ let saved = Order.Resume(OrderState.Paid, "order-43", 15m);   // back in a state
     and <code>Events</code> say beforehand what it can do.</li>
   <li><strong>Mistakes are caught as it compiles:</strong> a machine that doesn't mark its <code>initial</code>
     state, or marks two, a target that isn't a state, a transition that's never taken because an earlier one for
-    that event has no guard (PIP0503), and, as a warning, a state nothing reaches from the initial one (PIP0505).</li>
+    that event has no guard (PIP0503), and, as warnings (PIP0505), a state nothing reaches from the initial one, and
+    an event called on a typed view after an earlier event moved its machine on.</li>
+  <li><strong>Typed and untyped work together.</strong> <code>Order</code> is unchanged, for actors, databases and
+    events as data; <code>Order.New</code> and <code>order.Now</code> give the typed view when the code knows the
+    state. Transitions are tried top to bottom, as a <code>match</code>'s arms are.</li>
   <li><strong>It isn't thread-safe</strong>, like any class. To share a machine, keep it in an actor.</li>
 </ul>
 

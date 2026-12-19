@@ -532,8 +532,11 @@ every generic bound, and it warns rather than refuses at thread boundaries.
 
 ### Typestate from state machines: a design
 
-**Status:** steps 1 and 2 are built (see [`statemachine`](plugins.md#statemachine-state-machines)): the classes,
-the outcomes, `New` and `Now`, the run-time check, and the warning for an out-of-date view. Each event is split into
+**Status:** built, steps 1 to 3 (see [`statemachine`](plugins.md#statemachine-state-machines)): the classes, the
+outcomes, `New` and `Now`, the run-time check, the warning for an out-of-date view, and the website and
+samples/state-machines showing it. The warning doesn't evaluate conditions: a loop that ends once a view is replaced
+(`while paid == None { match unpaid.Pay(…) { Paid(p) => paid = Some(p), Pending(s) => unpaid = s } }`) is reported,
+as the `Paid` arm leaves `unpaid` used; a `break` there, or recursion, says it plainly. Each event is split into
 `__TryX`, which the views call and which says whether a transition was taken, and `X`, which throws when none was, so
 a view runs each guard once. The warning's flow analysis is the plugin's own (`StaleViews`), over the bound tree,
 with `BoundTreeWalker.Children` added to the compiler for it.
