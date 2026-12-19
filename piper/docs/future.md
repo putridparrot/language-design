@@ -534,10 +534,9 @@ every generic bound, and it warns rather than refuses at thread boundaries.
 
 **Status:** step 1 is built (see [Errors as values](language.md#errors-as-values-result)): variant sets of one enum,
 `_` inferred, sets written with `|`, exhaustiveness, widening, and erasure to the enum. How it works: a function whose
-set is worked out is bound before its callers, ordered by the names its body calls, so
-each body is bound once, and a cycle of `_` functions is reported. Not in the proposal: local functions write their
-errors out too, as
-they can be called before their body is bound.
+set is worked out is bound before its callers, ordered by the names its body calls, so each body is bound once, and a
+cycle of `_` functions is reported. Not in the proposal: local functions write their errors out too, as they can be
+called before their body is bound.
 
 **Before.** A function's error is one type, and in practice one enum for a whole area: apps/tracker-core's
 `IssueError` has `NoIssue`, `NoProject`, `NotAllowed` and `Invalid`, and every function in the tracker returns it.
