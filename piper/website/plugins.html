@@ -217,6 +217,65 @@ async fn Main() {
 }
 </code></pre>
 
+<h3>Persisted actors, and choosing an event store</h3>
+
+<p>An actor's state normally lives only in memory. A <code>persisted</code> actor keeps it as events instead (event
+sourcing): a handler <code>emit</code>s events, which change the state and are saved, and an actor starting again
+replays its events to rebuild the state. Where the events are kept is an <em>event store</em>, chosen by
+configuration. Piper's own is in memory, which is right for tests. With the <code>data</code> plugin, events go in a
+database through EF Core: SQLite, SQL Server or PostgreSQL.</p>
+
+<pre><code class="lang-piper">
+// piper.json: { "plugins": ["actors", "data", "hosting"],
+//               "packages": { "Microsoft.EntityFrameworkCore.Sqlite": "10.0.14" } }
+// appsettings.json, or the environment (Events__Provider=sqlite, Events__Connection=…):
+//   "Events": { "Provider": "sqlite", "Connection": "Data Source=events.db" }
+using Microsoft.Extensions.DependencyInjection;
+using Piper.Runtime;
+
+actor Shelf(sku: string) persisted by sku {            // each shelf's events are the stream Shelf/&lt;sku&gt;
+    mut onHand = 0;
+
+    event Received(quantity: int) { onHand += quantity; }
+    event Reserved(quantity: int) { onHand -= quantity; }
+
+    on Receive(quantity: int) { emit Received(quantity); }
+    on Reserve(quantity: int) =&gt; bool {
+        if quantity &gt; onHand { false } else { emit Reserved(quantity); true }
+    }
+}
+
+host Node {
+    provider store: IEventStore from "Events";   // sqlite, sqlserver, postgres or memory: whatever's configured
+}
+
+async fn Main() {
+    let store = Node().Services.GetRequiredService&lt;IEventStore&gt;();
+    await using let tea = Shelf.Spawn(store, "tea");    // replays tea's saved events first
+    tea.Receive(10);
+    PrintLine(await tea.Reserve(3));
+}
+</code></pre>
+
+<p>Run it twice on SQLite and the second run starts from where the first left off. Or choose the store in code:
+<code>Shelf.Spawn(MemoryEventStore(), "tea")</code>, as a test would.</p>
+
+<ul>
+  <li><strong>Only the store changes.</strong> The actor is written against <code>IEventStore</code>, so it doesn't
+    know where its events are kept, and runs the same on each store.</li>
+  <li><strong>On a database</strong>, events go in a <code>PiperEvents</code> table, made when the store is first
+    opened, and it can share the program's own database. Bring the EF Core package for your database:
+    <code>Microsoft.EntityFrameworkCore.Sqlite</code>, <code>.SqlServer</code>, or
+    <code>Npgsql.EntityFrameworkCore.PostgreSQL</code>.</li>
+  <li><strong>Two writers can't both win.</strong> If the same actor runs twice (on two machines, say), the second save
+    to its stream fails with <code>EventStreamConflictException</code> rather than losing an event.</li>
+  <li><strong>With nothing configured</strong> the store is in memory, so a program runs, and its tests pass, with no
+    database. A misconfigured one (<code>sqlite</code> with no <code>Connection</code>) stops the program as it starts,
+    saying which setting is missing.</li>
+  <li><strong>Your own store</strong> is a .NET class implementing <code>IEventStore</code>, registered under a name by
+    a plugin's provider, as the data plugin registers its stores.</li>
+</ul>
+
 <h3>Actors across machines, and choosing a transport</h3>
 
 <p>With <code>"plugins": ["remote-actors"]</code> instead, the same <code>actor</code> declarations run on nodes that
