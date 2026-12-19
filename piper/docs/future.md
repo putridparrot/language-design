@@ -97,9 +97,9 @@ them too.
 - **Typestate from `statemachine`.** A machine's state as part of its type: `OrderPending`, `OrderPaid`, where
   `Ship()` on a pending order is a compile error rather than a refused transition at run time, and each transition
   returns the machine in its next state. Designed below: [typestate](#typestate-from-state-machines-a-design).
-- **Error sets inferred** (as Zig's): `fn Place(…) => Result<Order, _>` gets as its error the union of what its `?`s
-  can raise (`StockError | PaymentError`), so a `match` on it must handle exactly those, and a new failure deep down
-  shows at every caller that doesn't. In C# it's a generated enum over the errors, or the errors' common trait.
+- **Error sets inferred** (as Zig's): `fn Place(…) => Result<Order, _>` gets as its error exactly what it can fail
+  with, so a `match` on it handles exactly those, and a new failure deep down shows at every caller that doesn't.
+  Designed below: [error sets](#error-sets-a-design).
 - ~~**Transient errors, which retries understand**~~, done (see [Transient errors](language.md#transient-errors)):
   `[Transient]` on a variant, an enum or a record; `[Retry]` on a function returning a `Result` tries again on a
   transient `Err` and gives the rest back at once, `[CircuitBreaker]` counts only transient `Err`s as failures, a
@@ -529,6 +529,101 @@ every generic bound, and it warns rather than refuses at thread boundaries.
 4. **Whether to lift today's actor rule** that persisted state be immutable, now that "guarded by a lock" exists. No:
    rollback keeps old values, and a locked class kept is still the same object, changed. Immutable stays the rule
    there.
+
+### Error sets: a design
+
+**Status:** proposed.
+
+**Before.** A function's error is one type, and in practice one enum for a whole area: apps/tracker-core's
+`IssueError` has `NoIssue`, `NoProject`, `NotAllowed` and `Invalid`, and every function in the tracker returns it.
+So the type says too much:
+
+- `ParseStatus` can only fail with `Invalid`, but its callers must handle all four, with arms that can never run.
+- When a function starts failing in a new way, nothing tells its callers: their `match` already had an arm, or a
+  `_`, for every variant.
+- Combining two areas' errors (`StockError` and `PaymentError`) needs a third type, or a trait both implement, written
+  by hand.
+
+**The idea:** a function's error type can be a set: some variants of an enum, or several types. Inferred where it's
+written `_`, as Zig infers its error sets. The set is checked in Piper and erased in C#, so values don't change shape
+and nothing is wrapped.
+
+```piper
+fn ParseStatus(text: string) => Result<WorkflowState, _> = match WorkflowState.Parse(text) {   // _: inferred
+    Some(state) => Ok(state),
+    None => Err(IssueError.Invalid($"no status '{text}'")),
+};
+// Its type: Result<WorkflowState, IssueError.Invalid>
+
+match ParseStatus(text) {
+    Ok(state) => …,
+    Err(Invalid(detail)) => …,          // exhaustive: Invalid is the only way it fails
+}
+
+fn Act(id: IssueId, text: string) => Result<Issue, _> {
+    let state = ParseStatus(text)?;     // adds Invalid
+    let issue = Find(id)?;              // adds NoIssue, if that's Find's set
+    Ok(issue with { state })
+}
+// Act's type: Result<Issue, IssueError.Invalid | IssueError.NoIssue>
+```
+
+**What a set is.** Each member is a whole type (`PaymentError`, `string`) or one variant of an enum
+(`IssueError.Invalid`). Written in a `Result`'s error position, joined by `|`: `Result<Order, StockError |
+PaymentError>`, or `Result<Issue, IssueError.Invalid | IssueError.NoIssue>`. A variant and its whole enum in one set
+is just the enum. Only in a `Result`'s error position: it isn't a general union type.
+
+**Inference,** for `Result<T, _>` (and `Task<Result<T, _>>`) in a function's declared result:
+
+- **What adds to the set:** each `Err(…)` the function can give back, and each `?`.
+  - `Err(IssueError.Invalid(…))` adds that variant.
+  - `Err(e)` adds `e`'s type, or `e`'s set.
+  - `?` on a `Result` adds its error, or its set.
+  - Returning another function's `Result` as it is (`return Find(id);`) adds that function's set.
+- **Order:** a function's set is worked out before its callers'. A function that's part of a cycle of calls
+  (recursion) must write its errors out, as Zig requires. Its `_` is an error saying so.
+- **Nothing fails:** a function whose set is empty (it never gives an `Err`) is a warning. It needn't return a
+  `Result`.
+
+**What a set does:**
+
+- **`match`:** exhaustive when every member is handled. `Err(Invalid(detail))` handles a variant, `Err(e:
+  PaymentError)` a type.
+- **Widening:** a set converts to any set holding all its members, and to a type all its members convert to.
+  `Result<T, IssueError.Invalid>` is a `Result<T, IssueError>` wherever one is expected, so a declared `IssueError`
+  still works for every caller of a function that moves to a set.
+- **`?`** works as now: the operand's set must convert to the function's error type. An inferred `_` takes it in.
+- **Transient errors** keep their marking: a set holding a `[Transient]` variant can be retried. A transient
+  failure deep down stays one in every caller's set, as nothing converts it into something else. `[Retry]`'s warning
+  that retrying can't help becomes exact: none of the set's members is transient.
+- **Hover and errors** show the set (`Result<Issue, IssueError.Invalid | IssueError.NoIssue>`).
+
+**In C#,** a set is erased:
+
+- Variants of one enum become that enum: `Result<Issue, IssueError>`.
+- Anything else becomes the members' common Piper trait, if they implement one that's written in the set, or
+  `object`. A `match` on it is a C# type switch.
+- Values aren't wrapped: an `Err(PaymentError.Declined)` is the same object in every function's set.
+
+**Steps:**
+
+1. Variant sets of one enum: `_` inferred, sets written with `|`, `match` exhaustiveness, widening, hover, and erasure
+   to the enum. This covers apps/tracker's case, the common one.
+2. Sets across several types (`StockError | PaymentError`), erased to a trait or `object`.
+3. Transient errors through sets, `[Retry]`'s exact warning, and moving apps/tracker-core's functions to `_` where
+   their set is smaller than `IssueError`.
+
+**Open questions:**
+
+1. **Public functions:** must a `public` function (a library's API) write its errors out, rather than `_`?
+   Proposed: yes. An inferred set changes when the body does, and a library's callers would see their `match` break
+   without the signature having changed. That's the reason Rust and Swift infer types inside functions, not in
+   signatures. Inside a program, `_` is the point: a new failure should reach every caller.
+2. **Sets across types in C#:** erased to a trait or `object` (proposed), or a generated union type for each set,
+   which C# callers could match on but which wraps every value. Proposed: erase, as a public function's set is written,
+   and its author can name a trait.
+3. **A variant's own type elsewhere:** should `IssueError.Invalid` be usable as a type outside a `Result`'s error
+   (`let e: IssueError.Invalid = …`)? Proposed: no, not now. Sets stay a feature of errors.
 
 ### Typestate from state machines: a design
 
