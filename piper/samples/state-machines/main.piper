@@ -10,8 +10,8 @@ statemachine Order(id: string, total: decimal) {
     public mut tracking = "";
     public let log: List<string> = [];
 
-    // The first state is where every order starts.
-    state Pending {
+    // The state marked initial is where every order starts.
+    initial state Pending {
         // Transitions for the same event are tried in order: the first whose guard holds is taken.
         on Pay(amount: decimal) => Paid if paid + amount >= total { paid += amount; }
         on Pay(amount: decimal) => Pending { paid += amount; log.Add($"part paid: {paid} of {total}"); }
@@ -34,7 +34,7 @@ statemachine Order(id: string, total: decimal) {
 statemachine Turnstile {
     public mut coins = 0;
 
-    state Locked {
+    initial state Locked {
         on Coin() => Unlocked { coins += 1; }
         on Push() => Locked;
     }

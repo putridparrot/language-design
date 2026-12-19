@@ -2333,7 +2333,7 @@ statemachine Order(id: string, total: decimal) {
     mut paid = 0m;                       // the machine's data: private fields…
     public mut tracking = "";            // …or public ones
 
-    state Pending {                      // the first state is where a machine starts
+    initial state Pending {              // where a machine starts: one state is marked initial
         on Pay(amount: decimal) => Paid if paid + amount >= total { paid += amount; }
         on Pay(amount: decimal) => Pending { paid += amount; }
         on Cancel(reason: string) => Cancelled;
@@ -2352,6 +2352,9 @@ order.Pay(20m);                          // Paid
 PrintLine($"{order.State}: {string.Join(", ", order.Events)}");   // Paid: Ship
 ```
 
+A machine starts in the state marked `initial`, wherever it's written. Every machine marks one, and only one: without
+it, which state a machine starts in would depend on the order the states are written in, which nothing else does.
+
 A transition is `on Event(parameters) => Target`, with an optional `if` guard and an optional block, its action. The
 guard comes after the target, as a `match` arm's does.
 
@@ -2368,7 +2371,7 @@ statemachine LotLife(ends: DateTime) {
         bids += 1;
     }
 
-    state Open {
+    initial state Open {
         on Bid(bidder: string, at: DateTime) => Closing if ends - at < TimeSpan.FromMinutes(1) { Take(bidder); }
         on Bid(bidder: string, at: DateTime) => Open { Take(bidder); }
     }

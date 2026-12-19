@@ -8,7 +8,7 @@
     "async await yield class abstract sealed virtual override operator type newtype prop get set init requires " +
     "test lock event params typeof nameof and not runs " +
     // keywords added by the plugins shown on this site
-    "actor on emit persisted by transient snapshot every statemachine state enter exit services singleton scoped " +
+    "actor on emit persisted by transient snapshot every statemachine initial state enter exit services singleton scoped " +
     "transient endpoints policies authorize anonymous ratelimit parallel concurrency"
   ).split(" "));
 

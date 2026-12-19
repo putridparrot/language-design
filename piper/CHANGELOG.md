@@ -4,6 +4,9 @@
 
 What an existing program may notice:
 
+- A `statemachine` marks the state it starts in: `initial state Pending { … }`. One without (before, it started in
+  the first state written) is an error saying which to mark; add `initial` to its first state. More than one is an
+  error too.
 - New warning (PIP0421): a static field holding what isn't safe to share between threads (a `List`, a class with
   `mut` fields), unless it's only used inside a `lock`.
 - New warning: a `singleton` (in `services`, a `server` or a `host`) whose class has a `mut` field or holds a `List`,

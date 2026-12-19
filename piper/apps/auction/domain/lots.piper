@@ -76,7 +76,7 @@ statemachine LotLife(startPrice: Money, reserve: Money?, ends: DateTime) {
         bids = bids.Insert(0, BidView(bidder, amount, at));
     }
 
-    state Open {
+    initial state Open {
         on Bid(bidder: string, amount: Money, at: DateTime) => Closing if closesAt - at <= ClosingWindow() {
             Take(bidder, amount, at);
         }

@@ -28,7 +28,7 @@ class Issue(id: IssueId, projectId: ProjectId, title: string, priority: Priority
 
 /// The workflow every issue follows. Its actions change the issue, which the machine holds.
 statemachine Workflow(issue: Issue) {
-    state Open {
+    initial state Open {
         on Start(assignee: string) => InProgress { issue.assignee = Some(assignee); }
         on Close(resolution: string) => Closed { issue.resolution = Some(resolution); }
     }

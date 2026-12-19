@@ -47,7 +47,7 @@ public class StateMachinePluginTests
         statemachine Door(name: string) {
             public mut opened = 0;
 
-            state Closed {
+            initial state Closed {
                 enter { PrintLine("enter Closed"); }
                 exit { PrintLine("exit Closed"); }
                 on Open() => Opened { opened += 1; PrintLine("action Open"); }
@@ -83,7 +83,7 @@ public class StateMachinePluginTests
                 /// Public, as a class's methods are.
                 fn Summary() => string = $"{balance} after {moves}";
 
-                state Open {
+                initial state Open {
                     on Pay(amount: decimal) => Open if Fits(-amount) { Move(-amount); }
                     on Pay(amount: decimal) => Frozen { Move(-amount); }
                     on Deposit(amount: decimal) => Open { Move(amount); }
@@ -115,7 +115,7 @@ public class StateMachinePluginTests
         AssertPluginError("""
             statemachine Light {
                 record Colour(name: string);
-                state Off;
+                initial state Off;
             }
             fn Main() {}
             """, "record Colour", "A state machine can declare functions ('fn' or 'private fn'), but not other types.");
@@ -165,7 +165,7 @@ public class StateMachinePluginTests
     {
         var output = Run("""
             statemachine Job {
-                state Queued { on Start(worker: string) => Running; }
+                initial state Queued { on Start(worker: string) => Running; }
                 state Running { on Finish() => Done; on Fail(reason: string) => Queued; }
                 state Done;
             }
@@ -180,6 +180,25 @@ public class StateMachinePluginTests
         Assert.Equal("Done True 0\n", output);
     }
 
+    /// <summary>A machine starts in the state marked `initial`, wherever it's written; states are reached from there.</summary>
+    [Fact]
+    public void A_machine_starts_in_its_initial_state_wherever_it_is_written()
+    {
+        var output = Run("""
+            statemachine Kettle {
+                state Boiling { on Boiled() => Off; }
+                initial state Off { on Switch() => Boiling; }
+            }
+            fn Main() {
+                let kettle = Kettle();
+                PrintLine($"{kettle.State} {kettle.CanSwitch()} {kettle.CanBoiled()}");
+                kettle.Switch();
+                PrintLine(kettle.State);
+            }
+            """);
+        Assert.Equal("Off True False\nBoiling\n", output);
+    }
+
     /// <summary>
     /// A machine saved earlier (its state in a database, say) resumes in that state without running `enter`; an event
     /// given as data can be checked before firing it, and named.
@@ -189,7 +208,7 @@ public class StateMachinePluginTests
     {
         var output = Run("""
             statemachine Job(name: string) {
-                state Queued { on Start(worker: string) => Running; }
+                initial state Queued { on Start(worker: string) => Running; }
                 state Running {
                     enter { PrintLine("entered Running"); }
                     on Finish() => Done;
@@ -213,7 +232,7 @@ public class StateMachinePluginTests
     {
         var text = """
             statemachine S {
-                state A { on Go(n: int) => B if n + "x"; }
+                initial state A { on Go(n: int) => B if n + "x"; }
                 state B;
             }
             fn Main() {}
@@ -228,7 +247,7 @@ public class StateMachinePluginTests
     {
         var text = """
             statemachine S {
-                state A { on Go() => B; }
+                initial state A { on Go() => B; }
                 state B;
                 state Orphan { on Go() => A; }
             }
@@ -243,15 +262,17 @@ public class StateMachinePluginTests
     }
 
     [Theory]
-    [InlineData("state A { on Go() => Nowhere; }", "Nowhere", "isn't one of S's states")]
-    [InlineData("state A { on Go() => A; } state A {}", "A {}", "already has a state called 'A'")]
-    [InlineData("state A { on Go(n: int) => A; on Stop() => B; } state B { on Go(n: string) => A; }", "Go(n: string)", "Every 'Go' needs the same parameters, as the first does: (n: int)")]
-    [InlineData("state A { on Go() => B; on Go() => A; } state B;", "Go() => A", "is never taken")]
-    [InlineData("state A { on Fire() => A; }", "Fire", "the name of a member every state machine has")]
-    [InlineData("state A { on Go() => A; on CanGo() => A; }", "CanGo", "says whether 'Go' can happen")]
-    [InlineData("state A { on Go(n) => A; }", "n)", "Give 'n' a type")]
-    [InlineData("state A { enter { } enter { } on Go() => A; }", "enter { } on", "already has an 'enter' block")]
+    [InlineData("initial state A { on Go() => Nowhere; }", "Nowhere", "isn't one of S's states")]
+    [InlineData("initial state A { on Go() => A; } state A {}", "A {}", "already has a state called 'A'")]
+    [InlineData("initial state A { on Go(n: int) => A; on Stop() => B; } state B { on Go(n: string) => A; }", "Go(n: string)", "Every 'Go' needs the same parameters, as the first does: (n: int)")]
+    [InlineData("initial state A { on Go() => B; on Go() => A; } state B;", "Go() => A", "is never taken")]
+    [InlineData("initial state A { on Fire() => A; }", "Fire", "the name of a member every state machine has")]
+    [InlineData("initial state A { on Go() => A; on CanGo() => A; }", "CanGo", "says whether 'Go' can happen")]
+    [InlineData("initial state A { on Go(n) => A; }", "n)", "Give 'n' a type")]
+    [InlineData("initial state A { enter { } enter { } on Go() => A; }", "enter { } on", "already has an 'enter' block")]
     [InlineData("", "S", "has no states")]
+    [InlineData("state A { on Go() => B; } state B;", "S", "doesn't say which state it starts in: mark one 'initial', such as 'initial state A { … }'")]
+    [InlineData("initial state A { on Go() => B; } initial state B;", "initial state B", "already starts in 'A': only one state is 'initial'")]
     public void Mistakes_in_its_shape_are_reported(string body, string at, string message)
     {
         var text = $"statemachine S {{ {body} }}\nfn Main() {{}}";

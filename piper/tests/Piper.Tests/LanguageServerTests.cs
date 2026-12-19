@@ -734,7 +734,7 @@ public sealed class LanguageServerTests : IDisposable
         await File.WriteAllTextAsync(Path.Combine(_directory, "piper.json"), """{ "plugins": ["state-machines", "no-such-plugin"] }""");
         await OpenAsync("""
             statemachine Door {
-                state Closed { on Open() => Opened; }
+                initial state Closed { on Open() => Opened; }
                 state Opened;
             }
             fn Main() { let door = Door(); door.Open(); }

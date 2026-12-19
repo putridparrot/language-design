@@ -421,14 +421,14 @@ let number = await Invoices.Singleton(node).Next();
 
 <h3>State machines</h3>
 
-<p>With <code>"plugins": ["state-machines"]</code>. Each event is a method; an event the current state has no
-transition for throws.</p>
+<p>With <code>"plugins": ["state-machines"]</code>. A machine starts in the state marked <code>initial</code>. Each
+event is a method; an event the current state has no transition for throws.</p>
 
 <pre><code class="lang-piper">
 statemachine Turnstile {
     public mut coins = 0;
 
-    state Locked {
+    initial state Locked {                // where a new Turnstile starts
         on Coin() => Unlocked { coins += 1; }
         on Push() => Locked;
     }
@@ -453,7 +453,7 @@ statemachine Order(id: string, total: decimal) {
     mut paid = 0m;
     public mut tracking = "";
 
-    state Pending {                          // the first state is where a machine starts
+    initial state Pending {                  // where a machine starts: one state is marked initial
         on Pay(amount: decimal) =&gt; Paid if paid + amount &gt;= total { paid += amount; }
         on Pay(amount: decimal) =&gt; Pending { paid += amount; }          // otherwise, still pending
         on Cancel(reason: string) =&gt; Cancelled;

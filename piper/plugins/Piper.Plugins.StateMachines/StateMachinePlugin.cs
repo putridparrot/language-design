@@ -9,8 +9,11 @@ namespace Piper.Plugins.StateMachines;
 /// <param name="Action">The block run as the machine moves; null for none.</param>
 internal sealed record Transition(Token Event, ImmutableArray<ParameterSyntax> Parameters, Token Target, ExpressionSyntax? Guard, BlockExpressionSyntax? Action);
 
+/// <param name="Initial">The `initial` word, on the state where a machine starts; null on the others.</param>
 internal sealed record State(Token Name, BlockExpressionSyntax? Enter, BlockExpressionSyntax? Exit, List<Transition> Transitions)
 {
+    public Token? Initial { get; init; }
+
     public bool IsFinal => Transitions.Count == 0;
 }
 
@@ -27,7 +30,7 @@ internal sealed record StateMachineDeclaration(
 /// <code>
 /// statemachine Order(total: decimal) {
 ///     mut paid = 0m;
-///     state Pending {
+///     initial state Pending {
 ///         on Pay(amount: decimal) => Paid if paid + amount >= total { paid += amount; }
 ///         on Pay(amount: decimal) => Pending { paid += amount; }
 ///         on Cancel() => Cancelled;
@@ -43,8 +46,8 @@ internal sealed record StateMachineDeclaration(
 /// </code>
 /// It's rewritten into ordinary Piper:
 /// <list type="bullet">
-/// <item>an enum of the states, <c>OrderState</c>; the first is where a machine starts, and one without transitions is
-/// final;</item>
+/// <item>an enum of the states, <c>OrderState</c>; the one marked <c>initial</c> is where a machine starts, and one
+/// without transitions is final;</item>
 /// <item>an enum of the events, <c>OrderEvent</c>, with a variant for each, so events can be stored, sent and replayed;</item>
 /// <item>a class, <c>Order</c>, with the machine's data as fields, <c>State</c>, <c>IsFinal</c>, <c>Events</c> (those
 /// the current state has transitions for), a method for each event (<c>Pay</c>), which takes the first of the current
@@ -70,10 +73,11 @@ public sealed class StateMachinePlugin : IPiperPlugin
         {
             Description = "Declares a state machine: a class that moves between named states as events happen to it. " +
                           "Each event is a method (`order.Pay(10m)`), with `CanPay(…)`, `State`, `IsFinal`, `Events`, and `Fire(OrderEvent)` to replay stored events.",
-            Snippet = "statemachine ${1:Order} {\n\tstate ${2:Pending} {\n\t\ton ${3:Pay}() => ${4:Paid};\n\t}\n\tstate ${4:Paid};\n}",
+            Snippet = "statemachine ${1:Order} {\n\tinitial state ${2:Pending} {\n\t\ton ${3:Pay}() => ${4:Paid};\n\t}\n\tstate ${4:Paid};\n}",
             Words = new Dictionary<string, string>
             {
-                ["state"] = "A state. The first is where a machine starts; one with no transitions (`state Done;`) is final.",
+                ["state"] = "A state. The one marked `initial` is where a machine starts; one with no transitions (`state Done;`) is final.",
+                ["initial"] = "Marks the state a machine starts in: `initial state Pending { … }`. Every machine has one.",
                 ["on"] = "A transition: `on Event(…) => Target [if guard] [{ action }]`. An event takes the current state's first " +
                          "transition for it whose guard holds; with none, it throws.",
                 ["enter"] = "Runs when the machine moves into this state from another.",
@@ -84,7 +88,7 @@ public sealed class StateMachinePlugin : IPiperPlugin
     ];
 
     /// <summary>
-    /// Warns about states no chain of transitions reaches from the first, which the machine can never be in. It's a
+    /// Warns about states no chain of transitions reaches from the initial one, which the machine can never be in. It's a
     /// warning, not an error, so a machine can be written a state at a time.
     /// </summary>
     public void Analyze(PluginAnalysis analysis)
@@ -103,7 +107,7 @@ public sealed class StateMachinePlugin : IPiperPlugin
 
     /// <summary>
     /// statemachine = "statemachine" IDENT [ "(" parameters ")" ] "{" { [ "public" ] ( "let" | "mut" ) variableDeclaration | function | state } "}" ;
-    /// state        = "state" IDENT ( ";" | "{" { "enter" block | "exit" block | transition } "}" ) ;
+    /// state        = [ "initial" ] "state" IDENT ( ";" | "{" { "enter" block | "exit" block | transition } "}" ) ;   (* one is "initial" *)
     /// transition   = "on" IDENT "(" [ parameters ] ")" "=>" IDENT [ "if" expression ] ( ";" | block ) ;
     /// Null after errors in its shape, as generating the machine would only add confusing errors about the generated code.
     /// </summary>
@@ -148,14 +152,15 @@ public sealed class StateMachinePlugin : IPiperPlugin
                     valid = false;
                 }
             }
-            else if (p.AtWord("state"))
+            else if (p.AtWord("state") || (p.AtWord("initial") && p.Peek(1) is { Kind: TokenKind.Identifier, Text: "state" }))
             {
+                var initial = p.AtWord("initial") ? p.ReadWord() : null;
                 if (ParseState(p, ref valid) is { } state)
-                    states.Add(state);
+                    states.Add(state with { Initial = initial });
             }
             else
             {
-                p.Report(p.Current.Span, "Expected the machine's data ('let' or 'mut'), a function ('fn') or a state ('state Name { … }').");
+                p.Report(p.Current.Span, "Expected the machine's data ('let' or 'mut'), a function ('fn') or a state ('state Name { … }', or 'initial state Name { … }' where it starts).");
                 valid = false;
                 p.NextToken();
             }
@@ -164,7 +169,7 @@ public sealed class StateMachinePlugin : IPiperPlugin
 
         if (states.Count == 0)
         {
-            p.Report(name.Span, $"State machine '{name.Text}' has no states; add one, such as 'state Idle {{ on Start() => Running; }}'.");
+            p.Report(name.Span, $"State machine '{name.Text}' has no states; add one, such as 'initial state Idle {{ on Start() => Running; }}'.");
             return null;
         }
         return valid && Check(p, name, states) ? new StateMachineDeclaration(name, parameters, data, states, functions) : null;
@@ -276,10 +281,24 @@ public sealed class StateMachinePlugin : IPiperPlugin
         return parameters.ToImmutable();
     }
 
-    /// <summary>The checks on the machine as a whole: its names, its targets, and that each event means one thing.</summary>
+    /// <summary>
+    /// The checks on the machine as a whole: that one state is marked where it starts, its names, its targets, and that
+    /// each event means one thing.
+    /// </summary>
     private static bool Check(PluginParser p, Token name, List<State> states)
     {
         bool valid = true;
+        var initials = states.Where(s => s.Initial is not null).ToList();
+        if (initials.Count == 0)
+        {
+            p.Report(name.Span, $"State machine '{name.Text}' doesn't say which state it starts in: mark one 'initial', such as 'initial state {states[0].Name.Text} {{ … }}'.");
+            valid = false;
+        }
+        foreach (var extra in initials.Skip(1))
+        {
+            p.Report(extra.Initial!.Span, $"State machine '{name.Text}' already starts in '{initials[0].Name.Text}': only one state is 'initial'.");
+            valid = false;
+        }
         var names = new HashSet<string>();
         foreach (var state in states)
         {
@@ -350,12 +369,16 @@ public sealed class StateMachinePlugin : IPiperPlugin
         _ => type.ToString(),
     };
 
-    /// <summary>The states no chain of transitions reaches from the first.</summary>
+    /// <summary>The state marked `initial`, where the machine starts (<see cref="Check"/> made sure there's one).</summary>
+    private static State Initial(List<State> states) => states.First(s => s.Initial is not null);
+
+    /// <summary>The states no chain of transitions reaches from the initial one.</summary>
     private static List<Token> UnreachableStates(List<State> states)
     {
         var byName = states.GroupBy(s => s.Name.Text).ToDictionary(g => g.Key, g => g.First());
-        var reached = new HashSet<string> { states[0].Name.Text };
-        var pending = new Queue<State>([states[0]]);
+        var initial = Initial(states);
+        var reached = new HashSet<string> { initial.Name.Text };
+        var pending = new Queue<State>([initial]);
         while (pending.TryDequeue(out var state))
         {
             foreach (var transition in state.Transitions)
@@ -489,7 +512,7 @@ public sealed class StateMachinePlugin : IPiperPlugin
         var resumeArguments = string.Join(", ", declaration.Parameters.Select(p => p.Name.Text));
 
         var template = $$"""
-            /// The states of a {{machine}}; it starts in {{stateNames[0]}}.
+            /// The states of a {{machine}}; it starts in {{Initial(states).Name.Text}}.
             enum {{stateType}} {
                 {{string.Join(",\n", stateNames)}}
             }
@@ -500,7 +523,7 @@ public sealed class StateMachinePlugin : IPiperPlugin
             }
 
             class {{hole[declaration.Name]}}{{parameters}} {
-                mut __state = {{stateType}}.{{stateNames[0]}};
+                mut __state = {{stateType}}.{{Initial(states).Name.Text}};
 
                 {{string.Join("\n\n", members)}}
 
