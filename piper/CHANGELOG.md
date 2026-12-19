@@ -4,6 +4,9 @@
 
 What an existing program may notice:
 
+- The data-race warning (PIP0387) also covers calling a method of a Piper class that changes it from several threads
+  at once (`Parallel.For(0, n, (i) => { cart.AddItem(i); })`): one that assigns a field, changes a collection a
+  field holds, or calls one that does, outside a `lock`. A class marked `[Shareable]` isn't reported.
 - A `statemachine` marks the state it starts in: `initial state Pending { … }`. One without (before, it started in
   the first state written) is an error saying which to mark; add `initial` to its first state. More than one is an
   error too.

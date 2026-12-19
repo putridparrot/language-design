@@ -225,4 +225,56 @@ public class SharingTests
         Assert.True(run.Success, string.Join("\n", run.Errors));
         Assert.Equal("1000", run.Output.Trim());
     }
+
+    private const string Changing = """
+        using System.Collections.Generic;
+        using System.Threading;
+        using System.Threading.Tasks;
+        using Piper.Runtime;
+
+        class Cart {
+            mut total = 0;
+            let items: List<string> = [];
+            fn Add(item: string) { items.Add(item); }
+            fn Count(n: int) { total += n; }
+            fn AddTwice(item: string) { Add(item); Add(item); }   // changes it through another method
+            fn Total() => int = total;
+            fn Fill() { Parallel.For(0, 10, (i) => { Count(i); }); }
+        }
+        class Safe { let gate = Lock(); mut total = 0; fn Count(n: int) { lock gate { total += n; } } }
+        [Shareable]
+        class Hits { mut count = 0; fn Hit() { Interlocked.Increment(ref count); } }
+
+        """;
+
+    /// <summary>The data-race check knows which of a Piper class's methods change it, from what they do.</summary>
+    [Theory]
+    [InlineData("let cart = Cart(); Parallel.For(0, 10, (i) => { cart.Add($\"{i}\"); });", "'cart' is a Cart, whose Add changes its 'items'")]
+    [InlineData("let cart = Cart(); Parallel.For(0, 10, (i) => { cart.Count(i); });", "'cart' is a Cart, whose Count changes its 'total'")]
+    [InlineData("let cart = Cart(); Parallel.For(0, 10, (i) => { cart.AddTwice(\"x\"); });", "'cart' is a Cart, whose AddTwice changes its 'items'")]
+    [InlineData("let cart = Cart(); Parallel.For(0, 10, (i) => { PrintLine(cart.Total()); });", null)]
+    [InlineData("let cart = Cart(); let gate = Lock(); Parallel.For(0, 10, (i) => { lock gate { cart.Count(i); } });", null)]
+    [InlineData("let safe = Safe(); Parallel.For(0, 10, (i) => { safe.Count(i); });", null)]
+    [InlineData("let hits = Hits(); Parallel.For(0, 10, (i) => { hits.Hit(); });", null)]
+    [InlineData("Parallel.For(0, 10, (i) => { let mine = Cart(); mine.Count(i); });", null)]
+    public void Calling_a_method_that_changes_a_shared_object_on_several_threads_is_a_data_race(string body, string? warning)
+    {
+        var diagnostics = Bind(Changing + $"fn Main() {{ {body} }}").Diagnostics.Where(d => !d.Message.Contains("'this'")).ToList();
+        if (warning is null)
+        {
+            Assert.Empty(diagnostics);
+            return;
+        }
+        var race = Assert.Single(diagnostics);
+        Assert.Equal(("PIP0387", Diagnostics.DiagnosticSeverity.Warning), (race.Code, race.Severity));
+        Assert.Contains(warning, race.Message);
+    }
+
+    [Fact]
+    public void A_method_changing_its_own_object_on_several_threads_is_a_data_race()
+    {
+        var race = Assert.Single(Bind(Changing).Diagnostics);
+        Assert.Equal("PIP0387", race.Code);
+        Assert.Contains("'this' is a Cart, whose Count changes its 'total'", race.Message);
+    }
 }

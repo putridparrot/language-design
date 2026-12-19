@@ -1704,8 +1704,11 @@ Parallel.ForEach(items, item => {
 - **What runs at once:** the body of `Parallel.For`, `Parallel.ForEach` and `Parallel.Invoke` (and the parallel
   plugin's `parallel for`) runs alongside itself. The `Task.Run` lambdas passed together to `Task.WhenAll` or
   `Task.WaitAll` (and the statements of `concurrency { }`) run alongside each other.
-- **What's reported:** assigning a variable or field from outside the lambda, and changing a `List`, `Dictionary`,
-  `HashSet` or other collection from outside it. For a group of tasks, only what another task in the group uses too.
+- **What's reported:** assigning a variable or field from outside the lambda, changing a `List`, `Dictionary`,
+  `HashSet` or other collection from outside it, and calling a method of a Piper class that changes it
+  (`cart.AddItem(n)`). Which methods change their object is inferred: one that assigns a field, changes a collection a
+  field holds, or calls one that does, outside a `lock`. A class marked `[Shareable]` is taken at its word. For a
+  group of tasks, only what another task in the group uses too.
 - **What isn't:** anything inside a `lock`, `Interlocked` calls, what the lambda declares itself, and reading.
 
 **Shared state.** The compiler infers from types what's safe to share between threads, with nothing to write:

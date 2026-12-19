@@ -12,7 +12,10 @@ namespace Piper.Binding;
 /// <item>assigning a variable from outside the lambda (<c>total += n</c>), which loses updates;</item>
 /// <item>assigning a field of an object from outside it (<c>this.count += 1</c>);</item>
 /// <item>changing a List, Dictionary, HashSet or other collection from outside it (<c>names.Add(n)</c>), which
-/// isn't safe on several threads and can corrupt it.</item>
+/// isn't safe on several threads and can corrupt it;</item>
+/// <item>calling a method of a Piper class that changes its object (<c>cart.AddItem(n)</c>), inferred: one that
+/// assigns a field, changes a collection a field holds, or calls one that does, outside a lock. A class marked
+/// <c>[Shareable]</c> is taken at its word.</item>
 /// </list>
 /// What's inside a <c>lock</c> is fine, as is <c>Interlocked</c> (which takes the variable by <c>ref</c>). It's a
 /// warning: the threads may write different parts, or the program may tolerate it, which the compiler can't tell.
@@ -38,14 +41,81 @@ public sealed partial class Binder
 
     private void CheckDataRaces(IEnumerable<BoundFunction> functions)
     {
-        foreach (var function in functions)
+        // Which methods change their object, worked out once, and only if something runs on several threads.
+        var all = functions.ToList();
+        Dictionary<MethodSymbol, string>? changing = null;
+        foreach (var function in all)
         {
             if (function.Symbol.DeclaringFile is not { } file)
                 continue;
             _diagnostics.CurrentSource = file;
             foreach (var (lambda, others) in BoundTreeWalker.DescendantsAndSelf(function.Body).SelectMany(ConcurrentLambdas))
-                CheckConcurrentLambda(lambda, others);
+                CheckConcurrentLambda(lambda, others, changing ??= ChangingMethods(all));
         }
+    }
+
+    /// <summary>
+    /// The instance methods of the program's classes that change their object, each with a field it changes: one that,
+    /// outside a lock, assigns a field, changes a List or other collection a field holds, or calls on the same object a
+    /// method that does (followed until nothing more is found). A class marked <c>[Shareable]</c> says its methods are
+    /// safe however they work, so none of its count.
+    /// </summary>
+    private static Dictionary<MethodSymbol, string> ChangingMethods(IReadOnlyList<BoundFunction> functions)
+    {
+        var changing = new Dictionary<MethodSymbol, string>();
+        var calls = new Dictionary<MethodSymbol, List<MethodSymbol>>();
+        foreach (var function in functions)
+        {
+            if (function.Symbol is not MethodSymbol { IsStatic: false, IsConstructor: false, ContainingType: ClassSymbol owner } method ||
+                Sharing.IsMarkedShareable(owner))
+                continue;
+            var locked = LockedNodes(function.Body);
+            var called = calls[method] = [];
+            foreach (var node in BoundTreeWalker.DescendantsAndSelf(function.Body).Where(n => !locked.Contains(n)))
+            {
+                var field = node switch
+                {
+                    BoundAssignmentExpression { Variable: { Kind: VariableKind.Field, Field: { } assigned } } => assigned,
+                    BoundFieldAssignmentExpression { Target: var target, Field: var assigned } when IsThis(target) => assigned,
+                    BoundClrInvocationExpression { Receiver: { } receiver, Member.Name: var name } when MutatingMethods.Contains(name) => OwnCollection(receiver),
+                    BoundClrAssignmentExpression { Target: BoundIndexExpression { Target: var indexed } } => OwnCollection(indexed),
+                    _ => null,
+                };
+                if (field is not null)
+                    changing.TryAdd(method, field.Name);
+                if (node is BoundMethodCallExpression { Method: { IsStatic: false } callee, Receiver: var on } && (on is null || IsThis(on)))
+                    called.Add(callee);
+            }
+        }
+        for (var found = true; found;)
+        {
+            found = false;
+            foreach (var (method, callees) in calls)
+            {
+                if (!changing.ContainsKey(method) && callees.FirstOrDefault(changing.ContainsKey) is { } callee)
+                {
+                    changing[method] = changing[callee];
+                    found = true;
+                }
+            }
+        }
+        return changing;
+    }
+
+    /// <summary>The instance itself, in its own method: <c>this</c>, written or not.</summary>
+    private static bool IsThis(BoundExpression expression) =>
+        Unwrap(expression) is BoundVariableExpression { Variable.Kind: VariableKind.This };
+
+    /// <summary>A field of the instance holding a collection that isn't safe to change on several threads; null otherwise.</summary>
+    private static FieldSymbol? OwnCollection(BoundExpression expression)
+    {
+        var field = Unwrap(expression) switch
+        {
+            BoundVariableExpression { Variable: { Kind: VariableKind.Field, Field: { } named } } => named,
+            BoundFieldAccessExpression { Target: var target, Field: var accessed } when IsThis(target) => accessed,
+            _ => null,
+        };
+        return field is { Type: ClrTypeSymbol clr } && UnsafeCollections.Contains(clr.Definition.Type) ? field : null;
     }
 
     /// <summary>
@@ -106,7 +176,7 @@ public sealed partial class Binder
         expression is BoundConversionExpression conversion ? Unwrap(conversion.Expression) : expression;
 
     /// <param name="others">The lambdas running alongside it; default if it runs alongside itself (a loop's body).</param>
-    private void CheckConcurrentLambda(BoundLambdaExpression lambda, ImmutableArray<BoundLambdaExpression> others)
+    private void CheckConcurrentLambda(BoundLambdaExpression lambda, ImmutableArray<BoundLambdaExpression> others, Dictionary<MethodSymbol, string> changing)
     {
         // A task in a group races only on what another task in it uses too; a loop's body, on all it changes.
         var elsewhere = others.IsDefault ? null : others.SelectMany(o => BoundTreeWalker.DescendantsAndSelf(o.Body)).ToList();
@@ -146,6 +216,13 @@ public sealed partial class Binder
                     break;
                 case BoundClrAssignmentExpression { Target: BoundIndexExpression { Target: var indexed } } when Shared(indexed, own) is { } collection && UsedElsewhere(collection.Variable):
                     ReportCollection(node, collection);
+                    break;
+                case BoundMethodCallExpression { Receiver: { } receiver, Method: var called } when changing.TryGetValue(called, out var field) &&
+                                                                                                    Unwrap(receiver) is BoundVariableExpression { Variable: var target } &&
+                                                                                                    !own.Contains(target) && UsedElsewhere(target):
+                    Report(node, target.Name,
+                        $"'{target.Name}' is a {target.Type}, whose {called.Name} changes its '{field}', and it's called on several threads at " +
+                        $"once here, so updates can be lost. Use a 'lock' around the call, or have {target.Type} use '{field}' only inside one.");
                     break;
             }
         }

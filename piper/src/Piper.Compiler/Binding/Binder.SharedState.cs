@@ -24,16 +24,7 @@ public sealed partial class Binder
         foreach (var function in functions)
         {
             var constructing = function.Symbol is MethodSymbol { IsConstructor: true } constructor ? constructor.ContainingType.OriginalDefinition : null;
-            var locked = new HashSet<BoundNode>(ReferenceEqualityComparer.Instance);
-            foreach (var @lock in BoundTreeWalker.DescendantsAndSelf(function.Body).OfType<BoundLockStatement>())
-            {
-                var deferred = BoundTreeWalker.DescendantsAndSelf(@lock.Body)
-                    .Select(n => n switch { BoundLambdaExpression lambda => lambda.Body, BoundLocalFunctionStatement local => local.Function.Body, _ => null })
-                    .OfType<BoundNode>()
-                    .SelectMany(BoundTreeWalker.DescendantsAndSelf)
-                    .ToHashSet(ReferenceEqualityComparer.Instance);
-                locked.UnionWith(BoundTreeWalker.DescendantsAndSelf(@lock.Body).Where(n => !deferred.Contains(n)));
-            }
+            var locked = LockedNodes(function.Body);
             foreach (var node in BoundTreeWalker.DescendantsAndSelf(function.Body))
             {
                 // `this.count`, or `count` in the class's own code, which names the field as a variable.
@@ -55,6 +46,25 @@ public sealed partial class Binder
             foreach (var field in @class.Fields.Concat(@class.StaticFields))
                 field.IsGuarded = !field.IsPublic && !field.IsProtected && !unguarded.Contains(field);
         }
+    }
+
+    /// <summary>
+    /// The nodes under <paramref name="body"/> that run holding a lock: inside a <c>lock</c> statement's block, but not in
+    /// a lambda or local function written there, which may run after the lock is let go.
+    /// </summary>
+    private static HashSet<BoundNode> LockedNodes(BoundNode body)
+    {
+        var locked = new HashSet<BoundNode>(ReferenceEqualityComparer.Instance);
+        foreach (var @lock in BoundTreeWalker.DescendantsAndSelf(body).OfType<BoundLockStatement>())
+        {
+            var deferred = BoundTreeWalker.DescendantsAndSelf(@lock.Body)
+                .Select(n => n switch { BoundLambdaExpression lambda => lambda.Body, BoundLocalFunctionStatement local => local.Function.Body, _ => null })
+                .OfType<BoundNode>()
+                .SelectMany(BoundTreeWalker.DescendantsAndSelf)
+                .ToHashSet(ReferenceEqualityComparer.Instance);
+            locked.UnionWith(BoundTreeWalker.DescendantsAndSelf(@lock.Body).Where(n => !deferred.Contains(n)));
+        }
+        return locked;
     }
 
     private void CheckStaticFields(IEnumerable<TypeSymbol> types)
