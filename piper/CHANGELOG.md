@@ -27,6 +27,10 @@ What's new:
 - **`requires` on trait methods**, required ones or ones with a default: `fn Scale(k: double) => Shape requires
   k > 0.0;`. Every implementation checks the trait's conditions, under its own parameter names, however it's called;
   a constant call breaking one is an error (PIP0340) through the trait, a bound or the implementing type.
+- **Constants on traits:** `trait Unit { const Symbol: string; const Scale: double = 1.0; }`. Each implementing type
+  gives its own with a constant in its extend block or class (`extend Metre: Unit { const Symbol = "m"; }`), or takes
+  the default, and generic code reads it through a bound: `T.Symbol`. It's a C# `static abstract` property. Before,
+  a constant in a trait was an error saying traits can't have them; now one without a type is.
 - **Patch types:** `Patch<Issue>` is Issue with each field optional and None unless given (an optional field becomes
   a `T??`, so it can be cleared), for a `PATCH` endpoint's body: `patch "/issues/{id:int}" (id: IssueId, changes:
   Patch<Issue>, …)`. `changes.ApplyTo(issue)` gives `Ok` with the changed record, its `requires` checked again, or

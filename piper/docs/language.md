@@ -69,7 +69,8 @@ requires        = "requires" condition { "," condition } ;    (* condition: an e
 condition       = expression [ "else" expression ] ;           (* else: the message when it fails, a string *)
 enum            = "enum" IDENT [ typeParameters ] "{" [ variant { "," variant } [ "," ] ] "}" ;
 variant         = IDENT [ "(" [ parameters ] ")" { "requires" condition } ] [ "=" STRING ] ;   (* one condition per requires: a comma starts the next variant *)
-trait           = "trait" IDENT [ typeParameters ] [ ":" type { "," type } ] "{" { attributes ( function | property ) } "}" ;   (* ": Named" inherits *)
+trait           = "trait" IDENT [ typeParameters ] [ ":" type { "," type } ] "{" { attributes ( function | property | traitConst ) } "}" ;   (* ": Named" inherits *)
+traitConst      = "const" IDENT ":" type [ "=" expression ] ";" ;   (* each implementing type gives it, or takes the default *)
 extend          = "extend" namedType [ ":" type { "," type } ] "{" { attributes [ "private" ] ( function | [ "static" ] property | const ) } "}" ;
                   (* a trait's or extend block's property has a "get" alone, or a trait's "{ get; set; }" *)
 typeParameters  = "<" typeParameter { "," typeParameter } [ "," ] ">" ;
@@ -393,6 +394,24 @@ extend Circle: Shape {
 - **Properties:** a trait can declare read-only properties, required (`prop Area => double;`) or with a default (`prop Label => string = "shape";`). A record or enum implements them in its `extend` block (`prop Area => double = …;`), a builtin or .NET type likewise, and a class with a property of the same name and type, or a public field or automatic property. They're read like fields, `shape.Area`, also through a bound `T: Shape`. C# sees them as interface properties.
   - **Settable:** `prop Name => string { get; set; }` requires a property that can be set, through the trait (`pet.Name = "Rex"`) or a bound `T: Named`. Only a class can implement one, with a public property of the same type and a public `set` (an automatic property, `{ get; set; }`, or a `public mut` field), since nothing else has somewhere to store the value; a trait can't give one a default for the same reason. `pet.Name += "!"` works through a name; through another expression, which it would evaluate twice, it's an error.
   - **Static:** `static prop Zero => T;` (or with a default, `static prop Label => string = "zeroed";`) is a static abstract (or virtual) property, implemented as static methods are (`static prop Zero => Money = Money(0);`) and read through a bound, `T.Zero`, or on an implementing type, `Money.Zero`. It can only be read.
+- **Constants:** `const Symbol: string;` (or with a default, `const Max: int = 10;`) is a value each implementing type gives with a [constant](#constants) of its own, in its `extend` block or class, or takes the default from: `extend Metre: Unit { const Symbol = "m"; }`. Generic code reads it through a bound, `T.Symbol`, and code that knows the type by its name, `Metre.Symbol`.
+
+  ```piper
+  trait Unit {
+      const Symbol: string;
+      const Scale: double = 1.0;
+  }
+
+  record Kilometre(value: double);
+  extend Kilometre: Unit {
+      const Symbol = "km";
+      const Scale = 1000.0;
+  }
+
+  fn Label<T: Unit>(amount: double) => string = $"{amount}{T.Symbol} = {amount * T.Scale}m";
+  ```
+
+  The trait states the type, since each type gives its own value, and it must be one a constant can have; the default must be a constant. A type that gives none, without a default, doesn't implement the trait (PIP0245), and one of the wrong type is an error (PIP0202). Like a static property, it makes the trait usable only as a bound, not as a value's type (PIP0319), and only a type declared in Piper can give one, since only those can have constants. It's read as the program runs, through the bound, so unlike a constant it can't be a pattern or an attribute argument. In C# it's a `static abstract` (or `static virtual`) property, and the implementing type's constant is its static property.
 - **Traits as types:** a trait is also a type. A `Circle` converts implicitly to `Shape`, and calls through a `Shape` value dispatch dynamically.
 - **Traits as bounds:** a type parameter bound by a trait gets static dispatch.
 - **Using the expected type:** when an `if` or `match` produces different types that all implement the expected trait, the trait is used, e.g. `let s: Shape = if c { circle } else { rect };`.
@@ -1401,7 +1420,8 @@ fn Describe(n: int, limit: int = MaxRetries) => string = match n {
 - **Where:** at the top level, in a class (private unless `public` or `protected`, as fields are, and used through the
   class, `Page.DefaultSize`, or bare inside it), in an extend block of a type declared in Piper (public unless
   `private`, as its methods are: `extend Point { const Max = 100; }` is `Point.Max`, or `Max` in the block; a record's or
-  enum's only place for them), and in a block, which sees it from there on. A trait can't have constants.
+  enum's only place for them), and in a block, which sees it from there on. A trait declares one each implementing type
+  gives ([trait constants](#traits)).
 - **Types:** numbers, `bool`, `char`, `string`, durations (`TimeSpan`) and .NET enums. Not optionals, records or newtypes.
 - **Values:** literals, other constants, .NET constants (`int.MaxValue`) and enum members, `nameof`, casts, and
   operators on those; strings joined with `+` or interpolated from constant strings. Arithmetic is checked, as for any
