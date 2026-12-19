@@ -2467,7 +2467,8 @@ public sealed partial class Binder
         (from is TupleTypeSymbol fromTuple && to is TupleTypeSymbol toTuple && IsTupleConvertible(fromTuple, toTuple)) ||
         // List<(Int, Int)> to List<(a: Int, b: Int)>: tuple names don't matter, at any depth.
         (from.IsValueType && TypeSubstitution.WithoutTupleNames(from) == TypeSubstitution.WithoutTupleNames(to)) ||
-        (from.IsValueType && IsVariantConversion(from, to));
+        (from.IsValueType && IsVariantConversion(from, to)) ||
+        IsErrorSetConversion(from, to);
 
     /// <summary>
     /// .NET variance, as in C#: <c>List&lt;Circle&gt;</c> to <c>IEnumerable&lt;Shape&gt;</c>, <c>Func&lt;Dog&gt;</c> to

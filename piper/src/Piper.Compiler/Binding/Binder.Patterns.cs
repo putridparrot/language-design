@@ -135,6 +135,11 @@ public sealed partial class Binder
                 if (expected.OriginalDefinition is EnumSymbol @enum && @enum.FindVariant(name.Text) is { } variant)
                 {
                     Record(name, variant);
+                    if (expected is ErrorSetSymbol set && !set.Variants.Contains(variant))
+                    {
+                        _diagnostics.ReportVariantNotInErrorSet(syntax.Span, variant, set);
+                        return new BoundWildcardPattern(expected);
+                    }
                     if (variant.Fields.IsEmpty)
                         return new BoundConstructorPattern(variant, [], expected);
                     _diagnostics.ReportPatternArity(syntax.Span, variant.QualifiedName, variant.Fields.Length, 0);
@@ -432,6 +437,12 @@ public sealed partial class Binder
             if (!definition.IsGeneric && CanHold(expected, definition))
                 return (constructor, fields, definition, displayName);
             _diagnostics.ReportPatternTypeMismatch(span, $"A '{displayName}' pattern", expected);
+            return null;
+        }
+        // An error set holds only some of its enum's variants.
+        if (expected is ErrorSetSymbol set && constructor is VariantSymbol held && !set.Variants.Contains(held))
+        {
+            _diagnostics.ReportVariantNotInErrorSet(span, held, set);
             return null;
         }
         return (constructor, fields, expected, displayName);

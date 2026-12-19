@@ -2456,6 +2456,9 @@ public sealed partial class CSharpEmitter
 
         return type switch
         {
+            // An error set is its enum in C#: its values aren't wrapped.
+            ErrorSetSymbol set => TypeName(set.Enum, shadowedNames),
+            InferredErrorSymbol { Resolved: { } resolved } => TypeName(resolved, shadowedNames),
             NamedTypeDefinition or TraitSymbol => Qualify(type),
             TupleTypeSymbol tuple => $"({string.Join(", ", tuple.ElementTypes.Select((e, i) =>
                 tuple.ElementNames[i] is { } name ? $"{TypeName(e, shadowedNames)} {Escape(name)}" : TypeName(e, shadowedNames)))})",

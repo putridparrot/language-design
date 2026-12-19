@@ -846,6 +846,42 @@ fn Compute(a: int, b: int) => Result<int, MathError> {
   `if` that build `Ok(…)` and `Err(…)` (or `Some(…)` and `None`) say it between them:
   `match r { Ok(v) => Ok(v * 2), Err(e) => Err(e) }` is a `Result<int, E>`, though neither arm could say so alone.
 - **No redeclaring:** `Option` and `Result` are built in, so they can't be redeclared. You can extend them with methods, e.g. `extend Option { fn IsNone() => bool = this is None; }`, and make them implement traits.
+- **Error sets:** a function's error can be some of an enum's variants, so its callers handle just the ways it can
+  fail. Write `_`, and the set is worked out from the body: each `Err(…)` it gives back, and each `?`.
+
+  ```piper
+  enum IssueError { NoIssue(id: int), NoProject(id: int), Invalid(detail: string) }
+
+  fn ParseStatus(text: string) => Result<int, _> = match text {      // Result<int, IssueError.Invalid>
+      "open" => Ok(1),
+      _ => Err(IssueError.Invalid($"no status '{text}'")),
+  };
+  fn Act(id: int, text: string) => Result<Issue, _> {               // Result<Issue, IssueError.NoIssue | IssueError.Invalid>
+      let status = ParseStatus(text)?;
+      let issue = Find(id)?;
+      Ok(issue with { status })
+  }
+
+  match ParseStatus(text) {
+      Ok(status) => …,
+      Err(Invalid(detail)) => …,         // exhaustive: Invalid is the only way it fails
+  }
+  ```
+
+  - **Written out:** `Result<Issue, IssueError.NoIssue | IssueError.Invalid>`, in a `Result`'s error only. A set of
+    every variant is the enum.
+  - **`match`** is exhaustive once every variant in the set is handled. A pattern for a variant that isn't in it is an
+    error (PIP0424).
+  - **Widening:** a set converts to its enum, and to a set holding all its variants, so `Result<Issue,
+    IssueError.Invalid>` is a `Result<Issue, IssueError>` wherever one is expected. A function can move to `_` without
+    changing its callers.
+  - **Where `_` goes:** in a function's or method's result, async ones too (`Task<Result<T, _>>`). Not in a `public`
+    one, a library's API, which writes its errors out, as its callers' matches would otherwise change with its body.
+    Not in a local function, or in one that calls itself, directly or through others: those write theirs out (PIP0422).
+  - **A function that never gives back an `Err`** is a warning (PIP0423): it needn't return a `Result`.
+  - **In C#** a set is its enum, so values aren't wrapped, and C# code sees `Result<Issue, IssueError>`.
+  - **Not yet:** sets of errors from different types (`StockError | PaymentError`); write a type they all convert to,
+    such as a trait. A variant isn't a type outside a set.
 - **One runtime:** they're defined once, in the `Piper.Runtime` assembly (as `Piper.Runtime.Option<T>` and `Piper.Runtime.Result<T, E>`), which every compiled Piper program and library references. So Piper libraries can pass them to each other, and C# code can use them too.
 
 ### Transient errors

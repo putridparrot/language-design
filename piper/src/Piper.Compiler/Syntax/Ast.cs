@@ -411,6 +411,12 @@ public sealed record TupleTypeSyntax(TextSpan Span, ImmutableArray<TupleElementT
 /// <summary>One element of a tuple type; <see cref="Name"/> is optional.</summary>
 public sealed record TupleElementTypeSyntax(TextSpan Span, Token? Name, TypeSyntax Type) : SyntaxNode(Span);
 
+/// <summary>
+/// <c>IssueError.Invalid | IssueError.NoIssue</c>: what a function can fail with, written in a type argument (a
+/// <c>Result</c>'s error is the only place the binder accepts it).
+/// </summary>
+public sealed record ErrorSetTypeSyntax(TextSpan Span, ImmutableArray<TypeSyntax> Members) : TypeSyntax(Span);
+
 /// <summary><c>(int, string) => bool</c>: a function type, i.e. the .NET delegate <c>Func</c> (or <c>Action</c> when it returns unit).</summary>
 public sealed record FunctionTypeSyntax(TextSpan Span, ImmutableArray<TypeSyntax> Parameters, TypeSyntax ReturnType) : TypeSyntax(Span);
 

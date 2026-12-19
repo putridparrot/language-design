@@ -1410,6 +1410,24 @@ public sealed partial class Parser
     private bool IsRankSpecifier() =>
         Current.Kind == TokenKind.OpenBracket && Peek(1).Kind is TokenKind.CloseBracket or TokenKind.Comma;
 
+    /// <summary>
+    /// typeArgument = type { "|" type } ;   (* several joined by "|": an error set, as in Result&lt;T, A.X | A.Y&gt; *)
+    /// </summary>
+    private TypeSyntax ParseTypeArgument()
+    {
+        var type = ParseType();
+        if (Current.Kind != TokenKind.Pipe)
+            return type;
+        var members = ImmutableArray.CreateBuilder<TypeSyntax>();
+        members.Add(type);
+        while (Current.Kind == TokenKind.Pipe)
+        {
+            NextToken();
+            members.Add(ParseType());
+        }
+        return new ErrorSetTypeSyntax(TextSpan.FromBounds(type.Span.Start, Previous.Span.End), members.ToImmutable());
+    }
+
     /// <summary>namedType = IDENT [ "&lt;" type { "," type } [ "," ] "&gt;" ] ;</summary>
     private NamedTypeSyntax ParseNamedType()
     {
@@ -1438,7 +1456,7 @@ public sealed partial class Parser
                 return new NamedTypeSyntax(SpanFrom(first), qualifier, name, []);
 
             NextToken();
-            var arguments = ParseSeparatedList(ParseType, TokenKind.Greater);
+            var arguments = ParseSeparatedList(ParseTypeArgument, TokenKind.Greater);
             Expect(TokenKind.Greater);
             return new NamedTypeSyntax(SpanFrom(first), qualifier, name, arguments);
         }

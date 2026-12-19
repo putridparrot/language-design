@@ -564,6 +564,8 @@ public static class Exhaustiveness
     /// <summary>The complete set of constructors for types with finitely many, or null.</summary>
     private static List<object>? AllConstructors(TypeSymbol type) => type.OriginalDefinition switch
     {
+        // An error set: only the variants it holds.
+        EnumSymbol when type is ErrorSetSymbol set => [.. set.Variants],
         EnumSymbol @enum => [.. @enum.Variants],
         RecordSymbol record => [record],
         TupleTypeSymbol tuple => [tuple],

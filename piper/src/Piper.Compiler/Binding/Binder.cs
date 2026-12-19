@@ -429,8 +429,16 @@ public sealed partial class Binder
         BindContracts(types, functions.Concat(methods));
         CheckExposure(types, functions, methods);
 
-        var boundFunctions = functions.Select(BindFunctionBody).OfType<BoundFunction>().ToImmutableArray();
-        var boundMethods = methods.Select(BindFunctionBody).OfType<BoundFunction>().ToImmutableArray();
+        // A function whose result has `_` is bound before its callers, which need the errors worked out from its body.
+        var bodies = new Dictionary<FunctionInfo, BoundFunction?>();
+        foreach (var info in OrderForInferredErrors([.. functions, .. methods]))
+        {
+            var bound = BindFunctionBody(info);
+            ResolveInferredErrors(info.Symbol, bound, info.Syntax);
+            bodies[info] = bound;
+        }
+        var boundFunctions = functions.Select(f => bodies[f]).OfType<BoundFunction>().ToImmutableArray();
+        var boundMethods = methods.Select(m => bodies[m]).OfType<BoundFunction>().ToImmutableArray();
         var boundTests = tests.Select(t => (t.Name, Function: BindFunctionBody(t.Info), Generators: t.Generators.Select(BindFunctionBody).ToList(), t.Simulate))
             .Where(t => t.Function is not null && t.Generators.All(g => g is not null))
             .Select(t => new BoundTest(t.Name, t.Function!) { Generators = [.. t.Generators.Select(g => g!)], Simulate = t.Simulate })
@@ -1566,9 +1574,13 @@ public sealed partial class Binder
         }
 
         // An async function with no return type returns a Task, as a plain one returns unit.
+        // `Result<T, _>` in a function's result: its errors, worked out from the body (see Binder.ErrorSets).
+        _inferredErrorsRefused = RefusesInferredErrors(declaration, containingType, isLocal) ?? (declaration.HasBody ? null : "A function without a body writes its errors out.");
+        _inferredErrorsFor = _inferredErrorsRefused is null ? declaration : null;
         var returnType = declaration.ReturnType is null
             ? declaration.Async is null ? TypeSymbol.Unit : TaskType
             : BindType(declaration.ReturnType);
+        (_inferredErrorsFor, _inferredErrorsRefused) = (null, null);
         _scope = outerScope;
 
         var bodyReturnType = returnType;
@@ -1759,10 +1771,23 @@ public sealed partial class Binder
             return FunctionType(parameters, BindType(function.ReturnType));
         }
 
+        if (syntax is ErrorSetTypeSyntax)
+        {
+            _diagnostics.ReportErrorSet(syntax.Span, "A set of errors ('A | B') goes only in a Result's error, as in 'Result<int, ParseError.Empty | ParseError.TooLong>'.");
+            return TypeSymbol.Error;
+        }
+
         var named = (NamedTypeSyntax)syntax;
         var name = named.Name;
         if (name.IsMissing || named.Qualifier.Any(q => q.IsMissing))
             return TypeSymbol.Error;
+        // A Result's error position binds `_` itself (BindErrorType); anywhere else it's out of place.
+        if (named is { Qualifier.IsEmpty: true, Name.Text: "_", TypeArguments.IsEmpty: true })
+        {
+            _diagnostics.ReportErrorSet(syntax.Span,
+                "'_' stands for the errors a function can give back, worked out from its body: it goes only in a Result's error, in a function's result, as in 'fn Parse(text: string) => Result<int, _>'.");
+            return TypeSymbol.Error;
+        }
 
         var displayName = named.Qualifier.IsEmpty ? name.Text : $"{string.Join(".", named.Qualifier.Select(q => q.Text))}.{name.Text}";
         return BindNamedType(ResolveTypeName(named), name, displayName, named.TypeArguments, syntax.Span, isQualified: !named.Qualifier.IsEmpty);
@@ -1780,7 +1805,9 @@ public sealed partial class Binder
         TextSpan span,
         bool isQualified)
     {
-        var arguments = argumentSyntax.Select(a => BindValueType(a, "type argument")).ToImmutableArray();
+        // A Result's error can be a set (`IssueError.Invalid | IssueError.NoIssue`), or `_` in a function's result.
+        bool isResult = symbol is EnumSymbol { BuiltinKind: BuiltinEnumKind.Result } && argumentSyntax.Length == 2;
+        var arguments = argumentSyntax.Select((a, i) => isResult && i == 1 ? BindErrorType(a) : BindValueType(a, "type argument")).ToImmutableArray();
 
         // `List<Int>`: pick the .NET type with the right number of type parameters.
         if (symbol is ClrTypeGroupSymbol group)

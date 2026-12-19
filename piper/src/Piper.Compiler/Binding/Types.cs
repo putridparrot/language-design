@@ -373,6 +373,65 @@ public sealed class VariantSymbol(string name, EnumSymbol @enum) : Symbol(name)
     public string QualifiedName => $"{Enum.Name}.{Name}";
 }
 
+/// <summary>
+/// Some of an enum's variants, as a <c>Result</c>'s error: <c>IssueError.Invalid | IssueError.NoIssue</c>, what a function
+/// can fail with. Checked in Piper (a <c>match</c> handles just these) and erased in C#, to the enum, so values aren't
+/// wrapped. Its <see cref="OriginalDefinition"/> is the enum, so its variants' patterns resolve as the enum's do.
+/// Interned, so each combination of variants is one object; a set of every variant is the enum itself.
+/// </summary>
+public sealed class ErrorSetSymbol : TypeSymbol
+{
+    private static readonly List<ErrorSetSymbol> Instances = [];
+
+    private ErrorSetSymbol(EnumSymbol @enum, ImmutableArray<VariantSymbol> variants)
+        : base(string.Join(" | ", variants.Select(v => v.QualifiedName)))
+    {
+        Enum = @enum;
+        Variants = variants;
+    }
+
+    public EnumSymbol Enum { get; }
+
+    /// <summary>In the order the enum declares them.</summary>
+    public ImmutableArray<VariantSymbol> Variants { get; }
+
+    public override TypeSymbol OriginalDefinition => Enum;
+
+    /// <summary>The set of <paramref name="variants"/>, all of <paramref name="enum"/>; the enum itself if it's all of them.</summary>
+    public static TypeSymbol Create(EnumSymbol @enum, IEnumerable<VariantSymbol> variants)
+    {
+        var chosen = variants.ToHashSet();
+        var ordered = @enum.Variants.Where(chosen.Contains).ToImmutableArray();
+        if (ordered.Length == @enum.Variants.Length)
+            return @enum;
+        lock (Instances)
+        {
+            var existing = Instances.FirstOrDefault(s => s.Enum == @enum && s.Variants.SequenceEqual(ordered));
+            if (existing is not null)
+                return existing;
+            var created = new ErrorSetSymbol(@enum, ordered);
+            Instances.Add(created);
+            return created;
+        }
+    }
+}
+
+/// <summary>
+/// The <c>_</c> of <c>fn F() =&gt; Result&lt;T, _&gt;</c>: the errors its body can give back, worked out once the body is
+/// bound (<see cref="Resolved"/>). While the body is bound, any error converts to it.
+/// </summary>
+public sealed class InferredErrorSymbol(FunctionDeclarationSyntax declaration) : TypeSymbol("_")
+{
+    public FunctionDeclarationSyntax Declaration { get; } = declaration;
+
+    /// <summary>The set worked out from the body; null until then.</summary>
+    public TypeSymbol? Resolved { get; internal set; }
+
+    public override TypeSymbol OriginalDefinition => Resolved?.OriginalDefinition ?? this;
+
+    public override string ToString() => Resolved?.ToString() ?? "_";
+}
+
 /// <summary>A generic record, enum or trait applied to type arguments, e.g. <c>Option&lt;Int&gt;</c> or <c>Convert&lt;string&gt;</c>.</summary>
 public sealed class ConstructedTypeSymbol(GenericTypeDefinition definition, ImmutableArray<TypeSymbol> arguments)
     : TypeSymbol(definition is EnumSymbol { BuiltinKind: BuiltinEnumKind.Option } ? $"{arguments[0]}?" : $"{definition.Name}<{string.Join(", ", arguments)}>")

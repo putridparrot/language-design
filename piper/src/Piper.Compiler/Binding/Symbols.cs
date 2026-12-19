@@ -227,7 +227,8 @@ public class FunctionSymbol(
     /// <summary>Its `requires` conditions, checked when it's called.</summary>
     public ImmutableArray<BoundContract> Preconditions { get; internal set; } = [];
 
-    public TypeSymbol ReturnType { get; } = returnType;
+    /// <summary>Set again once an inferred error set (<c>Result&lt;T, _&gt;</c>) is worked out from the body.</summary>
+    public TypeSymbol ReturnType { get; internal set; } = returnType;
 
     /// <summary>`async fn`: <see cref="ReturnType"/> is a Task (or ValueTask), and the body awaits.</summary>
     public bool IsAsync { get; init; }
@@ -236,7 +237,7 @@ public class FunctionSymbol(
     /// What the body produces: <see cref="ReturnType"/>, except in an async function, where it's the Task's result
     /// (`int` for `Task<int>`, unit for `Task`).
     /// </summary>
-    public TypeSymbol BodyReturnType { get => field ?? ReturnType; init; }
+    public TypeSymbol BodyReturnType { get => field ?? ReturnType; internal set; }
 
     /// <summary>
     /// For an iterator (a function that `yield`s), the type of what it yields: `int` for `IEnumerable<int>`. Its body

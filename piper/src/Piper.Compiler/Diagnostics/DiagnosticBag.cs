@@ -120,6 +120,15 @@ public sealed class DiagnosticBag : IEnumerable<Diagnostic>
             "or an immutable one, or keep the state in an instance that one thread owns; if it's a class that's safe by " +
             "means the compiler can't see (Interlocked), mark it [Shareable].");
 
+    /// <summary>A mistake in writing what a function can fail with: <c>_</c> or <c>A | B</c> in the wrong place, and so on.</summary>
+    public void ReportErrorSet(TextSpan span, string message) => Error("PIP0422", span, message);
+
+    public void ReportNeverFails(TextSpan span, string function) =>
+        Warning("PIP0423", span, $"'{function}' never gives back an 'Err', so its error set is empty: it needn't return a Result.");
+
+    public void ReportVariantNotInErrorSet(TextSpan span, VariantSymbol variant, TypeSymbol set) =>
+        Error("PIP0424", span, $"'{variant.QualifiedName}' isn't one of the errors here ({set}), so this pattern never matches.");
+
     public void ReportNullCoalescingAssignmentNotOptional(TextSpan span, TypeSymbol type) =>
         Error("PIP0388", span, $"'??=' sets an optional that has no value, but '{type}' isn't optional.");
 

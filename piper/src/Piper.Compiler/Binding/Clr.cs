@@ -339,6 +339,8 @@ public static class ClrTypes
     {
         if (BuiltinTypes.TryGetValue(type, out var builtin))
             return builtin;
+        if (type is InferredErrorSymbol { Resolved: { } resolved })
+            return ToClr(resolved);
         if (type is TupleTypeSymbol tuple)
         {
             var elements = tuple.ElementTypes.Select(ToClr).ToArray();
