@@ -378,12 +378,45 @@ async fn Main() {
   <li><strong>Membership</strong> is <code>memory</code> (nodes in one process, for tests), <code>static</code> (a list
     of seed nodes), or, with the <code>data</code> plugin, leases in a database the nodes share (<code>sqlite</code>,
     <code>sqlserver</code> or <code>postgres</code>), so no node needs a list of the others.</li>
-  <li><strong>Singletons:</strong> <code>Scheduler.HostSingleton(node.Cluster, …)</code> on every node, and
-    <code>Scheduler.Singleton(node)</code> from any, run one actor of a kind in the whole cluster: a scheduler or
-    coordinator, which covers most needs for leader election.</li>
   <li><strong>Not exact during a split:</strong> while nodes disagree on the members, two may each start an actor.
     A persisted actor's store refuses the second writer, so its events are never written twice. An actor that isn't
     persisted has no such guard.</li>
+</ul>
+
+<h3>Singletons: one actor in the whole cluster</h3>
+
+<p>Some things should happen in exactly one place: a scheduler, a coordinator, or a sequence of invoice numbers that
+mustn't repeat. A <em>singleton</em> is one actor of a kind in the whole cluster. Every node hosts it, and the
+cluster runs it on one of them. Code on any node reaches it the same way. This covers most needs for leader
+election, without writing it yourself.</p>
+
+<pre><code class="lang-piper">
+actor Invoices(series: string) persisted by series {
+    mut last = 0;
+    event Issued(number: int) { last = number; }
+    on Next() =&gt; int { emit Issued(last + 1); last }
+}
+
+// On every node, after joining the cluster (as above):
+Invoices.HostSingleton(node.Cluster, (n, name) =&gt; Invoices.Spawn(n, name, store, "invoices"));
+
+// From any node: the one sequence, wherever it's running.
+let number = await Invoices.Singleton(node).Next();
+</code></pre>
+
+<ul>
+  <li><strong>It starts at once</strong> on its owner, without waiting for a message, and is started again if it
+    stops or its node goes.</li>
+  <li><strong>It moves without overlapping.</strong> When the owner changes, a node asks the others to let the
+    singleton go before starting it, and waits for one that's still handling a message. A message sent meanwhile is
+    retried until its timeout.</li>
+  <li><strong>Persist it</strong> if its state matters. On a shared event store, a singleton that moves carries on
+    from its events: two nodes asking at once still get invoices 1 to 6, one each, and the next is 7 after the node
+    running it has gone.</li>
+  <li><strong>Not exact during a split:</strong> nodes that can't reach each other may each run one. A persisted
+    singleton's store refuses the second writer; give anything else it does a guard of its own (a lease, an
+    idempotency key).</li>
+  <li>A kind is hosted either as a singleton or by key (<code>HostInCluster</code>), not both.</li>
 </ul>
 
 <h3>State machines</h3>
