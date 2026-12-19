@@ -519,8 +519,58 @@ fn Sum(n: int) =&gt; long {
 }
 </code></pre>
 
-<p><code>[Timeout(2s)]</code>, <code>[CircuitBreaker]</code> and <code>[Bulkhead]</code> work the same way, and
-<code>[Notify]</code> implements <code>INotifyPropertyChanged</code> on a class for data binding.</p>
+<p><strong>Calling something that can be slow or down.</strong> Decorators stack, with the first written outermost,
+so this retries an attempt that was refused or timed out, counts each timeout as a failure, and times each attempt
+on its own:</p>
+
+<pre><code class="lang-piper">
+[Retry(3, 200ms)]               // outermost: try again
+[CircuitBreaker(5, 30s)]        // 5 failures in a row: refuse calls at once for 30 s
+[Timeout(2s)]                   // innermost: each attempt waits at most 2 s
+async fn Quote(sku: string) =&gt; Task&lt;decimal&gt; { … }
+</code></pre>
+
+<ul>
+  <li><strong><code>[Timeout]</code></strong> throws a <code>TimeoutException</code> ("Quote took more than 2 s.") to
+    the caller of an async function that's taking too long.</li>
+  <li><strong><code>[CircuitBreaker]</code></strong> stops calling something that keeps failing, throwing a
+    <code>CircuitOpenException</code> at once instead, so it isn't waited on or loaded further. After the open time, one
+    call is let through to try again.</li>
+  <li><strong><code>[Bulkhead(10, 20)]</code></strong> lets at most 10 calls run at once and 20 more wait, refusing
+    the rest, so one slow dependency can't take every thread or connection.</li>
+</ul>
+
+<p><strong>Errors as values.</strong> On a function returning a <code>Result</code>, <code>[Retry]</code> also tries
+again on an <code>Err</code> that's marked <code>[Transient]</code>, and gives any other error back at once, since
+trying again would fail the same way:</p>
+
+<pre><code class="lang-piper">
+enum FetchError { [Transient] Timeout, [Transient] Unavailable, NotFound }
+
+[Retry(3, 200ms)]
+async fn Fetch(id: string) =&gt; Task&lt;Result&lt;Page, FetchError&gt;&gt; { … }   // Unavailable, then Ok: Ok. NotFound: at once.
+</code></pre>
+
+<p><strong>Data binding.</strong> <code>[Notify]</code> on a class implements <code>INotifyPropertyChanged</code>, for
+WPF and Avalonia, as C# gets from a source generator. <code>[Command]</code> on a method adds an
+<code>ICommand</code> for a button to bind to:</p>
+
+<pre><code class="lang-piper">
+[Notify]
+class Person(first: string, last: string) {
+    prop First: string { get; set; } = first;       // setting it raises PropertyChanged for First…
+    prop Last: string { get; set; } = last;
+    prop FullName =&gt; string = $"{First} {Last}";    // …and for FullName, which uses it
+
+    fn CanSave() =&gt; bool = First != "" &amp;&amp; Last != "";
+    [Command]
+    fn Save() { … }                                 // SaveCommand, enabled while CanSave() holds
+}
+</code></pre>
+
+<p>Setting a property to the value it already has raises nothing, and the command tells its button when
+<code>CanSave</code> may have changed. To write a decorator of your own, see
+<a href="#writing-your-own">Writing your own</a>.</p>
 
 <h3>Configuration and databases</h3>
 
