@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Piper.Binding;
 using Piper.Plugins;
 using Piper.Syntax;
 
@@ -83,13 +84,13 @@ public sealed class RemoteActorPlugin : IPiperPlugin
         var (fields, _) = ActorSyntax.Messages(analysis);
         foreach (var (file, syntax, field) in fields)
         {
-            if (ActorSyntax.MutablePart(field.Type, handles: [], traitsAreOpaque: true) is { } part)
+            if (analysis.Sharing(field.Type, SharingLevel.Data) is { } part)
                 analysis.ReportWarning(file, syntax.Span,
                     $"'{field.Name}' holds a {part}, which can't be sent to another process as data, or could change after it's sent. " +
                     "Send records, enums, Piper's builtin types or immutable .NET types; for another actor, send its name.");
         }
         CheckShapes(analysis);
-        ActorSyntax.CheckPolicies(analysis, traitsAreOpaque: true);
+        ActorSyntax.CheckPolicies(analysis, SharingLevel.Data);
     }
 
     /// <summary>

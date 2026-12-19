@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using Piper.Binding;
 using Piper.Plugins;
-using Piper.Plugins.Actors;
 using Piper.Syntax;
 using Piper.Text;
 
@@ -234,7 +233,7 @@ public sealed class MessagingPlugin : IPiperPlugin
                     continue;
                 foreach (var field in record.Fields)
                 {
-                    if (ActorSyntax.MutablePart(field.Type, [], traitsAreOpaque: true) is { } part)
+                    if (analysis.Sharing(field.Type, SharingLevel.Data) is { } part)
                         analysis.ReportError(expansion.File, message.Name.Span,
                             $"{message.Name.Text}'s '{field.Name}' holds a {part}, which can't cross to another service as data, or could change after it's sent. " +
                             "Send records, enums, Piper's builtin types and immutable collections (ImmutableList).");

@@ -100,15 +100,6 @@ internal static class ActorSyntax
 
     private static readonly string[] Policies = ["resume", "rollback", "restart", "stop"];
 
-    /// <summary>.NET types whose values can't change, which messages may carry.</summary>
-    private static readonly HashSet<Type> ImmutableClrTypes =
-    [
-        typeof(DateTime), typeof(DateTimeOffset), typeof(DateOnly), typeof(TimeOnly), typeof(TimeSpan), typeof(Guid),
-        typeof(Uri), typeof(Version), typeof(System.Numerics.BigInteger), typeof(Half), typeof(Int128), typeof(UInt128),
-        typeof(Nullable<>), typeof(KeyValuePair<,>), typeof(Tuple<>), typeof(Tuple<,>), typeof(Tuple<,,>), typeof(Tuple<,,,>),
-        typeof(ValueTuple<>), typeof(ValueTuple<,>), typeof(ValueTuple<,,>), typeof(ValueTuple<,,,>), typeof(ValueTuple<,,,,>),
-    ];
-
     /// <summary>
     /// actor   = "actor" IDENT [ "(" parameters ")" ] "{" { ( "let" | "mut" ) variableDeclaration | function | handler } "}" ;
     /// handler = "on" IDENT "(" [ parameters ] ")" [ "=>" type ] block ;
@@ -782,8 +773,9 @@ internal static class ActorSyntax
     /// <c>rollback</c> and <c>restart</c> put the state back by keeping its values, which only works if they're
     /// immutable: a <c>List</c> kept is the same list, changed. So each state variable's type must be immutable
     /// throughout (records, enums, Piper's builtin types, immutable collections), checked once types are known.
+    /// <paramref name="level"/> is immutable in one process, and data when the state may be read back in another.
     /// </summary>
-    public static void CheckPolicies(PluginAnalysis analysis, bool traitsAreOpaque)
+    public static void CheckPolicies(PluginAnalysis analysis, SharingLevel level)
     {
         foreach (var expansion in analysis.Expansions)
         {
@@ -796,7 +788,7 @@ internal static class ActorSyntax
             foreach (var declaration in BoundTreeWalker.DescendantsAndSelf(spawn.Body).OfType<BoundVariableDeclaration>())
             {
                 if (!data.State.Contains(declaration.Variable.Name) ||
-                    MutablePart(declaration.Variable.Type, [], traitsAreOpaque) is not { } part)
+                    analysis.Sharing(declaration.Variable.Type, level) is not { } part)
                     continue;
                 var (span, why, instead) = data.Persisted
                     ? (data.Name.Span, $"{data.Name.Text} is persisted, so its state changes only through events and is put back when a handler fails", "")
@@ -874,31 +866,6 @@ internal static class ActorSyntax
             where !field.Second.Name.StartsWith("__", StringComparison.Ordinal)
             select (expansion.File, field.First, field.Second);
         return (fields, handles);
-    }
-
-    /// <summary>
-    /// The part of <paramref name="type"/> that can change, or null if it's immutable throughout: records, enums, Piper's
-    /// builtin types, immutable .NET types and <paramref name="handles"/> are. A trait is too, unless
-    /// <paramref name="traitsAreOpaque"/>: across machines a value is sent as data, and a trait says nothing about that.
-    /// </summary>
-    public static string? MutablePart(TypeSymbol type, HashSet<TypeSymbol> handles, bool traitsAreOpaque, HashSet<TypeSymbol>? seen = null)
-    {
-        seen ??= [];
-        if (type == TypeSymbol.Error || TypeSymbol.Builtins.Contains(type) || type is TypeParameterSymbol ||
-            (type.IsTrait && !traitsAreOpaque) || handles.Contains(type.OriginalDefinition) || !seen.Add(type))
-            return null;
-
-        var parts = type.OriginalDefinition switch
-        {
-            RecordSymbol record => record.Fields.Select(f => f.Type),
-            EnumSymbol @enum => @enum.Variants.SelectMany(v => v.Fields).Select(f => f.Type),
-            ClrTypeSymbol { Type: var clr } when clr.IsPrimitive || clr.IsEnum || ImmutableClrTypes.Contains(clr) ||
-                                                 clr.Namespace == "System.Collections.Immutable" => [],
-            _ => null,
-        };
-        return parts is null
-            ? type.ToString()
-            : parts.Concat(type.TypeArguments).Select(part => MutablePart(part, handles, traitsAreOpaque, seen)).FirstOrDefault(part => part is not null);
     }
 }
 

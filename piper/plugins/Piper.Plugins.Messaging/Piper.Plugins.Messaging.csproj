@@ -18,8 +18,6 @@
     <!-- What the code the plugin writes calls (IPiperPlugin.References): built first, and copied beside the plugin. -->
     <ProjectReference Include="..\Piper.Messaging\Piper.Messaging.csproj" ReferenceOutputAssembly="false" />
     <None Include="..\Piper.Messaging\bin\runtime\Piper.Messaging.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
-    <!-- Which types are data that can cross a process: the actor plugins' check, shared. -->
-    <Compile Include="..\Piper.Plugins.Actors\ActorSyntax.cs" Link="ActorSyntax.cs" />
   </ItemGroup>
 
 </Project>

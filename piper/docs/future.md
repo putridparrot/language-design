@@ -393,7 +393,8 @@ a local alias in the body, `scope.Token`, and passing the scope to a function ar
 
 ### What can cross between threads: a design
 
-**Status:** proposed. Nothing is built yet beyond the separate checks below, which this would bring together.
+**Status:** step 1 is built: the model is `Piper.Binding.Sharing`, which the actor, remote-actor and messaging
+plugins ask through `PluginAnalysis.Sharing`. Steps 2 to 5 are proposed.
 
 **Before.** Five checks each ask, in their own way, whether a value is safe to share:
 
@@ -505,9 +506,9 @@ every generic bound, and it warns rather than refuses at thread boundaries.
 
 **In order:**
 
-1. **One model in the compiler,** exposed to plugins (`PluginAnalysis.Sharing(type)`, giving shareable, data, or
-   neither with the part that isn't). The actor, remote-actor and messaging plugins move to it, and `MutablePart`
-   goes. Nothing reported changes yet, except where the lists disagreed today.
+1. **One model in the compiler,** exposed to plugins (`PluginAnalysis.Sharing(type, level)`, giving the part that
+   isn't immutable, shareable or data, or none). The actor, remote-actor and messaging plugins move to it, and
+   `MutablePart` goes. Nothing reported changes yet. **Done.**
 2. **The new places:** singletons, `static mut` fields, and workflows' inputs, signals and results.
 3. **Classes guarded by `lock`,** inferred, and `[Shareable]`.
 4. **The data-race check learning what changes a Piper class,** from the model, in place of its method list.

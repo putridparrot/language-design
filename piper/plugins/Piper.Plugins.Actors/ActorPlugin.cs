@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Piper.Binding;
 using Piper.Plugins;
 using Piper.Syntax;
 
@@ -57,11 +58,11 @@ public sealed class ActorPlugin : IPiperPlugin
         var (fields, handles) = ActorSyntax.Messages(analysis);
         foreach (var (file, syntax, field) in fields)
         {
-            if (ActorSyntax.MutablePart(field.Type, handles, traitsAreOpaque: false) is { } mutable)
+            if (analysis.Sharing(field.Type, SharingLevel.Shareable, handles) is { } mutable)
                 analysis.ReportWarning(file, syntax.Span,
                     $"'{field.Name}' holds a {mutable}, which the sender and the actor could both change at once. Send something immutable instead, such as a record or an ImmutableList.");
         }
-        ActorSyntax.CheckPolicies(analysis, traitsAreOpaque: false);
+        ActorSyntax.CheckPolicies(analysis, SharingLevel.Immutable);
         ActorSyntax.CheckEventShapes(analysis);
     }
 

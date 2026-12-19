@@ -49,6 +49,14 @@ public sealed class PluginAnalysis
     /// <summary>Each use of this plugin's keywords, in source order.</summary>
     public ImmutableArray<PluginExpansion> Expansions { get; }
 
+    /// <summary>
+    /// The part of <paramref name="type"/> that isn't <paramref name="level"/> (shareable between threads, data to
+    /// send between processes, or immutable), named for a message, or null if all of it is: the compiler's one
+    /// model of sharing, <see cref="Binding.Sharing"/>, so a plugin's checks answer as the compiler's do.
+    /// </summary>
+    public string? Sharing(TypeSymbol type, SharingLevel level, IReadOnlySet<TypeSymbol>? alsoShareable = null) =>
+        Binding.Sharing.Check(type, level, alsoShareable);
+
     /// <summary>Whether <see cref="CheckWireShape"/> only checks, or records the shape too.</summary>
     public WireShapeMode ShapeMode { get; init; } = WireShapeMode.Check;
 

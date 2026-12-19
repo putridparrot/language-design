@@ -24,6 +24,10 @@ What an existing program may notice:
 
 What's new:
 
+- **One model of sharing** in the compiler, `Piper.Binding.Sharing`: whether a type is immutable, shareable between
+  threads, or data to send between processes, and the part that isn't. Plugins ask it through
+  `PluginAnalysis.Sharing(type, level)`; the actor, remote-actor and messaging plugins' message and state checks now do,
+  reporting just what they did. The first step of [what can cross between threads](docs/future.md).
 - **`requires` on trait methods**, required ones or ones with a default: `fn Scale(k: double) => Shape requires
   k > 0.0;`. Every implementation checks the trait's conditions, under its own parameter names, however it's called;
   a constant call breaking one is an error (PIP0340) through the trait, a bound or the implementing type.
