@@ -51,6 +51,7 @@ them too.
   argument (attributes can't hold a TimeSpan).
 - ~~**`using` on an Option**~~ (found writing the actor tracing test), done: `using let span = source.StartActivity("x");` (an `Activity?`) disposes it if there is one, as C#'s `using` skips a null.
 - **Spans:** `Span<T>` and `ReadOnlySpan<T>` (and ref structs generally), so APIs such as `AsSpan` and span overloads can be called. They can't be captured by lambdas or live across `await`, as in C#.
+  Designed below: [spans](#spans-a-design).
 - ~~**Namespace-qualified variants in patterns**~~, done: `Library.Loans.LoanError.UnknownBook(code)`, and records
   (`Geometry.Point(x, y)`) and constants (`Shop.Limits.Max`) the same way.
 - ~~**Explicit attribute targets** (`[return: …]`), and `[Obsolete]` warnings for using an obsolete enum variant.~~,
@@ -892,6 +893,61 @@ A test whose shape has changed skips its saved cases, rather than reading old ch
    something fails. `--prune` removes what can't be replayed.
 3. **Simulated tests too:** a `simulate` test without parameters fails with a seed, which is saved in the same file
    and tried first.
+
+### Spans: a design
+
+**Status:** designed; not started.
+
+**Before.** A .NET member whose signature mentions a ref struct (`Span<T>`, `ReadOnlySpan<T>`, `Utf8JsonReader`) is
+invisible to Piper: the compiler's view of .NET drops it, so `"12,34".AsSpan()` is "No overload of 'AsSpan' accepts
+arguments (string)", and `int.Parse(span)`, `SHA256.HashData(bytes, destination)`, `string.Create`,
+`MemoryExtensions` and System.IO.Pipelines can't be called. Newer .NET APIs often come only in span form.
+
+**The idea:** spans as C# has them, with C#'s rules, reported by Piper rather than left for the generated C# to fail:
+
+```piper
+let text = "12,34";
+let comma = text.IndexOf(',');
+let first = int.Parse(text.AsSpan()[..<comma]);      // a slice: no string copied
+mut total = 0;
+for b in Encoding.UTF8.GetBytes(text).AsSpan() { total += b; }
+fn Sum(values: ReadOnlySpan<int>) => int { mut s = 0; for v in values { s += v; } s }
+Sum([1, 2, 3].ToArray())                             // an array is a span (as C# 14's conversions)
+```
+
+- **What works:** a ref struct as a `let` or `mut` local, a parameter, a function's result, and an argument to or
+  result from .NET; `Length`, indexing (reading, and writing a `Span<T>`'s items: `span[0] = 1`), slicing with
+  Piper's ranges (`span[1..3]`, already allowed for anything with `Slice(int, int)`), `for x in span`, and the
+  members .NET gives (`IndexOf`, `SequenceEqual`, `ToArray`, `CopyTo`). A `ref` result (`Span<T>`'s indexer) is read
+  as its value.
+- **What's an error,** as in C# (one new diagnostic, saying which rule):
+  - captured by a lambda or local function, or used in a `defer`;
+  - in an `async fn`, used after an `await` that follows where it was made;
+  - in an iterator (`yield`);
+  - a field of a record, class or enum variant, or a `prop`;
+  - a type argument: `List<Span<int>>`, `Task<…>`, a tuple's element, or an Option (`Span<int>?`);
+  - converted to `object` or a trait (it can't be boxed): `PrintLine(span)` and `$"{span}"` among them.
+- **Conversions** (C# 14's first-class spans): an array to `Span<T>` or `ReadOnlySpan<T>`, `Span<T>` to
+  `ReadOnlySpan<T>`, and a `string` to `ReadOnlySpan<char>`. See the questions.
+
+**Steps:**
+
+1. Ref structs in the compiler's view of .NET; `ref` results read as values; locals, parameters, results, indexing,
+   slicing and `for`; the conversions.
+2. The checks, as Piper errors.
+3. Docs, and a sample (parsing a CSV line without copying).
+
+**Not now:** `stackalloc`, `scoped`, `ref` locals and fields, declaring ref structs in Piper, and generic methods
+whose type parameter `allows ref struct`.
+
+**Decided:**
+
+1. **All of C# 14's conversions:** an array to either span, `Span<T>` to `ReadOnlySpan<T>`, and a `string` to
+   `ReadOnlySpan<char>`. Overload resolution prefers an exact match, so `int.Parse(text)` still takes the string.
+2. **Piper's functions take and return spans,** as C#'s do, under the same rules.
+3. **`==` on spans is an error,** saying to write `a.SequenceEqual(b)`: C#'s `==` asks whether two spans are the same
+   memory, which equal contents needn't be.
+4. **Every ref struct,** not only spans: the rules are about ref structs, so `Utf8JsonReader` and the like come too.
 
 ## Production web and services
 
