@@ -50,6 +50,48 @@ public static class BoundTreeWalker
         }
     }
 
+    /// <summary>
+    /// The nodes directly under <paramref name="node"/>, in the order its type declares them (for most nodes, the order
+    /// they're evaluated in), with lists and tuples opened up; a local function gives its body.
+    /// </summary>
+    public static IEnumerable<BoundNode> Children(BoundNode node)
+    {
+        foreach (var property in Properties.GetOrAdd(node.GetType(), ChildProperties))
+        {
+            foreach (var child in Flatten(property.GetValue(node)))
+                yield return child;
+        }
+
+        static IEnumerable<BoundNode> Flatten(object? value)
+        {
+            switch (value)
+            {
+                case BoundNode bound:
+                    yield return bound;
+                    break;
+                case BoundFunction function:
+                    yield return function.Body;
+                    break;
+                case ITuple tuple:
+                    for (int i = 0; i < tuple.Length; i++)
+                    {
+                        foreach (var item in Flatten(tuple[i]))
+                            yield return item;
+                    }
+                    break;
+                case IEnumerable when value.GetType().GetProperty("IsDefault")?.GetValue(value) is true:
+                    break;
+                case IEnumerable items and not string:
+                    foreach (var element in items)
+                    {
+                        foreach (var item in Flatten(element))
+                            yield return item;
+                    }
+                    break;
+            }
+        }
+    }
+
     /// <summary>Whether a lambda or local function under <paramref name="node"/> uses <paramref name="variable"/>, so captures it.</summary>
     public static bool IsCapturedIn(VariableSymbol variable, BoundNode node) =>
         DescendantsAndSelf(node)

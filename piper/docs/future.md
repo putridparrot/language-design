@@ -532,9 +532,11 @@ every generic bound, and it warns rather than refuses at thread boundaries.
 
 ### Typestate from state machines: a design
 
-**Status:** step 1 is built (see [`statemachine`](plugins.md#statemachine-state-machines)): the classes, the
-outcomes, `New` and `Now`, and the run-time check. Each event is split into `__TryX`, which the views call and which
-says whether a transition was taken, and `X`, which throws when none was, so a view runs each guard once.
+**Status:** steps 1 and 2 are built (see [`statemachine`](plugins.md#statemachine-state-machines)): the classes,
+the outcomes, `New` and `Now`, the run-time check, and the warning for an out-of-date view. Each event is split into
+`__TryX`, which the views call and which says whether a transition was taken, and `X`, which throws when none was, so
+a view runs each guard once. The warning's flow analysis is the plugin's own (`StaleViews`), over the bound tree,
+with `BoundTreeWalker.Children` added to the compiler for it.
 
 **Before.** A `statemachine` checks its events at run time. `order.Ship("x")` on a pending order compiles, then
 throws `Order can't Ship while Pending`. The order of a protocol (pay, then ship; open, then bid, then close) is
@@ -582,8 +584,11 @@ has moved on. Without linear types that can't be prevented, only caught:
 
 - **At run time** (step 1): each method of a view first checks that the machine is still in the view's state, and
   otherwise throws `This OrderPending is out of date: the Order is Paid now`.
-- **At compile time** (step 2): a view in a local variable that's used after an event was called on it is a warning.
-  The check is by flow, as definite assignment is: a view passed to a function, or kept in a field, isn't followed.
+- **At compile time** (step 2): calling an event on a view in a local variable, parameter or pattern variable after
+  an earlier event was called on it is a warning. Only events, as reading `Machine` or calling `CanX` on an
+  out-of-date view doesn't throw. The check is by flow, as definite assignment is, through branches, loops, `return`,
+  `break` and `throw`, and reassigning a `mut` view makes it current again. A view passed to a function, kept in a
+  field, or used in a lambda isn't followed.
 
 **Steps:**
 
@@ -597,12 +602,10 @@ members.
 
 **Open questions:**
 
-1. **The order of transitions.** An event takes the first transition whose guard holds, as `match` takes its first
-   arm whose guard holds. It's the one place a machine's meaning depends on the order it's written in. The choice is
-   between keeping it as `match` does, which is familiar, or requiring that guards for the same event and state can't
-   both hold. That can't be checked in general, so it would be "at most one guard per event and state, plus an
-   unguarded fallback". Proposed: keep it as `match`, which Piper and C# already teach. Typestate doesn't depend on
-   the answer, as the outcome type lists every target either way.
+1. ~~**The order of transitions.**~~ Decided: an event takes the first transition whose guard holds, as `match` takes
+   its first arm whose guard holds, which Piper and C# already teach. It's the one exception to never depending on
+   the order things are written in. Requiring guards that can't both hold can't be checked in general. Typestate
+   doesn't depend on it, as the outcome type lists every target either way.
 2. **Typed views in actors and persistence.** An actor holds the `Order`, and `Now` gives the typed view for one
    message. Proposed: nothing more, unless an app needs it.
 

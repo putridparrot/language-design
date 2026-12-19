@@ -2422,15 +2422,20 @@ pending.Ship("TRK-1");                       // error: OrderPending has no Ship
 - **`order.Now`** gives a machine whose state isn't known (one in an actor, or resumed) as an enum of every state:
   `match order.Now { OrderNow.Paid(paid) => paid.Ship(code), _ => … }`.
 - **A view that's out of date:** after `let paid = pending.Pay(30m)`, `pending` still wraps the machine, which has
-  moved on. Each method of a view first checks that the machine is still in its state, and otherwise throws `This
-  OrderPending is out of date: the Order is Paid now`.
+  moved on.
+  - Calling another event on it is a warning, followed by flow: one on another branch, after a `return`, or on a
+    `mut` view given the event's result (`state = state.Pay(10m)`) isn't reported. A view passed to a function, kept
+    in a field or used in a lambda isn't followed.
+  - At run time, each method of a view first checks that the machine is still in its state, and otherwise throws
+    `This OrderPending is out of date: the Order is Paid now`.
 
 The untyped `Order` stays as it was, and both can be used on the same machine.
 
 How it behaves:
 
-- **Choosing a transition:** an event takes the current state's first transition for it whose guard holds. If there's
-  none, it throws an `InvalidOperationException` (`Order can't Ship while Pending`).
+- **Choosing a transition:** an event takes the current state's first transition for it whose guard holds, tried top
+  to bottom as a `match`'s arms are. If there's none, it throws an `InvalidOperationException` (`Order can't Ship
+  while Pending`).
 - **Order:** the old state's `exit` block runs, then the transition's action, then the machine moves, then the new
   state's `enter` block runs. `exit` and `enter` run only when the state changes, so a transition back to its own state
   (`on Pay(…) => Pending`) runs only its action.
@@ -2445,7 +2450,8 @@ How it behaves:
     `Machine`, or `CanX` when there's an `X`)
   - a state called `State`, `Event` or `Now`, whose view would clash with a generated type (`OrderState`)
   - untyped parameters, a second `enter` or `exit` in a state, and a machine with no states
-- **Analysis:** a warning for a state that no chain of transitions reaches from the initial one.
+- **Analysis:** warnings for a state that no chain of transitions reaches from the initial one, and for an event
+  called on a typed view that's out of date.
 
 ### Packages and frameworks for plugins
 

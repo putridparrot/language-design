@@ -113,6 +113,7 @@ public sealed class StateMachinePlugin : IPiperPlugin
                     analysis.ReportWarning(expansion.File, state.Span, $"No transition reaches '{state.Text}', so the machine can never be in it.");
             }
         }
+        StaleViews.Check(analysis, [.. analysis.Expansions.Select(e => e.Data).OfType<Typestate>()]);
     }
 
     /// <summary>
@@ -734,6 +735,10 @@ public sealed class StateMachinePlugin : IPiperPlugin
             result = result.Replace(@class, withFunctions);
             @class = withFunctions;
         }
+        // Each state's view, with the events that move the machine on, for the check that a view isn't used after one.
+        p.Data = new Typestate(machine, states.ToDictionary(
+            s => machine + s.Name.Text,
+            s => (IReadOnlySet<string>)s.Transitions.Select(t => t.Event.Text).ToHashSet(StringComparer.Ordinal)));
         var unreachable = UnreachableStates(states);
         if (unreachable.Count > 0)
             Unreachable.AddOrUpdate(@class, unreachable);

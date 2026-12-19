@@ -572,7 +572,7 @@ Based on what you've built, here are principles I'd suggest:
 | **Type suffix `=>` over prefix** | `fn Foo() => int` not `int fn Foo()` | New async/effect syntax |
 | **Attributes for metadata** | `[...]` | Avoid keyword bloat |
 | **Implicit over explicit** (when safe) | `let x = 5` (type inferred) | Context threading, error handling |
-| **Never by position** | `initial state Pending { … }`, not "the first state written" | Plugin syntax, defaults: meaning never depends on the order things are written in; mark it, and require the mark |
+| **Never by position** | `initial state Pending { … }`, not "the first state written" | Plugin syntax, defaults: meaning never depends on the order things are written in; mark it, and require the mark. The one exception is guards tried top to bottom, as `match` arms are (a state machine's transitions too) |
 | **Expressions over statements** | `if/match` are expressions | Resource acquisition, compensation |
 | **Conciseness** | `...record` not `spread(record)` | Built-in operator for new features |
 | **Consistency with .NET** | `TimeSpan`, `Task<T>` | Duration literals, async patterns |

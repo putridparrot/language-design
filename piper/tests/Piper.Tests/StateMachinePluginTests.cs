@@ -262,12 +262,14 @@ public class StateMachinePluginTests
     [Fact]
     public void A_view_kept_after_its_machine_moved_on_throws_and_Now_gives_the_current_one()
     {
+        // Through a function, which the warning for an out-of-date view doesn't follow.
         var output = Run(Door + """
+            fn Knock(view: DoorClosed) { let _ = view.Knock(); }
             fn Main() {
                 let closed = Door.New("front");
                 let _ = closed.Open();
                 try {
-                    let _ = closed.Knock();
+                    Knock(closed);
                 } catch (e: System.InvalidOperationException) {
                     PrintLine(e.Message);
                 }
@@ -285,6 +287,48 @@ public class StateMachinePluginTests
         Assert.Equal(
             "exit Closed\naction Open\nenter Opened\nThis DoorClosed is out of date: the Door is Opened now\nenter Closed\nunlocked\nClosed\n",
             output);
+    }
+
+    /// <summary>
+    /// A view an event was called on is out of date: another event on it is a warning, followed by flow, so one on
+    /// another branch, after a `return`, or on a view made again isn't.
+    /// </summary>
+    [Theory]
+    [InlineData("let c = Door.New(\"a\"); let _ = c.Open(); let _ = c.Knock();", "c.Knock()")]
+    [InlineData("let c = Door.New(\"a\"); if flag { let _ = c.Open(); } let _ = c.Knock();", "c.Knock()")]
+    [InlineData("let c = Door.New(\"a\"); for i in 0..<2 { let _ = c.Knock(); }", "c.Knock()")]
+    [InlineData("let c = Door.New(\"a\"); while flag { if flag { let _ = c.Open(); break; } } let _ = c.Knock();", "c.Knock()")]
+    [InlineData("let c = Door.New(\"a\"); if flag { let _ = c.Open(); } else { let _ = c.Knock(); }", null)]
+    [InlineData("let c = Door.New(\"a\"); if flag { let _ = c.Open(); return; } let _ = c.Knock();", null)]
+    [InlineData("mut c = Door.New(\"a\"); c = c.Knock(); c = c.Knock();", null)]
+    [InlineData("for i in 0..<2 { let d = Door.New(\"a\"); let _ = d.Open(); }", null)]
+    [InlineData("let c = Door.New(\"a\"); let _ = c.Open(); PrintLine($\"{c.Machine.State} {c.CanLock(1)}\");", null)]
+    [InlineData("""
+        match Door.New("a").Lock(1) {
+            DoorClosedOrLocked.Locked(l) => { let _ = l.Unlock(42); },
+            DoorClosedOrLocked.Closed(x) => { let _ = x.Open(); },
+        }
+        """, null)]
+    public void An_event_on_a_view_an_earlier_event_moved_on_is_a_warning(string body, string? at)
+    {
+        var text = Door + $$"""
+            fn Use(flag: bool) {
+                {{body}}
+            }
+            fn Main() { Use(false); }
+            """;
+        var result = Compile(text);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        var stale = result.Diagnostics.Where(d => d.Message.Contains("out of date")).ToList();
+        if (at is null)
+        {
+            Assert.Empty(stale);
+            return;
+        }
+        var warning = Assert.Single(stale);
+        Assert.Equal("PIP0505", warning.Code);
+        Assert.Equal(text.IndexOf(at, StringComparison.Ordinal), warning.Span.Start);
+        Assert.Contains("which moves the Door on, so this throws", warning.Message);
     }
 
     [Fact]

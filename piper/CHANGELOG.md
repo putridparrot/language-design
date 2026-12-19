@@ -7,7 +7,8 @@ What an existing program may notice:
 - A `statemachine` also generates its typestate: a class for each state (`OrderPaid`) with only that state's events,
   each returning the state it ends in or an enum of those it can (`OrderPaidOrPending`), plus `Order.New(…)` and
   `order.Now`. A program with its own type named like one of these (`OrderPaid`) gets a duplicate-type error, and
-  events called `New`, `Now` or `Machine`, or states called `State`, `Event` or `Now`, are now errors.
+  events called `New`, `Now` or `Machine`, or states called `State`, `Event` or `Now`, are now errors. Calling an
+  event on a typed view after an earlier event moved its machine on is a warning, as it would throw.
 - **A remote actor's message field that can't be sent as data is now an error** (PIP0503), not a warning: a
   `List`, an array, a trait, another actor's handle, or a record holding one. Such a message failed the first time
   it was sent, every time; now the program doesn't compile. Send records, enums, builtin types or immutable
