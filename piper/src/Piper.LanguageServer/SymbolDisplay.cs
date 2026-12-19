@@ -61,13 +61,12 @@ public static class SymbolDisplay
         var parameters = string.Join(", ", function.Parameters.Select(p => $"{p.Name}: {p.Type}{(p.Default is { } d ? $" = {d.Text}" : "")}"));
         var result = function.ReturnType == TypeSymbol.Unit ? "" : $" => {function.ReturnType}";
         if (function is MethodSymbol { IsOperator: true })
-            return $"{modifiers}operator {function.Name}({parameters}){result}{Requires(function.Preconditions)}{Requires(function.Postconditions, "ensures")}";
-        return $"{modifiers}fn {owner}{function.Name}{TypeParameters(function.TypeParameters)}({parameters}){result}{Requires(function.Preconditions)}{Requires(function.Postconditions, "ensures")}";
+            return $"{modifiers}operator {function.Name}({parameters}){result}{Requires(function.Preconditions)}";
+        return $"{modifiers}fn {owner}{function.Name}{TypeParameters(function.TypeParameters)}({parameters}){result}{Requires(function.Preconditions)}";
     }
 
-    /// <summary>A function's or record's `requires` clauses (or a function's `ensures`), one per line.</summary>
-    private static string Requires(IEnumerable<BoundContract> contracts, string keyword = "requires") =>
-        string.Concat(contracts.Select(c => $"\n    {keyword} {c.Text}"));
+    /// <summary>A function's or record's `requires` clauses, one per line.</summary>
+    private static string Requires(IEnumerable<BoundContract> contracts) => string.Concat(contracts.Select(c => $"\n    requires {c.Text}"));
 
     private static string Trait(TraitSymbol trait)
     {

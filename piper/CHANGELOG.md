@@ -27,12 +27,6 @@ What's new:
 - **`requires` on trait methods**, required ones or ones with a default: `fn Scale(k: double) => Shape requires
   k > 0.0;`. Every implementation checks the trait's conditions, under its own parameter names, however it's called;
   a constant call breaking one is an error (PIP0340) through the trait, a bound or the implementing type.
-- **Postconditions:** `ensures` clauses after a function's `requires` state what it promises, about its `result` and
-  the state it leaves: `fn Abs(x: int) => int ensures result >= 0 = …`. They're checked at every return (including
-  `?`'s early ones and an async function's), and a broken one throws a `PiperPostconditionException`, an
-  `InvalidOperationException`, with the message from `else "…"` if there is one. A trait method's hold for every
-  implementation. `ensures` is a keyword only there. `old(expression)` in one is the value when the function started
-  (`ensures count == old(count) + n`), worked out after its `requires` are checked, and shown when the check fails.
 - **Patch types:** `Patch<Issue>` is Issue with each field optional and None unless given (an optional field becomes
   a `T??`, so it can be cleared), for a `PATCH` endpoint's body: `patch "/issues/{id:int}" (id: IssueId, changes:
   Patch<Issue>, …)`. `changes.ApplyTo(issue)` gives `Ok` with the changed record, its `requires` checked again, or

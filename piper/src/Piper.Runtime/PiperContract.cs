@@ -13,24 +13,6 @@ public static class PiperContract
     }
 
     /// <summary>
-    /// A function's postcondition, checked as it returns: the function, not its caller, got something wrong, so it's an
-    /// <see cref="InvalidOperationException"/>.
-    /// </summary>
-    /// <param name="values">The values of the result and parameters the condition mentions, as <c>result = -1, x = 2</c>.</param>
-    public static void Ensure(bool condition, string text, string values)
-    {
-        if (!condition)
-            throw new PiperPostconditionException(Message("Postcondition", text, values), Message("Postcondition", text, values));
-    }
-
-    /// <summary>A postcondition with a message of its own: <c>ensures result.Count &gt; 0 else "No lots were found."</c>.</summary>
-    public static void Ensure(bool condition, string text, string values, Func<string> message)
-    {
-        if (!condition)
-            throw new PiperPostconditionException(message(), Message("Postcondition", text, values));
-    }
-
-    /// <summary>
     /// A record's invariant, checked as it's constructed. Returns <paramref name="value"/> (the first field's), so the
     /// check can be its property's initializer.
     /// </summary>
@@ -107,16 +89,6 @@ public sealed class PiperContractException(string message, string? field, string
     public string? Field => ParamName;
 
     /// <summary>What failed: <c>Invariant failed: price &gt; 0 (price = -1)</c>.</summary>
-    public string Condition { get; } = condition;
-}
-
-/// <summary>
-/// An <c>ensures</c> that failed: the function broke its own promise about what it returns or leaves behind. Its
-/// <see cref="Exception.Message"/> is the condition's message, if it has one, and <see cref="Condition"/> what failed.
-/// </summary>
-public sealed class PiperPostconditionException(string message, string condition) : InvalidOperationException(message)
-{
-    /// <summary>What failed: <c>Postcondition failed: result &gt;= 0 (result = -1)</c>.</summary>
     public string Condition { get; } = condition;
 }
 

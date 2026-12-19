@@ -1106,12 +1106,6 @@ public sealed record BoundContract(BoundExpression Condition, string Text, Immut
     /// for a trait method's condition checked by an implementation, whose parameters may be named differently.
     /// </summary>
     public ImmutableArray<string> MentionedNames { get => field.IsDefault ? [.. Mentioned.Select(v => v.Name)] : field; init; }
-
-    /// <summary>
-    /// An <c>ensures</c>'s <c>old(…)</c> values: each a variable the condition reads, set to its expression when the
-    /// function starts (after its <c>requires</c> are checked).
-    /// </summary>
-    public ImmutableArray<(VariableSymbol Variable, BoundExpression Value)> Olds { get; init; } = [];
 }
 
 /// <summary>A hole of an interpolated string with C#'s alignment and format: <c>{price,10:C}</c>.</summary>

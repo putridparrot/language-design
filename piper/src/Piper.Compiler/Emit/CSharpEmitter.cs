@@ -2192,10 +2192,6 @@ public sealed partial class CSharpEmitter
             return $"global::Piper.Runtime.PiperContract.Require({Arguments(call.Arguments[..4])}, () => {Expr(call.Arguments[4], AssignmentPrecedence)})";
         if (call.Function == BuiltinFunctions.Require)
             return $"global::Piper.Runtime.PiperContract.Require({Arguments(call.Arguments)})";
-        if (call.Function == BuiltinFunctions.Ensure && call.Arguments.Length == 4)
-            return $"global::Piper.Runtime.PiperContract.Ensure({Arguments(call.Arguments[..3])}, () => {Expr(call.Arguments[3], AssignmentPrecedence)})";
-        if (call.Function == BuiltinFunctions.Ensure)
-            return $"global::Piper.Runtime.PiperContract.Ensure({Arguments(call.Arguments)})";
         if (call.Function == BuiltinFunctions.AssertEqual)
             return $"global::Piper.Runtime.PiperAssert.Equal{TypeArgumentList(call.TypeArguments)}({Arguments(call.Arguments)})";
         return $"{FunctionName(call.Function)}{TypeArgumentList(call.TypeArguments)}({Arguments(call.Arguments, call.ArgumentNames)})";

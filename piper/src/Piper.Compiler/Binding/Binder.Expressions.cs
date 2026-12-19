@@ -998,21 +998,6 @@ public sealed partial class Binder
     {
         if (BindEventRaise(syntax) is { } raise)
             return raise;
-        // `old(count)` in an `ensures`: what it was when the function started. A keyword only there.
-        if (syntax.Callee is NameExpressionSyntax { Identifier.Text: "old", TypeArguments.IsEmpty: true } oldName)
-        {
-            if (_olds is not null && syntax.Arguments.Length == 1)
-                return BindOld(syntax);
-            // Unless the program has an `old` of its own.
-            if (_scope.Lookup("old") is null)
-            {
-                BindArgumentsForDiagnostics(syntax.Arguments);
-                _diagnostics.ReportInvalidRequires(oldName.Span, _olds is null
-                    ? "old(…), a value from when the function started, can only be used in an 'ensures' clause."
-                    : "old(…) takes one value: the expression whose value at the start to compare with.");
-                return new BoundErrorExpression();
-            }
-        }
         switch (syntax.Callee)
         {
             case MemberAccessExpressionSyntax member when ResolveContainer(member.Target) is { } container:

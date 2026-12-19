@@ -121,12 +121,6 @@ public sealed record FunctionDeclarationSyntax(
     /// <summary>The conditions of its `requires` clauses: preconditions on the arguments, checked when it's called.</summary>
     public ImmutableArray<ExpressionSyntax> Requires { get; init; } = [];
 
-    /// <summary>
-    /// The conditions of its `ensures` clauses: postconditions on what it returns (named `result`) and the state it
-    /// leaves, checked whenever it returns.
-    /// </summary>
-    public ImmutableArray<ExpressionSyntax> Ensures { get; init; } = [];
-
     /// <summary>The body contains `yield`, so (as in C#) the function is an iterator.</summary>
     public bool IsIterator { get; init; }
 

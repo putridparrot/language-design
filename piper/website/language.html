@@ -782,17 +782,6 @@ extend Circle: Shape {
 }
 </code></pre>
 
-<p><code>ensures</code> is the other half: what a function promises about what it returns, called <code>result</code>,
-or the state it leaves. It's checked wherever the function returns, and a broken one is the function's own fault, so it
-throws an <code>InvalidOperationException</code> rather than blaming the caller. <code>old(…)</code> is a value as it was
-when the function started.</p>
-
-<pre><code class="lang-piper">
-fn Abs(x: int) => int ensures result >= 0 = if x &lt; 0 { -x } else { x };
-
-fn Add(n: int) ensures count == old(count) + n { count += n; }
-</code></pre>
-
 <h2>Testing</h2>
 
 <p>Tests are part of the language. Write them next to the code as <code>test</code> blocks and run them with

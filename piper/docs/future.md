@@ -57,9 +57,10 @@ them too.
   obsolete variant were already reported; the enum's generated `Name`, `Values` and `Parse` no longer are.
 - **More contracts:** ~~`requires` on trait methods (implementations must not demand more than the trait does)~~,
   done (see [Preconditions and invariants](language.md#preconditions-and-invariants)): every implementation checks
-  the trait's, and one of its own is PIP0415. ~~Postconditions (`ensures result >= 0`)~~, done: checked at every
-  return, inherited from a trait's method. ~~`old(expression)` in an `ensures`~~, done: the value when the function
-  started (`ensures count == old(count) + n`). ~~Invariants on enum variants~~, done: `Circle(radius: double) requires radius > 0.0`.
+  the trait's, and one of its own is PIP0415. ~~Invariants on enum variants~~, done: `Circle(radius: double) requires radius > 0.0`.
+  Postconditions (`ensures result >= 0`, with Eiffel's `old(expression)`) were built and then taken out: no app or
+  sample used them, and as runtime checks at every return they cost a keyword and many rules for what a test does.
+  Revisit only if property tests want them as a ready-made oracle (for all inputs meeting `requires`, check `ensures`).
 - ~~**Obsolete warnings for setting obsolete .NET properties and subscribing to obsolete events**~~, done: and a
   getter or setter obsolete on its own is reported where it's used. ~~Attributes on Piper's own events~~, done: on
   the event, or `[field: …]` on its delegate field, so they can be obsolete too.
@@ -221,7 +222,7 @@ The alternatives are counting steps and working out the value (`for k in 0..<(n 
 
 1. **A `by` clause:** `for i in 0..<n by 2`, `for i in 10..0 by -1`. Proposed. It reads as it runs, keeps Piper's
    one shape of `for`, and compiles to the C# loop a C# programmer would write. `by` would be a keyword only there,
-   as `ensures` is only after a signature.
+   as `prop`, `get` and `set` are only in a type.
 2. **A C#-style three-part `for`:** `for (mut i = 0; i < n; i += 2)`. The most familiar to C# programmers, and Piper
    usually follows C# where it can. But it would be a second `for` beside `for … in`, and it brings back what a range
    rules out: an end tested on every pass, and a counter changeable in the body. Where C# and Piper's own
