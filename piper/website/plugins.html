@@ -594,7 +594,9 @@ database Shop {                                   // an EF Core DbContext, with 
 }
 
 async fn Main() {
-    let settings = StoreFrom(ConfigurationManager());
+    let configuration = ConfigurationManager();
+    configuration.AddJsonFile("appsettings.json", optional: true).AddEnvironmentVariables();
+    let settings = StoreFrom(configuration);         // throws, listing every problem
     using let shop = Shop(DbContextOptionsBuilder&lt;Shop&gt;().UseSqlite(settings.connection).Options);
     await shop.Database.OpenConnectionAsync();
     await shop.Database.EnsureCreatedAsync();
@@ -611,6 +613,51 @@ async fn Main() {
     PrintLine(await shop.Orders.Query(sql$"select * from Orders where customer = {name}").CountAsync());
 }
 </code></pre>
+
+<p><strong>Configuration is checked when it's read.</strong> A <code>config</code> is a record, with each field
+required, optional or given a default, and checked against its <code>requires</code>. Every problem is reported at
+once, each with its key, rather than one at a time as the program trips over them:</p>
+
+<pre><code class="lang-piper">
+config Smtp from "Smtp" {
+    host: string;                                   // required
+    port: int = 587 requires port &gt; 0 &amp;&amp; port &lt; 65536;
+    user: string?;                                  // optional: None when absent
+    secret password: string;                        // prints as ***
+}
+
+match LoadSmtp(configuration) {
+    Ok(smtp) =&gt; PrintLine(smtp),                    // Smtp { host = mail.example, port = 587, user = None, password = *** }
+    Err(problems) =&gt; PrintLine(string.Join("\n", problems)),
+}
+// Smtp__Port=abc:  Smtp:port: "abc" isn't a valid int
+// Smtp__Port=0:    Smtp: Invariant failed: port &gt; 0 &amp;&amp; port &lt; 65536 (port = 0)
+// nothing set:     Smtp:host is missing, Smtp:password is missing
+</code></pre>
+
+<p><strong>The database is configuration too.</strong> In a server or host, one clause registers the database on
+the provider the configuration names, so the same program runs on a SQLite file on a laptop and on PostgreSQL in a
+cloud:</p>
+
+<pre><code class="lang-piper">
+// Database__Provider=sqlite (or sqlserver, postgres), Database__Connection=…
+host Node {
+    database db: Shop from "Database" migrate;     // registered per scope; migrations applied as it starts
+}
+</code></pre>
+
+<ul>
+  <li><strong>SQL is checked as it compiles</strong>, against the database's tables, with no database to connect
+    to: a misspelled column is an error (<code>'Orders' has no column 'custmer'</code>), pointing into the string, and
+    so is a hole whose type doesn't suit its column.</li>
+  <li><strong>The database's shape is recorded</strong> in <code>Shop.schema.json</code>, to check in. A change that
+    would break the release still running beside the new one, such as a new required column, is an error that says
+    how to do it safely: add the column as optional first, and make it required once every instance writes it.</li>
+  <li><strong>Migrations are SQL scripts</strong>, written for you and checked in: <code>piper db migrate</code>
+    writes the next one for each provider the program has, <code>piper db status</code> shows which a database has had,
+    and <code>migrate</code> on the clause (or <code>piper db migrate --apply</code> as a deploy step) applies them, each
+    once.</li>
+</ul>
 
 <h3>Command-line options</h3>
 
