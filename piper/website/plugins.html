@@ -127,6 +127,7 @@ packages and assemblies) aren't loaded until you trust the workspace. Bundled pl
   <tr><td><code>args</code></td><td>Command-line options</td></tr>
   <tr><td><code>actors</code></td><td><code>actor</code>: private state, one message at a time, tells and asks, optionally persisted as events</td></tr>
   <tr><td><code>remote-actors</code></td><td>The same <code>actor</code> syntax across processes and machines</td></tr>
+  <tr><td><code>proto-actor</code></td><td>A Proto.Actor (gRPC) transport for remote actors</td></tr>
   <tr><td><code>messaging</code></td><td>Commands and events between services, with an in-memory transport and an outbox</td></tr>
   <tr><td><code>rabbitmq</code></td><td>A RabbitMQ transport for messaging</td></tr>
   <tr><td><code>workflows</code></td><td><code>workflow</code>, <code>activity</code> and <code>timer</code>: durable workflows replayed from their history</td></tr>
@@ -215,6 +216,55 @@ async fn Main() {
     PrintLine(await account.Withdraw(50m));
 }
 </code></pre>
+
+<h3>Actors across machines, and choosing a transport</h3>
+
+<p>With <code>"plugins": ["remote-actors"]</code> instead, the same <code>actor</code> declarations run on nodes that
+other processes and machines can reach. Each node sends its messages over a <em>transport</em>. Piper has its own:
+HTTP/2, and an in-memory one for tests. If you'd rather use something else, a plugin can add another transport, and
+the program picks one by configuration, so its code doesn't change.</p>
+
+<p>The <code>proto-actor</code> plugin is one: it carries the messages over
+<a href="https://proto.actor">Proto.Actor</a>'s gRPC remoting. List it beside <code>remote-actors</code>, and it brings
+in the Proto.Actor packages. A program without it has none.</p>
+
+<pre><code class="lang-piper">
+// piper.json: { "plugins": ["remote-actors", "proto-actor", "hosting"] }
+// appsettings.json, or the environment (Actors__Provider=proto, Actors__Host, Actors__Port):
+//   "Actors": { "Provider": "proto", "Host": "10.0.0.5", "Port": "8000" }
+using Microsoft.Extensions.DependencyInjection;
+using Piper.Actors.Remote;
+
+actor Account(owner: string, opening: decimal) {
+    mut balance = opening;
+    on Deposit(amount: decimal) { balance += amount; }
+    on Balance() =&gt; decimal { balance }
+}
+
+host Node {
+    provider transport: IActorTransport from "Actors";   // proto, http or memory: whatever's configured
+}
+
+async fn Main() {
+    let node = await PiperNode.StartAsync(Node().Services.GetRequiredService&lt;IActorTransport&gt;());
+    Account.Spawn(node, "ada", "Ada", 100m);              // host an actor here, under a name…
+    // …and elsewhere: Account.Connect(node, "10.0.0.5:8000", "ada").Deposit(25m);
+}
+</code></pre>
+
+<p>Or choose it in code: <code>PiperNode.StartAsync(ProtoActorTransport("10.0.0.5", 8000))</code>, with
+<code>using Piper.Actors.Proto;</code>.</p>
+
+<ul>
+  <li><strong>Only the transport changes.</strong> Proto.Actor carries the bytes; the actors stay Piper's. Mailboxes,
+    asks, failure policies, persistence and tracing behave the same on every transport, so you can switch between
+    them without touching the actors.</li>
+  <li><strong>With nothing configured</strong> the program gets the in-memory transport, so it runs locally, and in
+    tests, with no network setup.</li>
+  <li><strong>Your own transport</strong> is a .NET class implementing <code>IActorTransport</code> (start, send,
+    dispose), registered under a name by a plugin's provider, as <code>proto-actor</code> does. Messaging works the
+    same way: the <code>rabbitmq</code> plugin is a transport for it.</li>
+</ul>
 
 <h3>State machines</h3>
 
