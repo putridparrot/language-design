@@ -1,0 +1,5 @@
+{
+  // A form's submission as a state machine, with the state machines plugin, which comes with piper:
+  // `piper run samples/form-submission`, and `piper test samples/form-submission` for its tests.
+  "plugins": ["state-machines"]
+}

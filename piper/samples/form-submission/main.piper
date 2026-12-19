@@ -1,0 +1,87 @@
+// A form's submission as a state machine: the Piper form of the hand-written kind common in JavaScript, where states
+// and events are string constants and a `transition(event)` method checks each pair with an `if`. Here the machine is
+// declared, and the state machines plugin generates the rest: a `FormState` and a `FormEvent` enum, a method for each
+// event, `State`, `CanFire` and `Fire`. See docs/plugins.md, and samples/state-machines for guards and actions.
+
+statemachine Form {
+    initial state Idle {
+        on Submit() => Submitting;
+    }
+    state Submitting {
+        on Succeed() => Succeeded;
+        on Fail() => Failed;
+    }
+    state Failed {
+        on Retry() => Submitting;
+    }
+    state Succeeded;
+}
+
+/// Fires the event if the form's state allows it; otherwise warns and says it didn't, as the JavaScript's `transition`
+/// does. (An event method called in a state that doesn't allow it throws instead.)
+fn Transition(form: Form, event: FormEvent) => bool {
+    if !form.CanFire(event) {
+        PrintLine($"Invalid transition: {event} in state {form.State}");
+        return false;
+    }
+    form.Fire(event);
+    true
+}
+
+fn Main() {
+    let form = Form();
+    PrintLine(form.State);                                  // Idle
+
+    form.Submit();
+    PrintLine(form.State);                                  // Submitting
+
+    form.Succeed();
+    PrintLine(form.State);                                  // Succeeded
+
+    PrintLine(Transition(form, FormEvent.Retry));           // Invalid transition: Retry in state Succeeded, then False
+
+    // A failure, retried until it goes through.
+    let retried = Form();
+    for event in [FormEvent.Submit, FormEvent.Fail, FormEvent.Retry, FormEvent.Succeed] {
+        Transition(retried, event);
+    }
+    PrintLine($"after a retry: {retried.State}, finished: {retried.IsFinal}");
+
+    Typed();
+}
+
+// The same machine, typed: each state is a type with only its events, so retrying a form that hasn't failed doesn't
+// compile. Submitting can end in either state, so `Succeed` and `Fail` are on FormSubmitting, and each says where it
+// ends.
+fn Typed() {
+    let idle = Form.New();                                  // a FormIdle
+    let submitting = idle.Submit();                         // a FormSubmitting
+    // submitting.Retry();                                  // error: FormSubmitting has no method 'Retry'
+    let failed = submitting.Fail();                         // a FormFailed
+    let done = failed.Retry().Succeed();                    // a FormSucceeded: final, so it has no events
+    PrintLine($"typed: {done.Machine.State}");
+}
+
+test "a form goes from idle to succeeded through submitting" {
+    let form = Form();
+    form.Submit();
+    form.Succeed();
+    AssertEqual(FormState.Succeeded, form.State);
+    Assert(form.IsFinal);
+}
+
+test "a failed form can be retried, and only a failed one" {
+    let form = Form();
+    Assert(!Transition(form, FormEvent.Retry));
+    Assert(Transition(form, FormEvent.Submit));
+    Assert(Transition(form, FormEvent.Fail));
+    AssertEqual(FormState.Failed, form.State);
+    Assert(Transition(form, FormEvent.Retry));
+    AssertEqual(FormState.Submitting, form.State);
+}
+
+test "an invalid transition changes nothing" {
+    let form = Form();
+    Assert(!Transition(form, FormEvent.Succeed));
+    AssertEqual(FormState.Idle, form.State);
+}
