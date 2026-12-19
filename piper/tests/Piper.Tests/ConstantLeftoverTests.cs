@@ -117,9 +117,10 @@ public class ConstantLeftoverTests
     }
 
     [Fact]
-    public void A_trait_or_dotnet_type_cant_have_constants()
+    public void A_trait_constant_needs_a_type_and_a_dotnet_type_cant_have_constants()
     {
-        Assert.Contains(Compilation.Compile("trait T { const M = 1; }").Diagnostics, d => d.Message.Contains("A trait can't declare constants"));
+        // Each implementing type gives a trait's constant, so it's declared with its type rather than inferred from a value.
+        Assert.Contains(Compilation.Compile("trait T { const M = 1; }").Diagnostics, d => d.Message.Contains("A trait's constant is given by each implementing type, so it needs a type"));
         Assert.Contains(Compilation.Compile("extend int { const M = 1; }").Diagnostics, d => d.Message.Contains("Only a type declared in Piper"));
     }
 }

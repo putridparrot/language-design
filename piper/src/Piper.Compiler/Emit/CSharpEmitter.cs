@@ -311,9 +311,16 @@ public sealed partial class CSharpEmitter
     /// </summary>
     private void EmitExtendConstants(NamedTypeDefinition type)
     {
-        foreach (var constant in type.Constants.Where(c => c.IsPublic && c.Value is not null))
+        foreach (var constant in type.Constants.Where(c => c.IsPublic && c.Value is not null && !GivesTraitConstant(type, c)))
             EmitConstant(constant, "public");
     }
+
+    /// <summary>
+    /// Whether <paramref name="constant"/> gives a trait's constant, so it's written as the static property implementing
+    /// it (<c>public static string Symbol =&gt; "m";</c>), which C# names as it would the constant.
+    /// </summary>
+    private static bool GivesTraitConstant(NamedTypeDefinition type, ConstantSymbol constant) =>
+        type.Methods.Any(m => m.Declaration is { IsTraitConstant: true } getter && getter.AccessorOf == constant.Name);
 
     /// <summary>Writes <paramref name="body"/> inside a <c>namespace</c> block (none for the global namespace).</summary>
     private void InNamespace(NamespaceSymbol @namespace, Action body)
@@ -639,7 +646,7 @@ public sealed partial class CSharpEmitter
         var firstStored = @class.Fields.FirstOrDefault(f => f.Initializer is not null);
         if (checks.Length > 0 && firstStored is null)
             _writer.WriteLine($"private readonly bool __PiperInvariants = {checks};");
-        var constants = @class.Constants.Where(c => c.IsPublic || c.IsProtected).ToList();
+        var constants = @class.Constants.Where(c => (c.IsPublic || c.IsProtected) && !GivesTraitConstant(@class, c)).ToList();
         foreach (var constant in constants)
             EmitConstant(constant, constant.IsPublic ? "public" : "protected");
         // What stores a value first (fields and automatic properties), static ones first, in order: C# runs their

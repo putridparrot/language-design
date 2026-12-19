@@ -154,7 +154,7 @@ public sealed partial class Binder
         if (bound.Type == TypeSymbol.Error || type == TypeSymbol.Error)
             return;
         bool isEnum = type is ClrTypeSymbol { Type.IsEnum: true };
-        if (!(type.IsNumeric || type == TypeSymbol.Bool || type == TypeSymbol.Char || type == TypeSymbol.String || IsDuration(type) || isEnum))
+        if (!IsConstantType(type))
         {
             _diagnostics.ReportNotConstant(syntax.Type?.Span ?? syntax.Value.Span,
                 $"A constant can't be a '{type}': only a number, bool, char, string, duration or .NET enum.");
@@ -167,6 +167,73 @@ public sealed partial class Binder
         // Overflow or division by zero has been said.
         if (constant.Value is null && _diagnostics.Count == reported)
             _diagnostics.ReportNotConstant(syntax.Value.Span, NotConstantReason);
+    }
+
+    /// <summary>What a constant can be: a number, bool, char, string, duration or .NET enum.</summary>
+    private static bool IsConstantType(TypeSymbol type) =>
+        type.IsNumeric || type == TypeSymbol.Bool || type == TypeSymbol.Char || type == TypeSymbol.String || IsDuration(type) ||
+        type is ClrTypeSymbol { Type.IsEnum: true };
+
+    /// <summary>
+    /// A trait's <c>const Symbol: string;</c> (a static getter): its type must be one a constant can have, and its
+    /// default, if it has one, a constant.
+    /// </summary>
+    private void CheckTraitConstant(FunctionDeclarationSyntax syntax, MethodSymbol getter)
+    {
+        if (getter.ReturnType != TypeSymbol.Error && !IsConstantType(getter.ReturnType))
+            _diagnostics.ReportNotConstant(syntax.ReturnType!.Span, $"A constant can't be a '{getter.ReturnType}': only a number, bool, char, string, duration or .NET enum.");
+        if (syntax.ExpressionBody is { } value && NotConstant(value) is { } culprit)
+            _diagnostics.ReportNotConstant(culprit.Span, NotConstantReason);
+    }
+
+    /// <summary>
+    /// The getters an extend block (or class) gets for the trait constants it gives with constants of its own:
+    /// <c>extend Metre: Unit { const Symbol = "m"; }</c> implements <c>Unit</c>'s <c>const Symbol: string;</c> with a
+    /// static getter of its value, which a bound reads (<c>T.Symbol</c>). The constant must be one the block or class
+    /// declares, as the getter names it there.
+    /// </summary>
+    private IEnumerable<FunctionDeclarationSyntax> TraitConstantGetters(ExtendInfo extend)
+    {
+        // A trait's own extend block isn't one: a trait isn't a NamedTypeDefinition.
+        if (extend.Target is not NamedTypeDefinition definition || extend.Traits.Count == 0)
+            yield break;
+        var scope = extend.StaticScope ?? extend.TypeParameterScope;
+        var written = extend.Syntax.Methods.Select(m => m.Name.Text).ToHashSet();
+        foreach (var trait in extend.Traits.SelectMany(t => WithAncestors(t.Trait)).Distinct().ToList())
+        {
+            // Only Piper's traits have constants; a .NET interface (IDisposable, say) has no trait definition.
+            if (trait.TraitDefinition is not TraitSymbol traitDefinition)
+                continue;
+            var map = TypeSubstitution.MapFor(trait);
+            foreach (var required in traitDefinition.Methods.Where(m => m.Declaration is { IsTraitConstant: true, AccessorOf: not null }))
+            {
+                var name = required.Declaration!.AccessorOf!;
+                if (written.Contains(required.Name) || definition.Methods.Any(m => m.Name == required.Name) ||
+                    scope.Lookup(name) is not ConstantSymbol { Owner: not null } constant || TypeSyntaxFor(TypeSubstitution.Substitute(required.ReturnType, map), constant.Declaration.Name.Span) is not { } type)
+                    continue;
+                written.Add(required.Name);
+                var span = constant.Declaration.Name.Span;
+                Token Generated(string text, TokenKind kind = TokenKind.Identifier) => new(kind, span, text) { IsGenerated = true };
+                yield return new FunctionDeclarationSyntax(span, Generated(required.Name), [], Generated("static", TokenKind.StaticKeyword), [], type, null,
+                    new NameExpressionSyntax(span, Generated(name)) { IsGenerated = true })
+                {
+                    AccessorOf = name,
+                    IsTraitConstant = true,
+                    IsGenerated = true,
+                };
+            }
+        }
+    }
+
+    /// <summary>A constant's type written out, for a getter the binder makes: a builtin's name, or a .NET type's full name.</summary>
+    private static TypeSyntax? TypeSyntaxFor(TypeSymbol type, Piper.Text.TextSpan span)
+    {
+        Token Generated(string text) => new(TokenKind.Identifier, span, text) { IsGenerated = true };
+        if (TypeSymbol.Builtins.Contains(type))
+            return new NamedTypeSyntax(span, [], Generated(type.Name), []) { IsGenerated = true };
+        if (type is ClrTypeSymbol { Type: { IsNested: false, Namespace: { } ns } clr })
+            return new NamedTypeSyntax(span, [.. ns.Split('.').Select(Generated)], Generated(clr.Name), []) { IsGenerated = true };
+        return null;
     }
 
     private const string NotConstantReason =

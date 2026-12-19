@@ -703,6 +703,38 @@ public sealed partial class Parser
         return new ConstDeclarationSyntax(SpanFrom(keyword), name, type, value);
     }
 
+    /// <summary>
+    /// traitConst = "const" IDENT ":" type [ "=" expression ] ";" ; a trait's constant, which each implementing type
+    /// gives (<c>const Symbol = "m";</c>), or which has a default. It's the getter of a static property, as C#'s
+    /// <c>static abstract string Symbol { get; }</c>, read through a bound: <c>T.Symbol</c>.
+    /// </summary>
+    private FunctionDeclarationSyntax ParseTraitConst()
+    {
+        var keyword = NextToken();
+        var name = Expect(TokenKind.Identifier);
+        TypeSyntax? type = null;
+        if (Current.Kind == TokenKind.Colon)
+        {
+            NextToken();
+            type = ParseType();
+        }
+        else
+            _diagnostics.ReportClassMember(name.Span, $"A trait's constant is given by each implementing type, so it needs a type: 'const {name.Text}: int;' (or with a default, 'const {name.Text}: int = 0;').");
+        ExpressionSyntax? value = null;
+        if (Current.Kind == TokenKind.Equals)
+        {
+            NextToken();
+            value = ParseExpression();
+        }
+        Expect(TokenKind.Semicolon);
+        var getter = new Token(TokenKind.Identifier, name.Span, "get_" + name.Text);
+        return new FunctionDeclarationSyntax(SpanFrom(keyword), getter, [], keyword, [], type ?? new NamedTypeSyntax(name.Span, [], new Token(TokenKind.Identifier, name.Span, "int"), []), null, value)
+        {
+            AccessorOf = name.Text,
+            IsTraitConstant = true,
+        };
+    }
+
     /// <summary>`newtype` is a keyword only here, at the start of a declaration; the word is reserved, so it can't be a name.</summary>
     private bool IsNewtypeStart() => Current is { Kind: TokenKind.Identifier, Text: "newtype" } && Peek(1).Kind == TokenKind.Identifier;
 
@@ -1213,11 +1245,15 @@ public sealed partial class Parser
             if (IsConstStart() || (Current.Kind == TokenKind.PrivateKeyword && Peek(1) is { Kind: TokenKind.Identifier, Text: "const" }))
             {
                 var @private = Current.Kind == TokenKind.PrivateKeyword ? NextToken() : null;
+                if (inTrait)
+                {
+                    if (@private is not null)
+                        _diagnostics.ReportClassMember(@private.Span, "A trait's constant is for every implementing type to give, so it can't be private.");
+                    methods.Add(ParseTraitConst() with { Documentation = documentation });
+                    continue;
+                }
                 var constant = ParseConst() with { Private = @private, Documentation = documentation };
-                if (constants is null)
-                    _diagnostics.ReportClassMember(constant.Name.Span, "A trait can't declare constants; declare them in an extend block of the type, or at the top level.");
-                else
-                    constants.Add(constant);
+                constants?.Add(constant);
                 continue;
             }
             if (Current.Kind == TokenKind.OpenBracket)

@@ -1024,6 +1024,8 @@ public sealed partial class Binder
             var method = (MethodSymbol)info.Symbol;
             if (syntax.Name.IsMissing)
                 continue;
+            if (syntax.IsTraitConstant)
+                CheckTraitConstant(syntax, method);
             if (syntax.Operator is not null)
             {
                 _diagnostics.ReportInvalidOperator(syntax.Name.Span, "Operators can only be declared for records and enums declared in Piper, not traits.");
@@ -1124,7 +1126,7 @@ public sealed partial class Binder
         var target = extend.Target;
         var thisType = target is GenericTypeDefinition definition ? definition.SelfType : target;
         var infos = new List<FunctionInfo>();
-        foreach (var syntax in extend.Syntax.Methods)
+        foreach (var syntax in extend.Syntax.Methods.Concat(TraitConstantGetters(extend).ToList()))
         {
             // A class's instance methods see its fields and constructor parameters by bare name, and a trait's methods its
             // other methods.

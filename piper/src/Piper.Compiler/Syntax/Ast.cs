@@ -131,6 +131,13 @@ public sealed record FunctionDeclarationSyntax(
     public string? AccessorOf { get; init; }
 
     /// <summary>
+    /// A trait's <c>const Symbol: string;</c>: the getter of a static property, which each implementing type gives with a
+    /// constant of its own (<c>const Symbol = "m";</c>), or with the default value if there is one. Also the getter the
+    /// binder makes from that constant.
+    /// </summary>
+    public bool IsTraitConstant { get; init; }
+
+    /// <summary>
     /// For a class's constructor besides its primary one (<c>Account(owner: string): this(owner, 0m) { … }</c>, named
     /// <c>.ctor</c> so it can't be called by name): its class's name as written, and the primary constructor's arguments.
     /// </summary>
