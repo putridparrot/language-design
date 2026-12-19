@@ -627,7 +627,7 @@ A program calls them as `AppServices(builder.Services)` and `Api(app)`.
   `server` or `host`, unless the field is private and only used inside a `lock` (see [shared
   state](language.md#threads-and-locks)): `ListLog is a singleton, one instance used by every request and worker at
   once, but its 'lines' holds a List<string>, which two of them could change at once.` A scoped or transient service
-  isn't shared, and isn't reported.
+  isn't shared, and isn't reported, nor is a class marked `[Shareable]`, safe by means the compiler can't see.
 - **Without the web:** a console program builds a provider from the function and asks it for services:
 
   ```piper

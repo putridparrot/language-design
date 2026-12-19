@@ -135,11 +135,14 @@ public class ServicesPluginTests
             class Hits { mut count = 0; fn Hit() { count += 1; } }
             class Guarded { let gate = Lock(); mut count = 0; fn Hit() { lock gate { count += 1; } } }
             class Fresh { mut count = 0; fn Hit() { count += 1; } }
+            [Piper.Runtime.Shareable]
+            class Vouched { mut count = 0; fn Hit() => int = Interlocked.Increment(ref count); }
             services AppServices {
                 singleton Log => ListLog;
                 singleton Hits = Hits();
                 singleton Guarded;
                 scoped Fresh;
+                singleton Vouched;
             }
             fn Main() {}
             """;

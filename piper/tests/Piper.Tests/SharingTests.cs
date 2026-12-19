@@ -172,4 +172,57 @@ public class SharingTests
             """).Diagnostics;
         Assert.Equal("PIP0387", Assert.Single(diagnostics).Code);
     }
+
+    private const string Vouched = """
+        using System.Threading;
+        using Piper.Runtime;
+
+        // Safe by Interlocked, which the compiler can't see: so it says so.
+        [Shareable]
+        class Hits {
+            mut count = 0;
+            fn Hit() => int = Interlocked.Increment(ref count);
+            fn Count() => int = Interlocked.Add(ref count, 0);
+        }
+
+        // Derived from a class vouched for: its own fields are checked, the base's aren't.
+        class Named(name: string): Hits {
+            mut last = "";
+            fn Note(text: string) { last = text; }
+        }
+
+        class Registry {
+            static let hits = Hits();
+        }
+        """;
+
+    [Fact]
+    public void A_class_marked_shareable_is_taken_on_trust_but_isnt_immutable()
+    {
+        var (type, diagnostics) = Bind(Vouched);
+        Assert.Empty(diagnostics);   // the static field holding a Hits isn't reported
+        Assert.True(Sharing.Is(type("Hits"), SharingLevel.Shareable));
+        Assert.Equal("Hits with a mut field 'count'", Sharing.Check(type("Hits"), SharingLevel.Immutable));
+        Assert.Equal("Hits", Sharing.Check(type("Hits"), SharingLevel.Data));
+        Assert.Equal("Named with a mut field 'last'", Sharing.Check(type("Named"), SharingLevel.Shareable));
+        Assert.Equal("[Shareable] Hits (safe on several threads, taken on trust)", LanguageServer.SymbolDisplay.Describe(type("Hits")));
+    }
+
+    [Fact]
+    public void A_class_marked_shareable_compiles_and_runs()
+    {
+        var result = Compilation.Compile("using System.Threading.Tasks;\n" + Vouched + """
+
+            fn Main() {
+                let hits = Hits();
+                Parallel.For(0, 1000, (i) => { hits.Hit(); });
+                PrintLine(hits.Count());
+            }
+            """);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        Assert.Empty(result.Diagnostics);
+        var run = Runner.Run(result.Files);
+        Assert.True(run.Success, string.Join("\n", run.Errors));
+        Assert.Equal("1000", run.Output.Trim());
+    }
 }

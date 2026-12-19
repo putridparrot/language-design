@@ -38,6 +38,8 @@ public static class SymbolDisplay
         FieldSymbol { IsStatic: true } f => $"static {(f.IsMutable ? "mut" : "let")} {f.Name}: {f.Type}",
         FieldSymbol f => $"{f.Name}: {f.Type}",
         TypeParameterSymbol p => p.Constraints.IsEmpty ? $"type parameter {p.Name}" : $"type parameter {p.Name}: {string.Join(" + ", p.Constraints)}",
+        // Taken on trust, so it says so: the compiler doesn't check what the class shares.
+        ClassSymbol c when Sharing.IsMarkedShareable(c) => $"[Shareable] {c.Name}{TypeParameters(c.TypeParameters)} (safe on several threads, taken on trust)",
         ClrTypeSymbol clr => $".NET {Kind(clr.Type)} {clr.Type.FullName ?? clr.Name}",
         TypeSymbol type when ClrTypes.ToClr(type) is { } clr => $"{type.Name} (.NET {clr.FullName})",
         TypeSymbol type => type.Name,

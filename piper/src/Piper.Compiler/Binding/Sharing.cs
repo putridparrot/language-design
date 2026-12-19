@@ -21,7 +21,8 @@ public enum SharingLevel
 /// are all three, when what they hold is.</item>
 /// <item>A class whose fields are all <c>let</c>, holding what's immutable, is immutable; holding what's shareable,
 /// shareable. A field the program only uses inside a <c>lock</c>, <c>mut</c> or holding a <c>List</c>, is shareable
-/// too (but not immutable). A class is never data: it isn't sent as data.</item>
+/// too (but not immutable). So is a class marked <c>[Shareable]</c>, taken on trust. A class is never data: it isn't
+/// sent as data.</item>
 /// <item>A trait, a .NET interface other than a collection's, and a function are shareable: the type says nothing
 /// either way, and the values are checked where they're made.</item>
 /// <item>.NET types documented as safe to use from several threads (<c>ConcurrentDictionary</c>, <c>Channel</c>,
@@ -78,18 +79,29 @@ public static class Sharing
     /// <summary>
     /// What an instance of <paramref name="class"/> keeps, its base classes' included: each field that stores a value
     /// (not a computed property), and each constructor parameter that isn't one, as its methods can use them; and
-    /// whether the program only uses it inside a <c>lock</c> (<see cref="FieldSymbol.IsGuarded"/>).
+    /// whether the program only uses it inside a <c>lock</c> (<see cref="FieldSymbol.IsGuarded"/>), or it's declared in
+    /// a class marked <c>[Shareable]</c> (<see cref="IsMarkedShareable"/>), which vouches for it.
     /// </summary>
-    public static IEnumerable<(string Name, TypeSymbol Type, bool IsMutable, bool IsGuarded)> State(ClassSymbol @class)
+    public static IEnumerable<(string Name, TypeSymbol Type, bool IsMutable, bool IsGuarded, bool IsVouchedFor)> State(ClassSymbol @class)
     {
         for (var type = @class; type is not null; type = type.Base?.OriginalDefinition as ClassSymbol)
         {
+            var vouched = IsMarkedShareable(type);
             foreach (var field in type.Fields.Where(f => !f.IsStatic && (!f.IsProperty || f.IsAutomatic)))
-                yield return (field.Name, field.Type, field.IsMutable && !field.IsInitOnly, field.IsGuarded);
+                yield return (field.Name, field.Type, field.IsMutable && !field.IsInitOnly, field.IsGuarded, vouched);
             foreach (var parameter in type.Parameters.Where(p => type.Fields.All(f => f.Name != p.Name)))
-                yield return (parameter.Name, parameter.Type, parameter.IsMutable, false);
+                yield return (parameter.Name, parameter.Type, parameter.IsMutable, false, vouched);
         }
     }
+
+    /// <summary>
+    /// A class marked <c>[Shareable]</c> (<see cref="Piper.Runtime.ShareableAttribute"/>): safe on several threads by
+    /// means the compiler can't see, taken on trust. Its fields aren't checked where a value must be shareable; a class
+    /// deriving from it has its own checked. It's still not immutable, nor data.
+    /// </summary>
+    public static bool IsMarkedShareable(TypeSymbol type) =>
+        type.OriginalDefinition is ClassSymbol @class &&
+        @class.Attributes.Any(a => a.Type is ClrTypeSymbol { Type: var attribute } && attribute == typeof(Piper.Runtime.ShareableAttribute));
 
     private static string? Check(TypeSymbol type, SharingLevel level, IReadOnlySet<TypeSymbol> alsoShareable, HashSet<TypeSymbol> seen)
     {
@@ -97,10 +109,13 @@ public static class Sharing
             (type.IsTrait && level != SharingLevel.Data) || alsoShareable.Contains(type.OriginalDefinition) || !seen.Add(type))
             return null;
 
+        if (level == SharingLevel.Shareable && IsMarkedShareable(type))
+            return null;
         if (type.OriginalDefinition is ClassSymbol @class && level != SharingLevel.Data)
         {
-            // A field used only inside a lock is shareable, whatever it holds; but not immutable, as it still changes.
-            foreach (var (name, fieldType, isMutable, _) in State(@class).Where(f => level != SharingLevel.Shareable || !f.IsGuarded))
+            // A field used only inside a lock, or that [Shareable] vouches for, is shareable, whatever it holds; but not
+            // immutable, as it still changes.
+            foreach (var (name, fieldType, isMutable, _, _) in State(@class).Where(f => level != SharingLevel.Shareable || !(f.IsGuarded || f.IsVouchedFor)))
             {
                 if (isMutable)
                     return $"{type} with a mut field '{name}'";

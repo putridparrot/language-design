@@ -1731,6 +1731,19 @@ class Store {
 }
 ```
 
+- **`[Shareable]`** (with `using Piper.Runtime;`) on a class says it's safe on several threads by means the compiler
+  can't see, such as `Interlocked`, as Swift's `@unchecked Sendable` does. It's taken on trust, and its hover says so;
+  its fields aren't checked where a value must be shareable. It doesn't make the class immutable, or data, and a class
+  deriving from it has its own fields checked.
+
+```piper
+[Shareable]
+class Hits {
+    mut count = 0;
+    fn Hit() => int = Interlocked.Increment(ref count);
+}
+```
+
 It's checked where a value is shared:
 
 - **A static field** holding what isn't shareable is a warning (PIP0421): one value, which every thread sees.

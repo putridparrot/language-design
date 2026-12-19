@@ -117,7 +117,8 @@ public sealed class DiagnosticBag : IEnumerable<Diagnostic>
     public void ReportUnshareableStatic(TextSpan span, string field, string part) =>
         Warning("PIP0421", span, $"'{field}' is static, so every thread shares the one value, but it holds a {part}, which several " +
             "threads at once could corrupt. Use it only inside a 'lock', or use a concurrent collection (ConcurrentDictionary) " +
-            "or an immutable one, or keep the state in an instance that one thread owns.");
+            "or an immutable one, or keep the state in an instance that one thread owns; if it's a class that's safe by " +
+            "means the compiler can't see (Interlocked), mark it [Shareable].");
 
     public void ReportNullCoalescingAssignmentNotOptional(TextSpan span, TypeSymbol type) =>
         Error("PIP0388", span, $"'??=' sets an optional that has no value, but '{type}' isn't optional.");

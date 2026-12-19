@@ -39,6 +39,8 @@ What's new:
   `PluginAnalysis.Sharing(type, level)`; the actor, remote-actor and messaging plugins' message and state checks now do,
   reporting just what they did; it now checks singletons, static fields and workflows too (above), and infers that a
   private field used only inside a `lock` is safe to share. [What can cross between threads](docs/future.md).
+- **`[Shareable]`** (`Piper.Runtime`) on a class: safe on several threads by means the compiler can't see
+  (`Interlocked`), taken on trust, so a singleton or static field holding it isn't reported. Its hover says so.
 - **`requires` on trait methods**, required ones or ones with a default: `fn Scale(k: double) => Shape requires
   k > 0.0;`. Every implementation checks the trait's conditions, under its own parameter names, however it's called;
   a constant call breaking one is an error (PIP0340) through the trait, a bound or the implementing type.
