@@ -120,11 +120,12 @@ them too.
 - ~~**String-literal enums:**~~ done, as `enum Swap { InnerHtml = "innerHTML", OuterHtml = "outerHTML", None = "none" }`:
   named variants with a text each, so they can be matched by name. Still to come: the markup completion's values
   could come from them.
-- **What can cross between threads** (Swift's `Sendable`), the check [weighed in place of `pure`](#ideas-from-other-languages):
-  immutable records, newtypes, enums and immutable collections can be shared; a class with `mut` fields can't, unless
-  it's an actor or keeps its state behind a `lock`. Inferred, with nothing to write. Then an actor's messages, a
-  `TaskScope`'s tasks, `Task.Run` lambdas and the parallel plugin's are all checked one way, for what they capture and
-  send, in place of today's separate warnings (the actor plugins' on mutable message fields, the data-race checks).
+- **What can cross between threads** (Swift's `Sendable`), the check [weighed in place of `pure`](#ideas-from-other-languages),
+  designed below: [what can cross between threads](#what-can-cross-between-threads-a-design). Immutable records,
+  newtypes, enums and immutable collections can be shared; a class with `mut` fields can't, unless it's an actor or
+  keeps its state behind a `lock`. Inferred, with nothing to write. One model then answers every check that asks
+  today, each in its own way (actors' messages and state, messaging, the data-race warnings), and covers what nothing
+  checks yet: singleton services, `static mut` fields, and workflows' inputs and signals.
 - ~~**Duration literals**~~, done (see [Durations](language.md#durations)): `30s`, `500ms`, `1.5s`, `5min`, `2h`,
   `1day`, as `TimeSpan`s, exact to the tick, in expressions and patterns (exhaustiveness checked, as for integers), and
   taken by `[Timeout]`, `[Retry]` and `[CircuitBreaker]`. Days are `day`/`days`, as `1d` is already C#'s double. Still
@@ -389,6 +390,142 @@ code in the repository's samples, apps or their tests dropped a task, so it need
 `[ObservedTask]` on a .NET method exempts the task it gives (`scope.Start`). So are ~~the data-race grouping~~ (PIP0387
 for a scope's tasks: each with the others, or with itself when started in a loop) and ~~the escape check~~ (PIP0410;
 a local alias in the body, `scope.Token`, and passing the scope to a function aren't escapes).
+
+### What can cross between threads: a design
+
+**Status:** proposed. Nothing is built yet beyond the separate checks below, which this would bring together.
+
+**Before.** Five checks each ask, in their own way, whether a value is safe to share:
+
+| Check | Where it lives | Severity |
+|---|---|---|
+| A lambda run on several threads at once changing what it shares (PIP0387) | the compiler, `Binder.DataRaces.cs` | warning |
+| An in-process actor's message holding something mutable | the actors plugin | warning |
+| A remote actor's message holding something that can't cross a process | the remote-actors plugin | warning |
+| A `messages` command or event holding something that can't cross a service | the messaging plugin | error |
+| A persisted actor's state, or one with `rollback` or `restart`, that isn't immutable | both actor plugins | error |
+
+The last four share one function, `ActorSyntax.MutablePart`, which knows records, enums, builtin types, a list of
+immutable .NET types and `System.Collections.Immutable`. The data-race check doesn't use it: it has its own list of
+.NET collections that aren't safe to change, and of the methods that change them. So the same question gets
+different answers in different places, and the gaps between them are where real bugs go unreported:
+
+- **A `singleton` service with `mut` fields.** Every request runs on its own thread, all sharing the one instance: the
+  classic ASP.NET bug. Nothing checks it.
+- **A `static mut` field,** shared by every thread in the program. Nothing checks it either.
+- **A Piper class changed through its own methods.** The data-race check knows that `names.Add(n)` changes a `List`,
+  but not that `cart.AddItem(n)` changes a Piper class whose `AddItem` assigns a field.
+- **A workflow's input, signals and activity results** are saved and replayed as JSON, but nothing checks that they're
+  data (immutable, and with no lambda, stream or connection in them).
+
+**The idea:** one model of sharing in the compiler, inferred from types with nothing new to write, as Swift's
+`Sendable` is (but inferred everywhere, not only within a module). Every check above asks it, and the gaps get checks
+of their own.
+
+**Two levels.**
+
+- **Shareable:** safe for several threads to use at once. That's anything that can't change, and anything that
+  guards its own changes.
+- **Data:** safe to send to another process, or to keep and read back later. That's shareable, and also serializable
+  as Piper serializes it, holding nothing that only means something in this process: no lambda, stream, connection,
+  task, or actor handle. Everything that's data is shareable; not everything shareable is data (a
+  `ConcurrentDictionary`, an actor handle in the same process).
+
+**What's shareable, inferred:**
+
+| Type | Shareable | Data |
+|---|---|---|
+| Builtin types, durations, `Guid`, `DateTime` and the other immutable .NET values | yes | yes |
+| Records, enums, newtypes, tuples, Options, `Result` | if every field is | if every field is |
+| `System.Collections.Immutable` collections, frozen collections | if their items are | if their items are |
+| A Piper class whose fields are all `let` | if every field is | no: a class isn't sent as data |
+| A Piper class whose `mut` fields are only touched inside a `lock` | yes, inferred | no |
+| An actor's handle | yes | in-process only; remotely, send its name |
+| `Concurrent*` collections, `Channel<T>` | yes | no |
+| `Task`, `CancellationToken`, `ILogger`, `HttpClient` and similar documented thread-safe .NET types | yes | no |
+| `List`, `Dictionary`, `HashSet`, arrays, `StringBuilder`, a Piper class with unguarded `mut` fields | no | no |
+| A lambda | if what it captures is | no |
+| A trait | if every type implementing it in the program is | if every implementing type is |
+| A type parameter `T` | checked where it's given a type, not inside the generic code | likewise |
+
+The lock rule is what makes the model useful for real classes rather than only values: a class that guards its state
+is written as it is today, and the compiler follows each `mut` field's uses to see that every one is inside a `lock`.
+An escape hatch, `[Shareable]` on a class, says "safe, by means the compiler can't see" (`Interlocked`, a
+`volatile` flag, a .NET thread-safe type inside), as Swift's `@unchecked Sendable` does. It's taken on trust, and
+shows on hover.
+
+**Where it's checked:**
+
+| Place | Needs | Severity |
+|---|---|---|
+| A `singleton` in `services`, a `server` or a `host` | shareable | warning (new) |
+| A `static mut` field | shareable, or only touched inside a `lock` | warning (new) |
+| An in-process actor's message fields | shareable | warning (as now) |
+| A remote actor's message fields | data | **error** (a warning now) |
+| A `messages` command or event | data | error (as now) |
+| A workflow's input, signals and activities' results | data | error (new) |
+| Persisted or `rollback`/`restart` actor state | immutable (a stricter case of shareable: nothing guarded by a lock) | error (as now) |
+| What a concurrent lambda changes (`parallel for`, `concurrency`, `Task.Run` groups, `scope.Start`) | the data-race check, now knowing which methods change a value | warning (as now) |
+
+Threads stay warnings: the compiler can't see everything (a .NET type it doesn't know, a value only one thread
+touches in practice), and PIP0387 has been a warning for that reason. A process boundary is an error: a message that
+can't be serialized fails at run time on its first send, always, so finding it as the program compiles is strictly
+better. That changes remote actors' message warning to an error, which goes in the changelog.
+
+**Captures stay precise.** Swift requires everything a concurrent closure captures to be `Sendable`. That would flag
+the commonest safe case here, a `parallel for` reading a `List` that nothing changes, so Piper keeps today's approach
+for lambdas: report what's *changed* from several threads, not what's merely *captured*. What the model adds is
+knowing what changes a value. For a Piper class, a method that assigns a field (directly or through methods it calls)
+changes it, inferred, in place of the hand-kept list of `Add`, `Remove`, `Clear` and the rest, which stays only for
+.NET types.
+
+**Messages say why.** Each diagnostic names the part that isn't shareable, as `MutablePart` does today, and what to
+use instead:
+
+```
+warning PIP04xx: 'Prices' is a singleton, shared by every request at once, but its 'cache' is a
+  Dictionary<string, decimal> changed outside a lock. Use a ConcurrentDictionary, a lock, or an
+  ImmutableDictionary swapped whole.
+error PIP04xx: Checkout's signal 'paid' is a Payment, whose 'card' is a CardReader, which can't be saved and
+  replayed: it isn't data. Send the card's token instead.
+```
+
+**What other languages do.**
+
+| Language | Model | Written by hand |
+|---|---|---|
+| Swift | `Sendable`, a protocol; inferred for structs and enums within a module, checked strictly since Swift 6 | public types, classes, `@unchecked` |
+| Rust | `Send` and `Sync`, auto traits, inferred everywhere; `unsafe impl` to assert | only assertions |
+| Kotlin, C#, Java | none; documentation, and analyzers at best | not applicable |
+| Pony | reference capabilities (`iso`, `val`, `ref`, `tag`) on every reference | every type |
+
+Rust is the model to follow: inferred everywhere, so ordinary code needs nothing, with an assertion for what the
+compiler can't see. Piper's version is lighter, as it checks at the places values are sent or shared rather than in
+every generic bound, and it warns rather than refuses at thread boundaries.
+
+**In order:**
+
+1. **One model in the compiler,** exposed to plugins (`PluginAnalysis.Sharing(type)`, giving shareable, data, or
+   neither with the part that isn't). The actor, remote-actor and messaging plugins move to it, and `MutablePart`
+   goes. Nothing reported changes yet, except where the lists disagreed today.
+2. **The new places:** singletons, `static mut` fields, and workflows' inputs, signals and results.
+3. **Classes guarded by `lock`,** inferred, and `[Shareable]`.
+4. **The data-race check learning what changes a Piper class,** from the model, in place of its method list.
+5. **Remote actors' messages as errors,** in a release whose changelog says so.
+
+**Open questions.**
+
+1. **Unknown .NET types.** The compiler can't see inside a .NET class. Trusting it (no warning) avoids noise from
+   types that are thread-safe but not on any list; distrusting it catches `StringBuilder`-like mistakes the list
+   misses. Proposed: a list of known-safe and known-unsafe types, and trust for the rest at thread level, but not at
+   a process boundary, where "data" already means Piper's own types, the immutable collections and known values.
+2. **A `Shareable` bound** (`fn Fan<T: Shareable>(…)`) for generic code that starts threads itself, rather than
+   checking only where `T` is given a type. Probably later, if a library needs it: no app does.
+3. **Traits.** "Every implementing type in the program" is exact for a program but not for a library, whose users add
+   implementations. A library's trait might need `[Shareable]` to promise it, checked on each implementation.
+4. **Whether to lift today's actor rule** that persisted state be immutable, now that "guarded by a lock" exists. No:
+   rollback keeps old values, and a locked class kept is still the same object, changed. Immutable stays the rule
+   there.
 
 ## Production web and services
 
