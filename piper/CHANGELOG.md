@@ -13,7 +13,9 @@ What an existing program may notice:
   there knows: `Money(amount)` inside `if amount <= 0m`. Facts come from conditions, early exits, patterns, the
   function's own `requires` and constants; from what a record's or newtype's `requires` say of any value of it; and
   through a string's `Length` and `Trim()`, and a term plus or minus a constant. Nothing changes at run time: every
-  call is still checked.
+  call is still checked. In the editor, hover on a variable's use shows what's known of it there
+  (`Known here: amount > 0m`, or `Never reached here.`), and hover on a call with `requires` shows whether each
+  condition always holds, always fails, or is checked when it runs.
 - New: error sets. `Result<T, _>` in a function's result works out its errors from its body
   (`Result<int, IssueError.Invalid>`), so a `match` handles just those; sets can be written too
   (`IssueError.NoIssue | IssueError.Invalid`), and convert to their enum. New diagnostics: PIP0422 (`_` or a set in

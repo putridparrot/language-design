@@ -414,6 +414,51 @@ public sealed class LanguageServerTests : IDisposable
         Assert.Equal("requires x >= 0.0", help!["signatures"]![0]!["documentation"]!.GetValue<string>());
     }
 
+    /// <summary>
+    /// Hover says what the <c>requires</c> analysis knows: at a variable's use, what the code has taught of it (not what
+    /// its type says of any value); at a call with <c>requires</c>, whether each condition always holds there.
+    /// </summary>
+    [Fact]
+    public async Task Hover_shows_what_is_known_where_a_variable_is_used()
+    {
+        var text = """
+            record Money(value: decimal) requires value > 0m;
+            fn Refund(amount: decimal, note: string) => Money {
+                if note.Trim().Length == 0 { return Money(1m); }
+                if amount <= 0m {
+                    return Money(amount);
+                }
+                PrintLine(note);
+                Money(amount)
+            }
+            fn Odd(n: int) => int {
+                if n > 5 {
+                    if n < 3 { return n; }
+                }
+                0
+            }
+            fn Make(x: decimal) => Money = Money(x);
+            fn Main() { PrintLine(Refund(1m, "x").value); PrintLine(Odd(1)); PrintLine(Make(2m).value); }
+            """.ReplaceLineEndings("\n");
+        var uri = await OpenAsync(text);
+        async Task<string> HoverAt(string marker) =>
+            (await _server.HandleAsync("textDocument/hover", At(uri, text, marker)))!["contents"]!["value"]!.GetValue<string>();
+
+        var first = await HoverAt("note.Trim()");
+        Assert.Contains("note: string", first);
+        Assert.DoesNotContain("Known here", first);   // a string's Length >= 0 is its type's, not news
+
+        Assert.Contains("Known here: `note.Trim().Length >= 1`", await HoverAt("note);"));
+        Assert.Contains("`amount <= 0", await HoverAt("amount);"));
+        Assert.Contains("`amount > 0", await HoverAt("amount)\n}"));
+        Assert.Contains("Never reached here.", await HoverAt("n; }"));
+
+        Assert.Contains("`requires value > 0m`: always fails here", await HoverAt("Money(amount);"));
+        Assert.Contains("`requires value > 0m`: always holds here", await HoverAt("Money(amount)\n}"));
+        Assert.Contains("`requires value > 0m`: always holds here", await HoverAt("Money(1m)"));
+        Assert.Contains("`requires value > 0m`: checked when it runs", await HoverAt("Money(x)"));
+    }
+
     [Fact]
     public async Task Hover_describes_symbols_and_expressions()
     {

@@ -14,6 +14,18 @@ public sealed record SymbolOccurrence(SourceText File, TextSpan Span, Symbol Sym
 public sealed record ExpressionInfo(SourceText File, TextSpan Span, TypeSymbol Type, Scope Scope);
 
 /// <summary>
+/// What the <c>requires</c> analysis knew where a variable is used: its facts (<c>amount &gt; 0m</c>), none of them from
+/// its type alone; empty when nothing; or, with <paramref name="Reached"/> false, that no path gets there.
+/// </summary>
+public sealed record KnownAt(SourceText File, TextSpan Span, bool Reached, IReadOnlyList<string> Facts);
+
+/// <summary>
+/// A call or construction of <paramref name="Symbol"/> with <c>requires</c>, and each condition with what's known of
+/// it there: <c>requires value &gt; 0m: always holds here</c>.
+/// </summary>
+public sealed record ContractsAt(SourceText File, TextSpan Span, Symbol Symbol, IReadOnlyList<string> Conditions);
+
+/// <summary>
 /// What the binder learned about the source, for editor tooling: which symbol each name means, where symbols are declared,
 /// and each expression's type and scope. Filled only when <see cref="Compilation.Analyze"/> asks for it.
 /// </summary>
@@ -53,6 +65,28 @@ public sealed class SemanticModel
 
     internal void AddExpression(SourceText file, TextSpan span, TypeSymbol type, Scope scope) =>
         _expressions.Add(new ExpressionInfo(file, span, type, scope));
+
+    private readonly Dictionary<(SourceText File, TextSpan Span), KnownAt> _known = [];
+    private readonly List<ContractsAt> _contracts = [];
+
+    /// <summary>Keeps what's known at a use; a use some path reaches keeps that over a visit that found it unreachable.</summary>
+    internal void AddKnown(KnownAt known)
+    {
+        if (_known.TryGetValue((known.File, known.Span), out var existing) && existing.Reached && !known.Reached)
+            return;
+        _known[(known.File, known.Span)] = known;
+    }
+
+    internal void AddContracts(ContractsAt contracts) => _contracts.Add(contracts);
+
+    /// <summary>What was known of the variable used at <paramref name="span"/>, if the analysis went there.</summary>
+    public KnownAt? KnownAt(SourceText file, TextSpan span) => _known.GetValueOrDefault((file, span));
+
+    /// <summary>The innermost checked call of <paramref name="symbol"/> around <paramref name="span"/>, its name.</summary>
+    public ContractsAt? ContractsAt(SourceText file, TextSpan span, Symbol symbol) =>
+        _contracts.Where(c => c.File == file && c.Symbol == symbol && c.Span.Start <= span.Start && span.End <= c.Span.End)
+            .OrderBy(c => c.Span.Length)
+            .FirstOrDefault();
 
     /// <summary>The name at <paramref name="position"/>, including just after its last character.</summary>
     public SymbolOccurrence? OccurrenceAt(SourceText file, int position) =>

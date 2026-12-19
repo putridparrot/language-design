@@ -2181,6 +2181,11 @@ class Grid(width: int, height: int) requires width > 0, height > 0 { … }
   An assignment replaces what's known of a variable, a loop forgets what it assigns, and a variable a lambda assigns
   is never known. A condition the code can't decide (most calls) is left to run time, and so is one that holds:
   every call is still checked when it runs.
+
+  In the editor, hover shows what's known. On a variable's use, under its type: `Known here: amount > 0m`, leaving out
+  what its type says of any value (a string's `Length >= 0`), or `Never reached here.` in code no path gets to. On a
+  call or construction with `requires`, each condition and what's known of it there: *always holds here*, *always
+  fails here*, or *checked when it runs*. So when a call you expected to be proven isn't, hover shows what's missing.
 - **Trait methods** can have them too, required ones or ones with a default, and every implementation checks them,
   however it's called: through the trait, a bound or its own type.
 

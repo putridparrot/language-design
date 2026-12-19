@@ -421,7 +421,9 @@ public sealed class PiperLanguageServer
         if (analysis.Semantic.OccurrenceAt(source, position) is { } occurrence)
         {
             text = SymbolDisplay.Describe(occurrence.Symbol);
-            documentation = occurrence.Symbol.Documentation;
+            documentation = Known(analysis.Semantic, source, occurrence) is { } known
+                ? occurrence.Symbol.Documentation is { } own ? $"{known}\n\n{own}" : known
+                : occurrence.Symbol.Documentation;
             span = occurrence.Span;
         }
         else if (MarkupHover.At(source, position) is { } html)
@@ -451,6 +453,25 @@ public sealed class PiperLanguageServer
             },
             ["range"] = Range(source, span),
         };
+    }
+
+    /// <summary>
+    /// What the <c>requires</c> analysis knew at a name: for a variable's use, its facts (<c>Known here: amount &gt; 0m</c>)
+    /// or that nothing reaches it; for a call with <c>requires</c>, each condition and whether it always holds there.
+    /// </summary>
+    private static string? Known(SemanticModel semantic, SourceText source, SymbolOccurrence occurrence)
+    {
+        if (occurrence.IsDeclaration)
+            return null;
+        if (occurrence.Symbol is VariableSymbol && semantic.KnownAt(source, occurrence.Span) is { } known)
+        {
+            return !known.Reached ? "Never reached here."
+                : known.Facts.Count == 0 ? null
+                : "Known here: " + string.Join(", ", known.Facts.Select(f => $"`{f}`"));
+        }
+        if (semantic.ContractsAt(source, occurrence.Span, occurrence.Symbol) is { } contracts)
+            return string.Join("  \n", contracts.Conditions.Select(c => c.Split(": ", 2) is [var condition, var verdict] ? $"`{condition}`: {verdict}" : c));
+        return null;
     }
 
     private static JsonNode? Definition(AnalysisResult analysis, SourceText source, int position) =>

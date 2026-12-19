@@ -23,24 +23,32 @@ namespace Piper.Binding;
 /// A condition the facts make true, or that they say nothing about, says nothing. One that constants alone break is
 /// PIP0340's, an error reported as the call is bound.
 /// </para>
+/// <para>
+/// For the editor (given a <see cref="SemanticModel"/>), it keeps what it knew at each variable's use, and what it
+/// made of each checked call's conditions, for hover.
+/// </para>
 /// </summary>
 internal sealed class ContractFlow
 {
     private readonly DiagnosticBag _diagnostics;
     private readonly HashSet<VariableSymbol> _neverKnown;
+    private readonly SemanticModel? _semantic;
+    private readonly SourceText _file;
 
     /// <summary>What's known here; null where nothing reaches (after a <c>return</c>, or inside a branch that can't run).</summary>
     private Facts? _facts = new();
 
     private readonly Stack<List<Facts?>> _breaks = new();
 
-    private ContractFlow(DiagnosticBag diagnostics, HashSet<VariableSymbol> neverKnown)
+    private ContractFlow(DiagnosticBag diagnostics, HashSet<VariableSymbol> neverKnown, SemanticModel? semantic, SourceText file)
     {
         _diagnostics = diagnostics;
         _neverKnown = neverKnown;
+        _semantic = semantic;
+        _file = file;
     }
 
-    public static void Check(DiagnosticBag diagnostics, IEnumerable<BoundFunction> functions)
+    public static void Check(DiagnosticBag diagnostics, IEnumerable<BoundFunction> functions, SemanticModel? semantic = null)
     {
         foreach (var function in functions)
         {
@@ -52,7 +60,7 @@ internal sealed class ContractFlow
                 .Where(n => n is BoundLambdaExpression or BoundLocalFunctionStatement)
                 .SelectMany(n => Assigned(n))
                 .ToHashSet();
-            new ContractFlow(diagnostics, neverKnown).Function(function);
+            new ContractFlow(diagnostics, neverKnown, semantic, file).Function(function);
         }
     }
 
@@ -69,10 +77,19 @@ internal sealed class ContractFlow
 
     private void Visit(BoundNode? node)
     {
-        if (node is null || _facts is null)
+        if (node is null)
             return;
+        if (_facts is null)
+        {
+            NeverReached(node);
+            return;
+        }
         switch (node)
         {
+            case BoundVariableExpression use:
+                KnownAt(use);
+                break;
+
             // Runs later, or elsewhere: checked on its own, knowing nothing of here (but its own requires).
             case BoundLambdaExpression lambda:
                 Apart(() => { _facts = new Facts(); Visit(lambda.Body); });
@@ -86,24 +103,24 @@ internal sealed class ContractFlow
 
             case BoundCallExpression call:
                 Children(call);
-                CheckCall(call, call.Function.Preconditions, call.Function.Parameters, call.Arguments, call.ArgumentNames, null, null, call.Function.Name, "precondition");
+                CheckCall(call, call.Function, call.Function.Preconditions, call.Function.Parameters, call.Arguments, call.ArgumentNames, null, null, call.Function.Name, "precondition");
                 break;
             case BoundMethodCallExpression call:
                 Children(call);
-                CheckCall(call, call.Method.Preconditions, call.Method.Parameters, call.Arguments, call.ArgumentNames, call.Method.This, call.Receiver,
+                CheckCall(call, call.Method, call.Method.Preconditions, call.Method.Parameters, call.Arguments, call.ArgumentNames, call.Method.This, call.Receiver,
                     $"{call.ReceiverType.OriginalDefinition}.{call.Method.Name}", "precondition");
                 break;
             case BoundRecordCreationExpression creation:
                 Children(creation);
-                CheckCall(creation, creation.Record.Invariants, creation.Record.InvariantFields, creation.Arguments, creation.ArgumentNames, null, null, creation.Record.Name, "invariant");
+                CheckCall(creation, creation.Record, creation.Record.Invariants, creation.Record.InvariantFields, creation.Arguments, creation.ArgumentNames, null, null, creation.Record.Name, "invariant");
                 break;
             case BoundVariantCreationExpression creation:
                 Children(creation);
-                CheckCall(creation, creation.Variant.Invariants, creation.Variant.InvariantFields, creation.Arguments, creation.ArgumentNames, null, null, creation.Variant.QualifiedName, "invariant");
+                CheckCall(creation, creation.Variant, creation.Variant.Invariants, creation.Variant.InvariantFields, creation.Arguments, creation.ArgumentNames, null, null, creation.Variant.QualifiedName, "invariant");
                 break;
             case BoundObjectCreationExpression creation:
                 Children(creation);
-                CheckCall(creation, creation.Class.Invariants, creation.Class.Parameters, creation.Arguments, creation.ArgumentNames, null, null, creation.Class.Name, "invariant");
+                CheckCall(creation, creation.Class, creation.Class.Invariants, creation.Class.Parameters, creation.Arguments, creation.ArgumentNames, null, null, creation.Class.Name, "invariant");
                 break;
 
             case BoundVariableDeclaration declaration:
@@ -710,7 +727,7 @@ internal sealed class ContractFlow
     // Checking calls
 
     private void CheckCall(
-        BoundExpression call, ImmutableArray<BoundContract> contracts, ImmutableArray<VariableSymbol> parameters,
+        BoundExpression call, Symbol callee, ImmutableArray<BoundContract> contracts, ImmutableArray<VariableSymbol> parameters,
         ImmutableArray<BoundExpression> arguments, ImmutableArray<string?> names, VariableSymbol? self, BoundExpression? receiver,
         string owner, string kind)
     {
@@ -734,15 +751,56 @@ internal sealed class ContractFlow
         if (self is not null && receiver is not null)
             given[self] = OperandOf(receiver, null);
 
+        var reported = false;
+        List<string> conditions = [];
         foreach (var contract in contracts)
         {
             var used = new List<Term>();
-            if (Evaluate(contract.Condition, given, used) is false && used.Count > 0)
+            var holds = Evaluate(contract.Condition, given, used);
+            if (holds is false && used.Count > 0 && !reported)
             {
                 var facts = string.Join(", and ", used.Distinct().Select(t => Describe(t, Get(t)!)));
                 _diagnostics.ReportContractRefuted(span, owner, kind, contract.Text, facts);
-                return;
+                reported = true;
             }
+            conditions.Add($"requires {contract.Text}: " + holds switch
+            {
+                true => "always holds here",
+                false => "always fails here",
+                null => "checked when it runs",
+            });
+        }
+        _semantic?.AddContracts(new ContractsAt(_file, span, callee, conditions));
+    }
+
+    // For the editor's hover
+
+    /// <summary>What's known at a variable's use: what the code has learnt of it and the terms through it.</summary>
+    private void KnownAt(BoundVariableExpression use)
+    {
+        if (_semantic is null || use.SourceSpan is not { } span || _facts is null)
+            return;
+        List<string> facts = [.. _facts.Terms
+            .Where(t => t.Root == use.Variable)
+            .OrderBy(t => t.Path.Length).ThenBy(t => t.Path, StringComparer.Ordinal)
+            .Select(t => (Term: t, Known: _facts.Get(t)!))
+            // Only what the code taught: what the type says of any value of it is left out.
+            .Where(k => !k.Known.IsNothing)
+            .Select(k => (Fact: Fact(k.Term, k.Known), Type: TypeKnown(k.Term) is { IsNothing: false } type ? Fact(k.Term, type) : null))
+            .Where(k => k.Fact != k.Type)
+            .Select(k => k.Fact)];
+        _semantic.AddKnown(new Binding.KnownAt(_file, span, true, facts));
+    }
+
+    /// <summary>Code no path reaches: each variable's use in it says so.</summary>
+    private void NeverReached(BoundNode node)
+    {
+        if (_semantic is null)
+            return;
+        foreach (var use in BoundTreeWalker.DescendantsAndSelf(node).OfType<BoundVariableExpression>())
+        {
+            if (use.SourceSpan is { } span)
+                _semantic.AddKnown(new Binding.KnownAt(_file, span, false, []));
         }
     }
 
@@ -770,6 +828,18 @@ internal sealed class ContractFlow
             }
             case BoundBinaryExpression binary when Compared(binary, given) is var (term, op, constant):
                 return Decided(term, used, known => known.Compare(op, constant));
+            // Constants alone (`Money(1m)`): decided without facts, so never the warning's (PIP0340 reports them).
+            case BoundBinaryExpression binary when (OperandOf(binary.Left, given), OperandOf(binary.Right, given)) is (Constant left, Constant right):
+                return (binary.Operator, left.Value, right.Value) switch
+                {
+                    (BoundBinaryOperatorKind.Equals, var a, var b) => Equals(a, b),
+                    (BoundBinaryOperatorKind.NotEquals, var a, var b) => !Equals(a, b),
+                    (BoundBinaryOperatorKind.Less, decimal a, decimal b) => a < b,
+                    (BoundBinaryOperatorKind.LessOrEqual, decimal a, decimal b) => a <= b,
+                    (BoundBinaryOperatorKind.Greater, decimal a, decimal b) => a > b,
+                    (BoundBinaryOperatorKind.GreaterOrEqual, decimal a, decimal b) => a >= b,
+                    _ => null,
+                };
             case BoundIsPatternExpression { Pattern: BoundConstructorPattern { Constructor: VariantSymbol { Enum.BuiltinKind: BuiltinEnumKind.Option } variant } pattern } test
                 when OperandOf(test.Expression, given) is Term term:
                 return Decided(term, used, known => (known.Some, variant.Name) switch
@@ -794,9 +864,29 @@ internal sealed class ContractFlow
         return result;
     }
 
+    /// <summary>What's known of a term, for a person, as it holds on this path: <c>amount &lt;= 0 here</c>.</summary>
+    private static string Describe(Term term, Known known) => Fact(term, known) + " here";
+
     /// <summary>What's known of a term, for a person: <c>amount &lt;= 0</c>, <c>status is Closed</c>.</summary>
-    private static string Describe(Term term, Known known)
+    private static string Fact(Term term, Known known)
     {
+        // A value left out at a range's end moves the end (`>= 0` without 0 is `> 0`, for an int `>= 1`), and one
+        // outside the range says nothing more.
+        if (known.Range is { IsEmpty: false } shown)
+        {
+            foreach (var left in known.Excluded.OfType<decimal>())
+            {
+                if (shown.Lo == left && !shown.LoOpen)
+                    shown = shown with { LoOpen = true };
+                if (shown.Hi == left && !shown.HiOpen)
+                    shown = shown with { HiOpen = true };
+            }
+            known = known with
+            {
+                Range = IsIntegral(term.Type) ? shown.Tightened() : shown,
+                Excluded = known.Excluded.Where(v => v is not decimal number || shown.Contains(number)).ToImmutableHashSet(),
+            };
+        }
         var parts = new List<string>();
         if (known.Range is { } range)
             parts.Add(range.Describe(term.ToString()));
@@ -806,7 +896,7 @@ internal sealed class ContractFlow
             parts.Add(some ? $"{term} is Some" : $"{term} is None");
         if (!known.Excluded.IsEmpty)
             parts.Add($"{term} isn't {string.Join(" or ", known.Excluded.Select(Show))}");
-        return string.Join(", and ", parts) + " here";
+        return string.Join(", and ", parts);
     }
 
     private static string Show(object value) => value switch

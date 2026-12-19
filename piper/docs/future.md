@@ -111,7 +111,7 @@ them too.
   break. Following the code's flow, the compiler could also know that after `if amount > 0m`, `Money(amount)` can't
   fail, and warn where a `requires` must fail on some path. A light refinement type, with
   nothing new to write: newtypes and their `requires` are the refinements. Designed below:
-  [`requires` proven](#requires-proven-where-it-can-be-a-design); steps 1 and 2 are built.
+  [`requires` proven](#requires-proven-where-it-can-be-a-design); built, with hover showing what's known.
 - ~~**Nested updates in a spread:** `{ ...order, address.city: "Leeds" }`~~, done: through records to any depth,
   updates along one path sharing a copy, ~~and `{ ...board, cells[i].worker: "a" }` for a collection's item~~,
   done: through an immutable collection's `SetItem` (apps/grid's board uses it). A `List` or an array, changed in
@@ -719,7 +719,7 @@ members.
 
 ### `requires` proven where it can be: a design
 
-**Status:** step 1 is built (see [Preconditions and invariants](language.md#preconditions-and-invariants)): facts over
+**Status:** built, steps 1 to 3 (see [Preconditions and invariants](language.md#preconditions-and-invariants)): facts over
 numbers, Options, enums, `bool` and strings, from conditions, early exits, `&&` and `||`, patterns and guards, `let …
 else`, the function's own `requires`, counted `for` loops and constants; a call that can only fail is PIP0425. It's
 `ContractFlow`, run after binding. Durations aren't followed yet (their constants aren't folded as numbers). Lambdas,
@@ -731,7 +731,9 @@ for whole numbers only where what's known says it can't overflow, and never for 
 Measured on the apps after step 2: of the 18 conditions their calls are checked against, 1 is proven and 17 are left
 to run time, none refuted. That's what the apps' code should give: their `requires` are the validation, with input
 (request bodies, a CSV's fields) going straight into `NewIssue(…)` or `Order(…)`, so nothing before the call says
-anything. Collections' `Count` isn't followed, as most collections can change.
+anything. Collections' `Count` isn't followed, as most collections can change. Step 3 is built too: hover shows
+what's known at a variable's use (not what its type alone says), `Never reached here.` where no path goes, and each
+of a call's conditions as always holding, always failing, or checked when it runs. All three steps are done.
 
 **Before.** A `requires` is checked at run time on every call, and at compile time only when every argument it
 mentions is a constant (PIP0340: `Sqrt(-1.0)`, `Percentage(150)`). What the code around a call already knows is
@@ -794,6 +796,30 @@ entry for each function and record with `requires`, called only where proven.
    for strings.
 3. Hover in the language server saying what's known of a variable where it's used. (Leaving proven checks out isn't
    planned: see decided 2.)
+
+**Step 3, hover.** The apps' 17 conditions left to run time say nothing about why. Hover shows what the analysis
+knows, so a reader can see what a check earlier would prove:
+
+```piper
+fn Refund(amount: decimal) => Money {
+    if amount <= 0m { return Money.Zero; }
+    Money(amount)     // hover on amount:  amount: decimal
+                      //                   Known here: amount > 0m
+                      // hover on Money:   requires value > 0m: always holds here
+}
+```
+
+- **On a variable's use:** under its type, `Known here:` and the facts about it and the terms through it
+  (`order.quantity >= 1`, `title.Trim().Length in 1..200`), as the warning words them. Nothing's added when nothing's
+  known. Code no path reaches says `Never reached here`.
+- **On a call or construction with `requires`:** each condition, and whether it *always holds here*, *always fails
+  here* (the warning's case), or *is checked when it runs*.
+- **How:** ContractFlow is given the editor's `SemanticModel` (only when the language server analyses, so a build
+  costs nothing more) and records, at each variable's use and each checked call, what it knew there. The language
+  server adds that to the hover it shows today.
+- **Decided:** every use of a variable shows what's known, not only a call's arguments, so facts can be seen building
+  up; facts from the type alone (a string's `Length >= 0`, a newtype's own `requires`) are left out, as the type is
+  already shown and they'd be on every use; a call's hover lists its conditions with what's known of each.
 
 **Decided:**
 

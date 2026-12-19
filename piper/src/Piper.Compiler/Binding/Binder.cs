@@ -468,7 +468,7 @@ public sealed partial class Binder
         CheckUnobservedTasks([.. boundFunctions, .. boundMethods, .. boundTests.Select(t => t.Function)]);
         CheckUndisposedValues([.. boundFunctions, .. boundMethods, .. boundTests.Select(t => t.Function)]);
         CheckScopeEscapes([.. boundFunctions, .. boundMethods, .. boundTests.Select(t => t.Function)]);
-        ContractFlow.Check(_diagnostics, [.. boundFunctions, .. boundMethods, .. boundTests.Select(t => t.Function)]);
+        ContractFlow.Check(_diagnostics, [.. boundFunctions, .. boundMethods, .. boundTests.Select(t => t.Function)], _semantic);
         return new BoundProgram([.. units.Select(u => u.Source)], [.. _files.Select(f => f.Namespace)], [.. types], [_option, _result], boundFunctions, boundMethods, main)
         {
             ExternalConformances = [.. _externalConformances.SelectMany(e => e.Value.Select(c => new ExternalConformance(e.Key, c.Trait, c.File)))],
