@@ -75,9 +75,10 @@ public sealed class RemoteActorPlugin : IPiperPlugin
     }
 
     /// <summary>
-    /// Warns about a message field whose type can't be sent between processes as data, or that could change after
-    /// it's sent: a <c>List&lt;T&gt;</c>, an array, a trait (which says nothing about the data), another actor's handle
-    /// (send its name instead), or a record holding one.
+    /// A message field whose type isn't data (<see cref="SharingLevel.Data"/>), so can't be sent between processes, or
+    /// could change after it's sent: a <c>List&lt;T&gt;</c>, an array, a trait (which says nothing about the data),
+    /// another actor's handle (send its name instead), or a record holding one. It's an error, as a process boundary
+    /// is in a <c>messages</c> declaration: such a message would fail the first time it's sent, every time.
     /// </summary>
     public void Analyze(PluginAnalysis analysis)
     {
@@ -85,8 +86,9 @@ public sealed class RemoteActorPlugin : IPiperPlugin
         foreach (var (file, syntax, field) in fields)
         {
             if (analysis.Sharing(field.Type, SharingLevel.Data) is { } part)
-                analysis.ReportWarning(file, syntax.Span,
-                    $"'{field.Name}' holds a {part}, which can't be sent to another process as data, or could change after it's sent. " +
+                analysis.ReportError(file, syntax.Span,
+                    $"'{field.Name}' holds a {part}, which can't be sent to another process as data, or could change after it's sent, " +
+                    "so the message would fail when it's sent. " +
                     "Send records, enums, Piper's builtin types or immutable .NET types; for another actor, send its name.");
         }
         CheckShapes(analysis);

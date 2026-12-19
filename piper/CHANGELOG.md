@@ -4,6 +4,10 @@
 
 What an existing program may notice:
 
+- **A remote actor's message field that can't be sent as data is now an error** (PIP0503), not a warning: a
+  `List`, an array, a trait, another actor's handle, or a record holding one. Such a message failed the first time
+  it was sent, every time; now the program doesn't compile. Send records, enums, builtin types or immutable
+  collections, and an actor's name rather than its handle. In-process actors' messages are still a warning.
 - The data-race warning (PIP0387) also covers calling a method of a Piper class that changes it from several threads
   at once (`Parallel.For(0, n, (i) => { cart.AddItem(i); })`): one that assigns a field, changes a collection a
   field holds, or calls one that does, outside a `lock`. A class marked `[Shareable]` isn't reported.

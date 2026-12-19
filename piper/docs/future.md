@@ -120,12 +120,11 @@ them too.
 - ~~**String-literal enums:**~~ done, as `enum Swap { InnerHtml = "innerHTML", OuterHtml = "outerHTML", None = "none" }`:
   named variants with a text each, so they can be matched by name. Still to come: the markup completion's values
   could come from them.
-- **What can cross between threads** (Swift's `Sendable`), the check [weighed in place of `pure`](#ideas-from-other-languages),
-  designed below: [what can cross between threads](#what-can-cross-between-threads-a-design). Immutable records,
-  newtypes, enums and immutable collections can be shared; a class with `mut` fields can't, unless it's an actor or
-  keeps its state behind a `lock`. Inferred, with nothing to write. One model then answers every check that asks
-  today, each in its own way (actors' messages and state, messaging, the data-race warnings), and covers what nothing
-  checks yet: singleton services, `static mut` fields, and workflows' inputs and signals.
+- ~~**What can cross between threads**~~ (Swift's `Sendable`), done (see [shared state](language.md#threads-and-locks)
+  and [the design](#what-can-cross-between-threads-a-design)): one model, inferred with nothing to write, answers
+  actors' messages and state, messaging, singletons, static fields, workflows and the data-race check; a class guards
+  its state with a `lock`, or vouches for it with `[Shareable]`. Still to come: `[Shareable]` on a trait, for a
+  library's (open question 3), and a `Shareable` bound for generic code that starts threads (open question 2).
 - ~~**Duration literals**~~, done (see [Durations](language.md#durations)): `30s`, `500ms`, `1.5s`, `5min`, `2h`,
   `1day`, as `TimeSpan`s, exact to the tick, in expressions and patterns (exhaustiveness checked, as for integers), and
   taken by `[Timeout]`, `[Retry]` and `[CircuitBreaker]`. Days are `day`/`days`, as `1d` is already C#'s double. Still
@@ -393,12 +392,13 @@ a local alias in the body, `scope.Token`, and passing the scope to a function ar
 
 ### What can cross between threads: a design
 
-**Status:** steps 1 to 4 are built: the model is `Piper.Binding.Sharing`, which the plugins ask through
+**Status:** built, steps 1 to 5. The model is `Piper.Binding.Sharing`, which the plugins ask through
 `PluginAnalysis.Sharing`; singletons, static fields and workflows are checked; a private field used only inside a
-`lock` is guarded; `[Shareable]` (`Piper.Runtime.ShareableAttribute`) vouches for a class; and the data-race check
-knows which methods change a Piper class. Step 5 is proposed. Built differently from the proposal: `static let`
-fields are checked as `static mut` ones are (the type is what's shared), a public field is never guarded (code
-outside the program could use it), and `[Shareable]` is only for classes (a trait's, open question 3, isn't built).
+`lock` is guarded; `[Shareable]` (`Piper.Runtime.ShareableAttribute`) vouches for a class; the data-race check knows
+which methods change a Piper class; and a remote actor's message that isn't data is an error. Built differently from
+the proposal: `static let` fields are checked as `static mut` ones are (the type is what's shared), a public field
+is never guarded (code outside the program could use it), and `[Shareable]` is only for classes (a trait's, open
+question 3, isn't built).
 
 **Before.** Five checks each ask, in their own way, whether a value is safe to share:
 
@@ -466,7 +466,7 @@ shows on hover.
 | A `singleton` in `services`, a `server` or a `host` | shareable | warning (new) |
 | A `static mut` field | shareable, or only touched inside a `lock` | warning (new) |
 | An in-process actor's message fields | shareable | warning (as now) |
-| A remote actor's message fields | data | **error** (a warning now) |
+| A remote actor's message fields | data | **error** (a warning before) |
 | A `messages` command or event | data | error (as now) |
 | A workflow's input, signals and activities' results | data | error (new) |
 | Persisted or `rollback`/`restart` actor state | immutable (a stricter case of shareable: nothing guarded by a lock) | error (as now) |
@@ -516,7 +516,7 @@ every generic bound, and it warns rather than refuses at thread boundaries.
 2. **The new places:** singletons, `static mut` fields, and workflows' inputs, signals and results. **Done.**
 3. **Classes guarded by `lock`,** inferred, and `[Shareable]`. **Done.**
 4. **The data-race check learning what changes a Piper class,** from the model, in place of its method list. **Done.**
-5. **Remote actors' messages as errors,** in a release whose changelog says so.
+5. **Remote actors' messages as errors,** in a release whose changelog says so. **Done.**
 
 **Open questions.**
 

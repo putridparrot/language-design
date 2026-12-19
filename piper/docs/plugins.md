@@ -1935,8 +1935,8 @@ What's different from in-process actors:
   down, or the connection broke). Nothing is retried; an ask whose message or answer is lost times out.
 - **Messages travel as JSON** of the type they're declared as: the actor's message enum (`{"kind": "Deposit", …}`), and
   for an ask's answer, the handler's result type. Records, enums, `Option`, `Result`, Piper's builtin types and
-  immutable .NET types can be sent. The plugin's analysis warns about fields that can't be sent as data: mutable
-  collections, arrays, traits, and other actors' handles (send an actor's name instead).
+  immutable .NET types can be sent. A field that can't be sent as data is an error, as it would fail the first time
+  the message is sent: mutable collections, arrays, traits, and other actors' handles (send an actor's name instead).
 - **Failures:**
   - An ask whose handler throws answers with the exception's message, which the caller throws as an
     `InvalidOperationException`.

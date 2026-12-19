@@ -225,7 +225,7 @@ public class RemoteActorPluginTests
     }
 
     [Fact]
-    public void Messages_that_cant_be_sent_as_data_are_warned_about()
+    public void Messages_that_cant_be_sent_as_data_are_errors()
     {
         var text = """
             using System.Collections.Generic;
@@ -241,8 +241,9 @@ public class RemoteActorPluginTests
             fn Main() {}
             """;
         var result = Compile(text);
-        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
-        Assert.All(result.Diagnostics, d => Assert.Equal("PIP0505", d.Code));
+        Assert.False(result.Success);
+        Assert.All(result.Diagnostics, d => Assert.Equal(("PIP0503", Diagnostics.DiagnosticSeverity.Error), (d.Code, d.Severity)));
+        Assert.Contains("'items' holds a List<string>, which can't be sent to another process as data", result.Diagnostics[0].Message);
         Assert.Equal(
             [text.IndexOf("items:", StringComparison.Ordinal), text.IndexOf("shape:", StringComparison.Ordinal), text.IndexOf("to: Other", StringComparison.Ordinal)],
             result.Diagnostics.Select(d => d.Span.Start));
