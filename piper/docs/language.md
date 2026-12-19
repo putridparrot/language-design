@@ -2159,7 +2159,25 @@ class Grid(width: int, height: int) requires width > 0, height > 0 { … }
   form; JSON a record's invariant rejects is a `JsonException` with it; and a constant call breaking the condition is
   reported with it. A condition without `else` fails as described above.
 - **At compile time** a call whose arguments are constants that break a condition is an error (PIP0340), such as
-  `Sqrt(-1.0)`, `Percentage(150)` or `Grid(0, 5)`. Calls that can't be decided this way are left to run time.
+  `Sqrt(-1.0)`, `Percentage(150)` or `Grid(0, 5)`.
+- **From what the code knows,** a call that can only fail on the path it's on is a warning (PIP0425):
+
+  ```piper
+  fn Refund(amount: decimal) => Money {
+      if amount <= 0m {
+          return Money(amount);   // warning: Money's invariant 'value > 0m' can't hold, as amount <= 0 here
+      }
+      Money(amount)               // fine: it holds here
+  }
+  ```
+
+  What's known comes from conditions (in their branches, and after an early `return`, `throw`, `break` or
+  `continue`), `&&` and `||`, `match` patterns and guards, `let … else`, the function's own `requires`, a counted
+  `for` loop's range, and constants given to a `let` or `mut` variable. It's about parameters, variables and their
+  records' fields: a number's range, a `bool`, string or enum variant it is or isn't, and whether an Option is `None`.
+  An assignment replaces what's known of a variable, a loop forgets what it assigns, and a variable a lambda assigns
+  is never known. A condition the code can't decide (most calls) is left to run time, and so is one that holds:
+  every call is still checked when it runs.
 - **Trait methods** can have them too, required ones or ones with a default, and every implementation checks them,
   however it's called: through the trait, a bound or its own type.
 
@@ -2544,7 +2562,7 @@ Version 1.0 includes everything above, and also:
 - **Attributes:** .NET attributes on declarations, fields and parameters, with `[Obsolete]` warnings for Piper declarations and .NET members.
 - **Tests:** `test "name" { … }` blocks with `Assert` and `AssertEqual`, run by `piper test`.
 - **Operators:** `operator +` and the other arithmetic operators on records and enums, as C# operators.
-- **Preconditions and invariants:** `requires` clauses on functions, methods and records, checked at run time and, for constant arguments, at compile time.
+- **Preconditions and invariants:** `requires` clauses on functions, methods and records, checked at run time and, for constant arguments or what the code around a call knows, at compile time.
 - **`let … else`,** **named arguments and default values,** **doc comments** (`///`, shown in the editor and written as XML documentation) and **format specifiers** in interpolation (`{price:C}`, `{name,-10}`).
 
 What comes next, including removing code only tests use from normal builds, is in [future.md](future.md).

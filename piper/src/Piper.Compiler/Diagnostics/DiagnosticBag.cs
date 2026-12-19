@@ -123,6 +123,10 @@ public sealed class DiagnosticBag : IEnumerable<Diagnostic>
     /// <summary>A mistake in writing what a function can fail with: <c>_</c> or <c>A | B</c> in the wrong place, and so on.</summary>
     public void ReportErrorSet(TextSpan span, string message) => Error("PIP0422", span, message);
 
+    /// <summary>A call or construction whose condition can't hold on the path it's on, from what the code there knows.</summary>
+    public void ReportContractRefuted(TextSpan span, string owner, string kind, string condition, string facts) =>
+        Warning("PIP0425", span, $"This always fails: {owner}'s {kind} '{condition}' can't hold, as {facts}.");
+
     public void ReportNeverFails(TextSpan span, string function) =>
         Warning("PIP0423", span, $"'{function}' never gives back an 'Err', so its error set is empty: it needn't return a Result.");
 

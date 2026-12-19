@@ -4,6 +4,9 @@
 
 What an existing program may notice:
 
+- New warning (PIP0425): a call or construction whose `requires` can't hold on the path it's on, from what the code
+  there knows: `Money(amount)` inside `if amount <= 0m`. Facts come from conditions, early exits, patterns, the
+  function's own `requires` and constants. Nothing changes at run time: every call is still checked.
 - New: error sets. `Result<T, _>` in a function's result works out its errors from its body
   (`Result<int, IssueError.Invalid>`), so a `match` handles just those; sets can be written too
   (`IssueError.NoIssue | IssueError.Invalid`), and convert to their enum. New diagnostics: PIP0422 (`_` or a set in
