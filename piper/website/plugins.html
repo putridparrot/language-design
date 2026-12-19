@@ -453,7 +453,7 @@ statemachine Order(id: string, total: decimal) {
     mut paid = 0m;
     public mut tracking = "";
 
-    initial state Pending {                  // where a machine starts: one state is marked initial
+    initial state Pending {                  // where every order starts
         on Pay(amount: decimal) =&gt; Paid if paid + amount &gt;= total { paid += amount; }
         on Pay(amount: decimal) =&gt; Pending { paid += amount; }          // otherwise, still pending
         on Cancel(reason: string) =&gt; Cancelled;
@@ -485,9 +485,9 @@ let saved = Order.Resume(OrderState.Paid, "order-43", 15m);   // back in a state
   <li><strong>An event the current state can't take throws</strong> an
     <code>InvalidOperationException</code> (<code>Order can't Ship while Pending</code>). <code>CanShip(…)</code>
     and <code>Events</code> say beforehand what it can do.</li>
-  <li><strong>Mistakes are caught as it compiles:</strong> a target that isn't a state, a transition that's never
-    taken because an earlier one for that event has no guard (PIP0503), and, as a warning, a state nothing reaches
-    (PIP0505).</li>
+  <li><strong>Mistakes are caught as it compiles:</strong> a machine that doesn't mark its <code>initial</code>
+    state, or marks two, a target that isn't a state, a transition that's never taken because an earlier one for
+    that event has no guard (PIP0503), and, as a warning, a state nothing reaches from the initial one (PIP0505).</li>
   <li><strong>It isn't thread-safe</strong>, like any class. To share a machine, keep it in an actor.</li>
 </ul>
 
