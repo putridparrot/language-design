@@ -408,6 +408,47 @@ consumer Billing(db: BillingDb) {
 }
 </code></pre>
 
+<h3>Messaging over RabbitMQ</h3>
+
+<p>The bus runs on whichever transport is configured. Piper's own is in memory, which is right for development and
+tests. The <code>rabbitmq</code> plugin adds <a href="https://www.rabbitmq.com">RabbitMQ</a>, through its official
+open-source client, which the plugin brings in. List it beside <code>messaging</code>, and the same messages and
+consumers run on a broker once the configuration says so.</p>
+
+<pre><code class="lang-piper">
+// piper.json: { "plugins": ["messaging", "rabbitmq", "hosting"] }
+// appsettings.json, or the environment (Messaging__Provider=rabbitmq, Messaging__Connection=amqp://…):
+//   "Messaging": { "Provider": "rabbitmq", "Connection": "amqp://user:password@rabbit:5672/", "Prefetch": "16" }
+using Microsoft.Extensions.DependencyInjection;
+using Piper.Messaging;
+
+host Node {
+    provider transport: IMessageTransport from "Messaging";   // rabbitmq, or memory: whatever's configured
+}
+
+async fn Main() {
+    let bus = Bus(Node().Services.GetRequiredService&lt;IMessageTransport&gt;());
+    await using let billing = await Billing(db).Start(bus);     // the consumer above, unchanged
+    await bus.Send(PlaceOrder(orderId, 4));
+}
+</code></pre>
+
+<p>Or choose it in code: <code>Bus(RabbitMqTransport("amqp://guest:guest@localhost:5672/"))</code>, with
+<code>using Piper.Messaging.RabbitMq;</code>.</p>
+
+<ul>
+  <li><strong>Only the transport changes.</strong> Commands, events, retries, delays and dead letters mean the same on
+    each transport, so the consumers don't know which one they're on.</li>
+  <li><strong>How it maps:</strong> a <code>command … queue "orders"</code> is a durable queue; an
+    <code>event … topic "order-events"</code> is a fanout exchange, with a queue for each consumer;
+    <code>Handled.Reject</code> sends the message to that consumer's dead-letter queue, with the reason in a header;
+    and a delay or <code>RetryLater</code> waits in a delay queue, so no broker plugin is needed.</li>
+  <li><strong>Delivery is at least once:</strong> a message is acknowledged once its handler has finished, so one
+    that's interrupted arrives again. That's why handlers should be idempotent.</li>
+  <li><strong>With nothing configured</strong> the bus is in memory, and a misconfigured one (<code>rabbitmq</code>
+    with no <code>Connection</code>) stops the program as it starts, saying which setting is missing.</li>
+</ul>
+
 <h3>Durable workflows</h3>
 
 <p>With <code>"plugins": ["workflows"]</code>. A workflow survives restarts by replaying its recorded steps, and the
