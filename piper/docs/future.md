@@ -532,7 +532,7 @@ every generic bound, and it warns rather than refuses at thread boundaries.
 
 ### Error sets: a design
 
-**Status:** proposed.
+**Status:** designed, with its questions decided; step 1 is being built.
 
 **Before.** A function's error is one type, and in practice one enum for a whole area: apps/tracker-core's
 `IssueError` has `NoIssue`, `NoProject`, `NotAllowed` and `Invalid`, and every function in the tracker returns it.
@@ -613,17 +613,17 @@ is just the enum. Only in a `Result`'s error position: it isn't a general union 
 3. Transient errors through sets, `[Retry]`'s exact warning, and moving apps/tracker-core's functions to `_` where
    their set is smaller than `IssueError`.
 
-**Open questions:**
+**Decided:**
 
-1. **Public functions:** must a `public` function (a library's API) write its errors out, rather than `_`?
-   Proposed: yes. An inferred set changes when the body does, and a library's callers would see their `match` break
-   without the signature having changed. That's the reason Rust and Swift infer types inside functions, not in
-   signatures. Inside a program, `_` is the point: a new failure should reach every caller.
-2. **Sets across types in C#:** erased to a trait or `object` (proposed), or a generated union type for each set,
-   which C# callers could match on but which wraps every value. Proposed: erase, as a public function's set is written,
-   and its author can name a trait.
-3. **A variant's own type elsewhere:** should `IssueError.Invalid` be usable as a type outside a `Result`'s error
-   (`let e: IssueError.Invalid = …`)? Proposed: no, not now. Sets stay a feature of errors.
+1. **A `public` function writes its errors out:** `_` there is an error. An inferred set changes when the body does,
+   and a library's callers would see their `match` break without the signature having changed. That's the reason
+   Rust and Swift infer types inside functions, not in signatures. Inside a program, `_` is the point: a new failure
+   should reach every caller.
+2. **Sets across types are erased** in C#, to the members' common trait written in the set, or `object`, rather
+   than a generated union that would wrap every value. A public function's set is written, so its author can name a
+   trait.
+3. **A variant is a type only in a set,** not elsewhere (`let e: IssueError.Invalid = …` stays an error), for now.
+   Sets stay a feature of errors.
 
 ### Typestate from state machines: a design
 
