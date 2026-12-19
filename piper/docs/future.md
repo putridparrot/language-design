@@ -111,7 +111,7 @@ them too.
   break. Following the code's flow, the compiler could also know that after `if amount > 0m`, `Money(amount)` can't
   fail, and warn where a `requires` must fail on some path. A light refinement type, with
   nothing new to write: newtypes and their `requires` are the refinements. Designed below:
-  [`requires` proven](#requires-proven-where-it-can-be-a-design); step 1 is built.
+  [`requires` proven](#requires-proven-where-it-can-be-a-design); steps 1 and 2 are built.
 - ~~**Nested updates in a spread:** `{ ...order, address.city: "Leeds" }`~~, done: through records to any depth,
   updates along one path sharing a copy, ~~and `{ ...board, cells[i].worker: "a" }` for a collection's item~~,
   done: through an immutable collection's `SetItem` (apps/grid's board uses it). A `List` or an array, changed in
@@ -723,6 +723,14 @@ numbers, Options, enums, `bool` and strings, from conditions, early exits, `&&` 
 else`, the function's own `requires`, counted `for` loops and constants; a call that can only fail is PIP0425. It's
 `ContractFlow`, run after binding. Durations aren't followed yet (their constants aren't folded as numbers). Lambdas,
 local functions and `defer` bodies start knowing nothing but their own `requires`. The apps had no call it reports.
+Step 2 is built too: a record's or newtype's `requires` are facts about any value of it in hand (through its fields,
+at any depth), a string's `Length` isn't negative, `Trim()`, `TrimStart()`, `TrimEnd()`, `ToUpperInvariant()` and
+`ToLowerInvariant()` are pure (so `title.Trim().Length` is a term), and a term plus or minus a constant is followed:
+for whole numbers only where what's known says it can't overflow, and never for floating point, whose sums round.
+Measured on the apps after step 2: of the 18 conditions their calls are checked against, 1 is proven and 17 are left
+to run time, none refuted. That's what the apps' code should give: their `requires` are the validation, with input
+(request bodies, a CSV's fields) going straight into `NewIssue(…)` or `Order(…)`, so nothing before the call says
+anything. Collections' `Count` isn't followed, as most collections can change.
 
 **Before.** A `requires` is checked at run time on every call, and at compile time only when every argument it
 mentions is a constant (PIP0340: `Sqrt(-1.0)`, `Percentage(150)`). What the code around a call already knows is

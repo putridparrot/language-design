@@ -12,8 +12,10 @@ namespace Piper.Binding;
 /// pattern variable, or an immutable field through them): a range for a number, a constant it is or isn't (a
 /// <c>bool</c>, a string, an enum's variant), and <c>Some</c> or <c>None</c> for an Option. Facts come from conditions
 /// (in their branches, and after an early exit), patterns, guards, <c>let … else</c>, the function's own
-/// <c>requires</c>, and constants given to a <c>let</c> or a <c>mut</c> variable. A fact holds where it holds on every
-/// path, so paths that meet keep only what both know. An assignment replaces what's known of a variable, and a loop
+/// <c>requires</c>, and constants given to a <c>let</c> or a <c>mut</c> variable; and from types: a record's or
+/// newtype's <c>requires</c> hold of any value of it, and a string's <c>Length</c> isn't negative. A string's
+/// <c>Length</c> and <c>Trim()</c> are terms too, and a term plus or minus a constant is followed where it can't
+/// overflow. A fact holds where it holds on every path, so paths that meet keep only what both know. An assignment replaces what's known of a variable, and a loop
 /// forgets what it assigns; a variable a lambda or local function assigns is never known.
 /// </para>
 /// <para>
@@ -134,7 +136,7 @@ internal sealed class ContractFlow
                 var left = _facts?.Copy();
                 Assume(logical.Left, logical.Operator == BoundBinaryOperatorKind.LogicalAnd);
                 Visit(logical.Right);
-                _facts = Facts.Join(left, _facts);
+                _facts = Join(left, _facts);
                 break;
             }
 
@@ -165,7 +167,7 @@ internal sealed class ContractFlow
                         Assume(guard, true);
                     }
                     Visit(arm.Body);
-                    after = Facts.Join(after, _facts);
+                    after = Join(after, _facts);
                 }
                 _facts = after;
                 break;
@@ -180,7 +182,7 @@ internal sealed class ContractFlow
                 var matched = _facts;
                 _facts = otherwise;
                 Visit(letElse.Else);
-                _facts = Facts.Join(matched, _facts);
+                _facts = Join(matched, _facts);
                 break;
             }
 
@@ -206,7 +208,7 @@ internal sealed class ContractFlow
                 {
                     _facts = safe?.Copy();
                     Visit(clause.Body);
-                    after = Facts.Join(after, _facts);
+                    after = Join(after, _facts);
                 }
                 if (attempt.Finally is { } @finally)
                 {
@@ -280,7 +282,7 @@ internal sealed class ContractFlow
         _facts = before?.Copy();
         Assume(condition, false);
         Visit(otherwise);
-        _facts = Facts.Join(afterThen, _facts);
+        _facts = Join(afterThen, _facts);
     }
 
     /// <summary>
@@ -306,7 +308,7 @@ internal sealed class ContractFlow
         if (condition is not null)
             Assume(condition, false);
         foreach (var exit in breaks)
-            _facts = Facts.Join(_facts, exit);
+            _facts = Join(_facts, exit);
     }
 
     /// <summary><c>for i in 0..&lt;n</c>: inside, <c>i</c> is between its constant ends (counting up).</summary>
@@ -314,7 +316,7 @@ internal sealed class ContractFlow
     {
         if (Number(loop.Lower) is not { } lower || Number(loop.Upper) is not { } upper || loop.Step is { } step && Number(step) is not > 0)
             return;
-        var term = new Term(loop.Variable, "");
+        var term = Term.Of(loop.Variable);
         Narrow(term, Interval.From(lower, false, null, false));
         Narrow(term, Interval.From(null, false, upper, !loop.IsInclusive));
     }
@@ -328,13 +330,13 @@ internal sealed class ContractFlow
     {
         if (_facts is null || !CanKnow(variable))
             return;
-        var term = new Term(variable, "");
+        var term = Term.Of(variable);
         switch (OperandOf(value, null))
         {
             case Constant constant:
                 Equal(term, constant.Value, true);
                 break;
-            case Term source when _facts.Get(source) is { } known:
+            case Term source when Get(source) is { } known:
                 _facts.Set(term, known);
                 break;
         }
@@ -372,11 +374,22 @@ internal sealed class ContractFlow
     /// <summary>What an expression is to the facts: a term, a constant, or neither (null).</summary>
     private abstract record Operand;
 
-    /// <summary>A variable, or an immutable field through one: <c>order.quantity</c> (with <see cref="Path"/> ".quantity").</summary>
-    private sealed record Term(VariableSymbol Root, string Path) : Operand
+    /// <summary>
+    /// A variable, or an immutable field (or a member known to be pure) through one: <c>order.quantity</c> (with
+    /// <see cref="Path"/> ".quantity" and <see cref="Parent"/> <c>order</c>), <c>title.Trim().Length</c>. Its
+    /// <see cref="Type"/> is what it names.
+    /// </summary>
+    private sealed record Term(VariableSymbol Root, string Path, TypeSymbol Type, Term? Parent) : Operand
     {
+        public static Term Of(VariableSymbol variable) => new(variable, "", variable.Type, null);
+
+        public Term Member(string name, TypeSymbol type) => new(Root, Path + "." + name, type, this);
+
         public override string ToString() => Root.Name + Path;
     }
+
+    /// <summary>A term plus a constant: <c>n - 4</c> is <c>n</c> shifted by -4.</summary>
+    private sealed record Shifted(Term Term, decimal Offset) : Operand;
 
     /// <summary>A number (as a decimal), a bool, a string, an enum's variant without fields, or <see cref="NoneValue"/>.</summary>
     private sealed record Constant(object Value) : Operand;
@@ -401,13 +414,33 @@ internal sealed class ContractFlow
             case BoundVariableExpression { Variable: var variable }:
                 if (given is not null)
                     return given.TryGetValue(variable, out var operand) ? operand : null;
-                return CanKnow(variable) ? new Term(variable, "") : null;
+                return CanKnow(variable) ? Term.Of(variable) : null;
             case BoundFieldAccessExpression { Field: { IsMutable: false, IsProperty: false, IsStatic: false } field } access:
                 return OperandOf(access.Target, given) switch
                 {
-                    Term term => term with { Path = term.Path + "." + field.Name },
+                    Term term => term.Member(field.Name, access.Type),
                     _ => null,
                 };
+            // Members of a string known to be pure (it can't change): `title.Trim().Length`.
+            case BoundClrMemberExpression { Receiver: { Type: var receiverType } receiver, Member: System.Reflection.PropertyInfo { Name: "Length" } }
+                when receiverType == TypeSymbol.String:
+                return OperandOf(receiver, given) is Term text ? text.Member("Length", TypeSymbol.Int) : null;
+            case BoundClrInvocationExpression { Receiver: { Type: var receiverType } receiver, Member: System.Reflection.MethodInfo { Name: var method }, Arguments.IsEmpty: true }
+                when receiverType == TypeSymbol.String && PureStringMethods.Contains(method):
+                return OperandOf(receiver, given) is Term trimmed ? trimmed.Member(method + "()", TypeSymbol.String) : null;
+            // A term plus or minus a constant, when the type can't overflow (or checks that it doesn't).
+            case BoundBinaryExpression { Operator: BoundBinaryOperatorKind.Add or BoundBinaryOperatorKind.Subtract } arithmetic
+                when arithmetic.Type.IsNumeric && Number(arithmetic) is null:
+            {
+                var sign = arithmetic.Operator == BoundBinaryOperatorKind.Add ? 1 : -1;
+                return (OperandOf(arithmetic.Left, given), OperandOf(arithmetic.Right, given)) switch
+                {
+                    (Term term, Constant { Value: decimal k }) => Shift(term, sign * k, arithmetic.Type),
+                    (Shifted shifted, Constant { Value: decimal k }) => Shift(shifted.Term, shifted.Offset + sign * k, arithmetic.Type),
+                    (Constant { Value: decimal k }, Term term) when sign == 1 => Shift(term, k, arithmetic.Type),
+                    _ => null,
+                };
+            }
             // A number widened (int to decimal) is the same number.
             case BoundConversionExpression conversion when conversion.Type.IsNumeric && conversion.Expression.Type.IsNumeric:
                 return Number(conversion) is { } converted ? new Constant(converted) : OperandOf(conversion.Expression, given);
@@ -423,6 +456,32 @@ internal sealed class ContractFlow
             default:
                 return Number(expression) is { } number ? new Constant(number) : null;
         }
+    }
+
+    /// <summary>A string's members that give the same answer every time, so they can be terms.</summary>
+    private static readonly HashSet<string> PureStringMethods = ["Trim", "TrimStart", "TrimEnd", "ToUpperInvariant", "ToLowerInvariant"];
+
+    /// <summary>
+    /// <c>term + offset</c>, in <paramref name="type"/>: for whole numbers, only when what's known of the term says it
+    /// can't overflow (which wraps around), so a shifted comparison means what it says.
+    /// </summary>
+    private Operand? Shift(Term term, decimal offset, TypeSymbol type)
+    {
+        if (offset == 0)
+            return term;
+        if (IsFloating(type))
+            return null;
+        if (IsIntegral(type))
+        {
+            var (min, max) = type == TypeSymbol.Int ? (int.MinValue, (decimal)int.MaxValue)
+                : type == TypeSymbol.Long ? (long.MinValue, (decimal)long.MaxValue)
+                : ((decimal?)null, (decimal?)null);
+            if (min is null || Get(term)?.Range is not { } range)
+                return null;
+            if (offset < 0 ? range.Lo is not { } lo || lo + offset < min : range.Hi is not { } hi || hi + offset > max)
+                return null;
+        }
+        return new Shifted(term, offset);
     }
 
     private static decimal? Number(BoundExpression expression) => ConstantFolding.Value(expression) is { } value ? AsDecimal(value) : null;
@@ -449,30 +508,6 @@ internal sealed class ContractFlow
     private static bool IsFloating(TypeSymbol type) => type == TypeSymbol.Double || type == TypeSymbol.Float;
 
     private static bool IsIntegral(TypeSymbol type) => type.IsNumeric && !IsFloating(type) && type != TypeSymbol.Decimal;
-
-    /// <summary>The type of what a term names: its variable's, or its last field's.</summary>
-    private static TypeSymbol TypeOf(Term term)
-    {
-        var type = term.Root.Type;
-        foreach (var name in term.Path.Split('.', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var field = type.OriginalDefinition switch
-            {
-                RecordSymbol record => record.Fields.FirstOrDefault(f => f.Name == name),
-                ClassSymbol @class => @class.Fields.FirstOrDefault(f => f.Name == name),
-                _ => null,
-            };
-            if (field is null)
-                return TypeSymbol.Error;
-            type = type.TypeArguments.IsEmpty ? field.Type : TypeSubstitution.Substitute(field.Type, TypeMap(type));
-        }
-        return type;
-    }
-
-    private static Dictionary<TypeParameterSymbol, TypeSymbol> TypeMap(TypeSymbol type) =>
-        type.OriginalDefinition is GenericTypeDefinition { TypeParameters: var parameters }
-            ? parameters.Zip(type.TypeArguments).ToDictionary(p => p.First, p => p.Second)
-            : [];
 
     // Learning facts
 
@@ -510,7 +545,7 @@ internal sealed class ContractFlow
             case BoundIsPatternExpression test when OperandOf(test.Expression, given) is Term term:
                 Matches(term, test.Pattern, truth);
                 break;
-            case var other when OperandOf(other, given) is Term flag && TypeOf(flag) == TypeSymbol.Bool:
+            case var other when OperandOf(other, given) is Term flag && flag.Type == TypeSymbol.Bool:
                 Equal(flag, truth, true);
                 break;
         }
@@ -524,6 +559,9 @@ internal sealed class ContractFlow
         {
             (Term term, Constant constant) => (term, binary.Operator, constant.Value),
             (Constant constant, Term term) => (term, Flipped(binary.Operator), constant.Value),
+            // `n - 4 > 0` is `n > 4`: a shift is only made where it can't overflow.
+            (Shifted shifted, Constant { Value: decimal k }) => (shifted.Term, binary.Operator, k - shifted.Offset),
+            (Constant { Value: decimal k }, Shifted shifted) => (shifted.Term, Flipped(binary.Operator), k - shifted.Offset),
             _ => null,
         };
     }
@@ -550,7 +588,7 @@ internal sealed class ContractFlow
             case BoundBinaryOperatorKind.Less or BoundBinaryOperatorKind.LessOrEqual or BoundBinaryOperatorKind.Greater or BoundBinaryOperatorKind.GreaterOrEqual
                 when value is decimal number:
                 // A floating-point comparison that's false says nothing: NaN fails every one.
-                if (!truth && IsFloating(TypeOf(term)))
+                if (!truth && IsFloating(term.Type))
                     return;
                 Narrow(term, Interval.Of(truth ? op : Negated(op), number));
                 break;
@@ -570,7 +608,7 @@ internal sealed class ContractFlow
     {
         if (_facts is null)
             return;
-        var known = _facts.Get(term) ?? Known.Nothing;
+        var known = Get(term) ?? Known.Nothing;
         if (value == NoneValue)
         {
             known = known.WithSome(!truth);
@@ -578,7 +616,7 @@ internal sealed class ContractFlow
         else if (value is decimal number)
         {
             if (truth)
-                known = known.Within(Interval.From(number, false, number, false), IsIntegral(TypeOf(term)));
+                known = known.Within(Interval.From(number, false, number, false), IsIntegral(term.Type));
             else
                 known = known.Not(number);
         }
@@ -597,7 +635,7 @@ internal sealed class ContractFlow
     {
         if (_facts is null)
             return;
-        Set(term, (_facts.Get(term) ?? Known.Nothing).Within(interval, IsIntegral(TypeOf(term))));
+        Set(term, (Get(term) ?? Known.Nothing).Within(interval, IsIntegral(term.Type)));
     }
 
     private void Set(Term term, Known known)
@@ -647,7 +685,7 @@ internal sealed class ContractFlow
                 foreach (var (field, inner) in record.Fields.Zip(deconstruction.Arguments))
                 {
                     if (!field.IsMutable)
-                        Matches(term with { Path = term.Path + "." + field.Name }, inner, true);
+                        Matches(term.Member(field.Name, inner.Type), inner, true);
                 }
                 break;
             case BoundAndPattern all when truth:
@@ -657,8 +695,8 @@ internal sealed class ContractFlow
             case BoundNotPattern not:
                 Matches(term, not.Pattern, !truth);
                 break;
-            case BoundBindingPattern binding when truth && CanKnow(binding.Variable) && _facts.Get(term) is { } known:
-                _facts.Set(new Term(binding.Variable, ""), known);
+            case BoundBindingPattern binding when truth && CanKnow(binding.Variable) && Get(term) is { } known:
+                _facts.Set(Term.Of(binding.Variable), known);
                 break;
         }
     }
@@ -700,7 +738,7 @@ internal sealed class ContractFlow
             var used = new List<Term>();
             if (Evaluate(contract.Condition, given, used) is false && used.Count > 0)
             {
-                var facts = string.Join(", and ", used.Distinct().Select(t => Describe(t, _facts.Get(t)!)));
+                var facts = string.Join(", and ", used.Distinct().Select(t => Describe(t, Get(t)!)));
                 _diagnostics.ReportContractRefuted(span, owner, kind, contract.Text, facts);
                 return;
             }
@@ -740,7 +778,7 @@ internal sealed class ContractFlow
                     (true, "Some") => pattern.Arguments.All(Irrefutable) ? true : null,
                     (var some, _) => !some,
                 });
-            case var other when OperandOf(other, given) is Term flag && TypeOf(flag) == TypeSymbol.Bool:
+            case var other when OperandOf(other, given) is Term flag && flag.Type == TypeSymbol.Bool:
                 return Decided(flag, used, known => known.Value is bool value ? value : null);
             default:
                 return null;
@@ -749,7 +787,7 @@ internal sealed class ContractFlow
 
     private bool? Decided(Term term, List<Term> used, Func<Known, bool?> decide)
     {
-        if (_facts?.Get(term) is not { } known || decide(known) is not { } result)
+        if (Get(term) is not { } known || decide(known) is not { } result)
             return null;
         used.Add(term);
         return result;
@@ -778,6 +816,84 @@ internal sealed class ContractFlow
         _ => value.ToString() ?? "",
     };
 
+    // What's known
+
+    /// <summary>
+    /// What's known of a term here: what the code has learnt, or what its type says of any value of it (a string's
+    /// <c>Length</c> isn't negative; a <c>Money</c>'s <c>value</c> is more than 0m, by its <c>requires</c>). Null if nothing.
+    /// </summary>
+    private Known? Get(Term term)
+    {
+        if (_facts?.Get(term) is { } learnt)
+            return learnt;
+        if (_seeding)
+            return null;
+        var known = TypeKnown(term);
+        return known.IsNothing ? null : known;
+    }
+
+    /// <summary>While a type's <c>requires</c> are read as facts: only what they say counts, so reading them doesn't recurse.</summary>
+    private bool _seeding;
+
+    private readonly Dictionary<Term, Known> _typeKnown = [];
+
+    private readonly Dictionary<Term, Facts?> _seeded = [];
+
+    /// <summary>What a term's type, and the types of the values it's reached through, say of it.</summary>
+    private Known TypeKnown(Term term)
+    {
+        if (_typeKnown.TryGetValue(term, out var cached))
+            return cached;
+        var known = Known.Nothing;
+        if (term.Parent is { Type: var parentType } && parentType == TypeSymbol.String && term.Path.EndsWith(".Length", StringComparison.Ordinal))
+            known = known.Within(Interval.From(0, false, null, false), integral: true);
+        for (var holder = term.Parent; holder is not null; holder = holder.Parent)
+        {
+            if (Seeded(holder)?.Get(term) is { } said)
+                known = known.Meet(said);
+        }
+        return _typeKnown[term] = known;
+    }
+
+    /// <summary>
+    /// What a record's (or newtype's) own <c>requires</c> say of the fields of <paramref name="holder"/>, a value of it:
+    /// every value of it met them when it was made, and its fields can't change.
+    /// </summary>
+    private Facts? Seeded(Term holder)
+    {
+        if (_seeded.TryGetValue(holder, out var cached))
+            return cached;
+        Facts? seeded = null;
+        if (holder.Type is RecordSymbol { Invariants.IsEmpty: false, IsGeneric: false } record)
+        {
+            var (facts, seeding) = (_facts, _seeding);
+            (_facts, _seeding) = (new Facts(), true);
+            var given = record.InvariantFields.ToDictionary(v => v, v => (Operand?)holder.Member(v.Name, v.Type));
+            foreach (var invariant in record.Invariants)
+                Assume(invariant.Condition, true, given);
+            seeded = _facts;
+            (_facts, _seeding) = (facts, seeding);
+        }
+        return _seeded[holder] = seeded;
+    }
+
+    /// <summary>Where two paths meet: what both know (what a type says is known on both). Null on one side is the other.</summary>
+    private Facts? Join(Facts? a, Facts? b)
+    {
+        if (a is null)
+            return b?.Copy();
+        if (b is null)
+            return a.Copy();
+        var joined = new Facts();
+        foreach (var term in a.Terms.Union(b.Terms).ToList())
+        {
+            var (x, y) = (a.Get(term) ?? TypeKnown(term), b.Get(term) ?? TypeKnown(term));
+            if (Known.Join(x, y) is { } both)
+                joined.Set(term, both);
+        }
+        return joined;
+    }
+
     // Facts
 
     /// <summary>What's known of each term, at one point.</summary>
@@ -786,6 +902,8 @@ internal sealed class ContractFlow
         private readonly Dictionary<Term, Known> _known = [];
 
         public Known? Get(Term term) => _known.GetValueOrDefault(term);
+
+        public IEnumerable<Term> Terms => _known.Keys;
 
         public void Set(Term term, Known known) => _known[term] = known;
 
@@ -803,22 +921,6 @@ internal sealed class ContractFlow
                 copy._known[term] = known;
             return copy;
         }
-
-        /// <summary>Where two paths meet: what both know. Null (nothing reaching) on one side is the other.</summary>
-        public static Facts? Join(Facts? a, Facts? b)
-        {
-            if (a is null)
-                return b?.Copy();
-            if (b is null)
-                return a.Copy();
-            var joined = new Facts();
-            foreach (var (term, known) in a._known)
-            {
-                if (b._known.TryGetValue(term, out var other) && Known.Join(known, other) is { } both)
-                    joined._known[term] = both;
-            }
-            return joined;
-        }
     }
 
     /// <summary>
@@ -828,6 +930,21 @@ internal sealed class ContractFlow
     private sealed record Known(Interval? Range, object? Value, ImmutableHashSet<object> Excluded, bool? Some)
     {
         public static readonly Known Nothing = new(null, null, [], null);
+
+        public bool IsNothing => Range is null && Value is null && Excluded.IsEmpty && Some is null;
+
+        /// <summary>Both known at once.</summary>
+        public Known Meet(Known other)
+        {
+            var met = this with { Excluded = Excluded.Union(other.Excluded) };
+            if (other.Range is { } range)
+                met = met with { Range = met.Range is { } current ? current.Intersect(range) : range };
+            if (other.Value is { } value)
+                met = met.Is(value);
+            if (other.Some is { } some)
+                met = met.WithSome(some);
+            return met;
+        }
 
         public bool IsContradiction =>
             Range is { IsEmpty: true } ||

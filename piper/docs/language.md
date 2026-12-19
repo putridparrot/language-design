@@ -2173,8 +2173,11 @@ class Grid(width: int, height: int) requires width > 0, height > 0 { … }
 
   What's known comes from conditions (in their branches, and after an early `return`, `throw`, `break` or
   `continue`), `&&` and `||`, `match` patterns and guards, `let … else`, the function's own `requires`, a counted
-  `for` loop's range, and constants given to a `let` or `mut` variable. It's about parameters, variables and their
-  records' fields: a number's range, a `bool`, string or enum variant it is or isn't, and whether an Option is `None`.
+  `for` loop's range, and constants given to a `let` or `mut` variable; and from types, as every value of a record or
+  newtype met its `requires` when it was made (a `Money`'s `value` is more than 0m wherever there's one), and a
+  string's `Length` is never negative. It's about parameters, variables, their records' fields, a string's `Length`
+  and `Trim()` (`title.Trim().Length`), and any of these plus or minus a constant (`n - 4`, where it can't overflow):
+  a number's range, a `bool`, string or enum variant it is or isn't, and whether an Option is `None`.
   An assignment replaces what's known of a variable, a loop forgets what it assigns, and a variable a lambda assigns
   is never known. A condition the code can't decide (most calls) is left to run time, and so is one that holds:
   every call is still checked when it runs.

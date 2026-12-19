@@ -15,6 +15,10 @@ public class ContractFlowTests
         fn Close(s: Status) => int requires s == Status.Open = 1;
         record Order(quantity: int);
         fn Flagged(on: bool) => int requires on = 1;
+        fn Owe(amount: decimal) => int requires amount < 0m = 1;
+        fn Negative(n: int) => int requires n < 0 = n;
+        record Titled(title: string) requires title.Trim().Length > 0;
+        record Percentage(value: int) requires value >= 0 && value <= 100;
 
         """;
 
@@ -40,7 +44,14 @@ public class ContractFlowTests
     [InlineData("fn F(order: Order) => int { if order.quantity <= 0 { return Positive(order.quantity); } 1 }", "order.quantity <= 0 here")]
     [InlineData("fn F(x: int) => bool = x < 0 && Positive(x) > 0;", "x <= -1 here")]
     [InlineData("fn F(on: bool) => int = if !on { Flagged(on) } else { 0 };", "on is false here")]
-    [InlineData("fn F(n: int) => int { let Some(m) = Some(n) else { return 0; }; if n == 3 { Positive(n - 4) } else { 0 } }", null)]
+    [InlineData("fn F(n: int) => int { let Some(m) = Some(n) else { return 0; }; if n == 3 { Positive(n - 4) } else { 0 } }", "n is 3 here")]
+    // Step 2: what a value's type says of it, pure string members, and a term plus or minus a constant.
+    [InlineData("fn F(m: Money) => int = Owe(m.value);", "m.value > 0 here")]
+    [InlineData("fn F(p: Percentage) => int = Positive(p.value - 101);", "p.value is from 0 to 100 here")]
+    [InlineData("fn F(s: string) => int = Negative(s.Length);", "s.Length >= 0 here")]
+    [InlineData("fn F(t: string) => Titled? { if t.Trim().Length == 0 { return Some(Titled(t)); } None }", "t.Trim().Length is 0 here")]
+    [InlineData("fn F(n: int) => int { if n < 0 { return Positive(n + 1); } 0 }", "n <= -1 here")]
+    [InlineData("fn F() => int { let m = Money(5m); Owe(m.value) }", "m.value > 0 here")]
     public void A_call_that_can_only_fail_is_warned_about(string code, string? facts)
     {
         var refuted = Refuted(code);
@@ -67,6 +78,12 @@ public class ContractFlowTests
     [InlineData("fn F(n: int) => int { for i in 1..3 { Positive(i); } 0 }")]
     [InlineData("fn F(o: int?) => int = match o { Some(5) => 1, _ => Need(o) };")]                   // not Some(5) isn't None
     [InlineData("fn F(n: int) => int { try { if n < 0 { throw System.Exception(); } } catch (_) { return 0; } Positive(n) }")]
+    [InlineData("fn F(t: string) => Titled? = if t.Trim().Length > 0 { Some(Titled(t)) } else { None };")]   // proven
+    [InlineData("fn F(m: Money) => int = if m.value <= 0m { Owe(m.value) } else { 0 };")]                 // can't be reached: a Money is > 0m
+    [InlineData("fn F(n: int) => int = if n > 0 { Positive(n + 1) } else { 0 };")]                         // n + 1 could overflow: not followed
+    [InlineData("fn F(n: int) => int = Positive(n + 1);")]
+    [InlineData("fn F(x: double) => double = if x < 0.5 { Root(x - 1.0) } else { 0.0 };")]              // floating sums round: not followed
+    [InlineData("fn F(t: string) => int = if t.Length > 3 { Positive(t.Trim().Length) } else { 0 };")]  // Trim() can shorten it
     public void A_call_that_might_hold_isnt_reported(string code) => Assert.Empty(Refuted(code));
 
     [Fact]
