@@ -533,6 +533,107 @@ async fn Main() {
     persisted has no such guard.</li>
 </ul>
 
+<h3>Testing a cluster in a simulation</h3>
+
+<p>A cluster's bugs show up in some orders of events: a node crashing just as a message is on its way, a reply lost.
+A <a href="getting-started.html#simulated-tests">simulated test</a> starts a whole cluster in one process, on a
+simulated clock and network, and runs it with many seeds. Each seed decides when messages arrive, which are lost, and,
+with <code>StartChaos</code>, when nodes crash, restart or are cut off. Minutes of pings and timeouts pass in
+milliseconds, and a failing seed repeats exactly.</p>
+
+<p>This actor isn't persisted, so its count is in memory only. The test counts the visits that were answered, and
+checks that none was forgotten, however the run crashed and cut off the nodes (with <code>"remote-actors"</code> in
+piper.json's plugins):</p>
+
+<pre><code class="lang-piper">
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using Piper.Actors.Remote;
+
+actor Visits(id: string) {
+    mut total = 0;
+    on Add() =&gt; int { total += 1; total }
+    on Total() =&gt; int { total }
+}
+
+async test "no answered visit is forgotten" simulate(runs: 50, nearParting: 5s) {
+    let cluster = await SimulatedCluster.StartAsync(3, node =&gt; {
+        Visits.HostInCluster(node.Cluster, (n, name, key) =&gt; Visits.Spawn(n, name, key));
+    }, NetworkFaults.None);
+    cluster.StartChaos();                  // the run crashes, restarts and cuts off nodes as it chooses
+    mut answered = 0;
+    for i in 0..&lt;40 {
+        await Task.Delay(500ms);
+        let from = Enumerable.Range(0, 3).First(n =&gt; cluster.IsUp(n));
+        try {
+            await Visits.InCluster(cluster[from], "home").Add();
+            answered += 1;
+        } catch (e: Exception) {
+            // lost, or its node went down
+        }
+    }
+    Assert(await cluster.CalmAsync(), "the cluster settled");   // heal, restart every node, and settle
+    let total = await Visits.InCluster(cluster[0], "home").Total();
+    Assert(total &gt;= answered, "no answered visit is forgotten");
+}
+</code></pre>
+
+<p>It fails. The report says what made it fail, shrunk to the one choice that matters: the node keeping the count
+crashed. Without that crash the run passes. The two runs part where the node goes down, and their notable lines
+part where the next visit is lost with it:</p>
+
+<pre><code class="no-copy">
+FAIL no answered visit is forgotten
+     Simulation failed (seed 1157528584; piper test --seed 1157528584 repeats it, shrunk 8 times): Assertion failed: no answered visit is forgotten
+        at visits/main.piper:line 30
+     What made it fail: 1 choice away from the calmest run, needed (shrinking couldn't do without it):
+            2.004s  chaos: sim:1 crashed
+                      Without it, the run passes. They part at:
+                        with it:     2.004s  sim:1: crashed
+                        without it:  2.005s  sim:1 -&gt; sim:2: Reply ["sim:1","sim:2","sim:3"]
+                      Then their notable lines part at:
+                        with it:     2.005s  sim:2 -&gt; sim:1: Ask Visits/home "Add"  LOST in flight
+                        without it:  nothing notable within 5 s (next: 20.504s  network: healed)
+     Leading up to it (simulated time):
+            0.000s  sim:1: started
+            0.000s  sim:2: started
+                    ... 1 routine line
+            0.002s  sim:3: started
+                    ... 10 routine lines
+     &gt;      2.004s  chaos: sim:1 crashed
+            2.004s  sim:1: crashed
+                    ... 2 routine lines
+            2.005s  sim:2 -&gt; sim:1: Ask Visits/home "Add"  LOST in flight
+                    ... 90 routine lines
+           24.071s  sim:3 -&gt; sim:2: Reply 34
+           …
+           25.504s  network: healed
+           25.504s  sim:1: restarting
+           25.504s  sim:1: started
+           …
+     The whole run: piper test --seed 1157528584 --timeline
+</code></pre>
+
+<p>The fix is a <a href="#persisted-actors-and-choosing-an-event-store">persisted actor</a>, with the nodes sharing its events:
+<code>persisted by id</code>, an <code>event Added() { total += 1; }</code> that <code>Add</code> emits, and
+<code>Visits.Spawn(n, name, store, key)</code> with one <code>MemoryEventStore()</code> for all three nodes. Then the
+count starts again on another node from the events kept, and the test passes on every seed.</p>
+
+<ul>
+  <li><strong>What's simulated:</strong> actors' mailboxes, asks and their timeouts; the cluster's pings, heartbeats
+    and failure detection; the failure policies (<code>[Timeout]</code>, <code>[CircuitBreaker]</code>); and the
+    program's own <code>Task.Delay</code>, <code>DateTime.UtcNow</code>, <code>Random()</code> and
+    <code>Guid.NewGuid()</code>.</li>
+  <li><strong>Faults, chosen by the test or the run:</strong> <code>NetworkFaults.Lossy(0.05)</code> loses one message
+    in twenty. <code>cluster.CrashAsync(1)</code>, <code>RestartAsync</code>, <code>Partition</code>,
+    <code>Isolate</code> and <code>Heal</code> are faults the test chooses. <code>StartChaos()</code> lets the run
+    choose them, so the seeds explore crashes at times nobody thought to write, and shrinking keeps only the ones a
+    failure needs.</li>
+  <li><strong>A real app's tests:</strong> apps/stock's "no product is oversold, whatever the network and the nodes
+    do" reserves from every node over a lossy network while the run crashes and cuts off nodes.</li>
+</ul>
+
 <h3>Singletons: one actor in the whole cluster</h3>
 
 <p>Some things should happen in exactly one place: a scheduler, a coordinator, or a sequence of invoice numbers that
