@@ -2467,7 +2467,9 @@ FAIL no update is lost
   fault the run chose) is one of a list, in which 0 is always the calmest: the work ready longest runs next, nothing is
   lost, the shortest latency, no fault. The list is shortened and lowered, so what's left is what the failure needs.
   "Nothing out of the ordinary" says it fails with no unusual order or fault at all, as here, where both bumps read
-  before either writes. Shrinking is part of the run, so `--seed` repeats it too.
+  before either writes. Shrinking is part of the run, so `--seed` repeats it too. Each source of choices (which work
+  runs next, each network link, the faults the run chooses, the program's own random numbers) keeps its own, so
+  calming one doesn't change another's: a crash the failure needs stays that crash.
 - **What made it fail:** otherwise the report lists the choices the shrunk run made that the calmest run wouldn't, each
   with its time and what it decided, and says whether each is needed (shrinking couldn't do without any of them) or
   may not all be (it ran out of runs first). Then what led up to the failure: the lines the program and Piper logged

@@ -90,16 +90,18 @@ public sealed class SimulatedNetwork(PiperSimulation simulation, NetworkFaults? 
     {
         var bytes = frame.ToArray();
         var log = LogPings || !IsPing(bytes);
-        if (!_nodes.ContainsKey(to) || _cut.Contains((from, to)) || simulation.Chance(Faults.Drop, () => $"lost: {from} -> {to}: {Describe(bytes)}"))
+        // Each link's faults are its own stream of choices, so shrinking another link's doesn't change which this one gets.
+        var link = $"network {from} -> {to}";
+        if (!_nodes.ContainsKey(to) || _cut.Contains((from, to)) || simulation.Chance(Faults.Drop, () => $"lost: {from} -> {to}: {Describe(bytes)}", link))
         {
             if (log)
                 simulation.Log($"{from} -> {to}: {Describe(bytes)}  LOST");
             return;
         }
-        var copies = simulation.Chance(Faults.Duplicate, () => $"duplicated: {from} -> {to}: {Describe(bytes)}") ? 2 : 1;
+        var copies = simulation.Chance(Faults.Duplicate, () => $"duplicated: {from} -> {to}: {Describe(bytes)}", link) ? 2 : 1;
         for (var copy = 0; copy < copies; copy++)
         {
-            var due = simulation.Elapsed.Ticks + simulation.Between(Faults.MinLatency, Faults.MaxLatency, () => $"slow: {from} -> {to}: {Describe(bytes)}").Ticks;
+            var due = simulation.Elapsed.Ticks + simulation.Between(Faults.MinLatency, Faults.MaxLatency, () => $"slow: {from} -> {to}: {Describe(bytes)}", link).Ticks;
             // In order between each two nodes, as Piper's transports are: no frame overtakes one sent before it.
             if (!Faults.Reorder && _last.TryGetValue((from, to), out var last) && due <= last)
                 due = last + 1;
@@ -383,11 +385,15 @@ public sealed class SimulatedCluster
         return await SettleAsync();
     }
 
+    /// <summary>The stream of the faults the run chooses.</summary>
+    private const string Chaos = "chaos";
+
     private async Task ChaosAsync(ChaosOptions options)
     {
         while (true)
         {
-            await _simulation.Delay(_simulation.Between(options.MinPause, options.MaxPause, () => "chaos: a longer pause"));
+            // The faults are a stream of their own: a crash shrinking keeps stays the crash it was, whatever ran before it.
+            await _simulation.Delay(_simulation.Between(options.MinPause, options.MaxPause, () => "chaos: a longer pause", Chaos));
             if (!_chaotic)
                 return;
             var up = Enumerable.Range(0, _nodes.Count).Where(IsUp).ToList();
@@ -408,7 +414,7 @@ public sealed class SimulatedCluster
                 (6, var n) => $"chaos: {_nodes[n].Address} cut off",
                 (7, _) => "chaos: the network healed",
                 _ => null,
-            }, "chaos: a calm moment");
+            }, "chaos: a calm moment", Chaos);
             switch (fault)
             {
                 case 4:

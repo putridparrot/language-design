@@ -1952,7 +1952,8 @@ themselves:
   shortened and lowered, as a property test's values are. What's reported is the shrunk run, with how many choices it
   is from the calmest run: a race needing one order of messages, or one lost frame, or one crash, shows just that.
   The failure's `Choices` name each of them, with its time: "lost: sim:1 -> sim:3: Ask Product/gear …", "chaos:
-  sim:2 crashed", "slow: … 180 ms, not 1 ms", "ran ready work out of order".
+  sim:2 crashed", "slow: … 180 ms, not 1 ms", "ran ready work out of order". Each link's choices, and the chaos's,
+  are streams of their own (`Chance(p, label, stream)`), so shrinking another's leaves them as they were.
 
 ```piper
 PiperSimulation.Explore(200, async sim => {

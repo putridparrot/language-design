@@ -1719,10 +1719,21 @@ FAIL no product is oversold, whatever the network and the nodes do
    failure; `piper test --timeline` shows the whole run.
 3. What each departure changed: the first difference between the failing run and the run without it.
 
-**Seen once it was built:** on a cluster with chaos, shrinking often uses its whole budget (500 runs) before it's
-settled, and the report then lists, besides the fault that matters, slower pings and work run out of order that
-probably don't. Shrinking could try each remaining departure at the calmest first, now that there are few, before the
-passes over runs of choices; or spend more of its budget when a run is short.
+**Seen once it was built, and fixed:** on a cluster with chaos, shrinking used its whole budget (500 runs) and the
+report listed, besides the crash that matters, 8 slower pings and steps run out of order. Two causes:
+
+- *Lowering before removing.* A latency is drawn from up to 2^53, and halving it counted as progress, so some 400
+  runs went on halving values while departures that could go stayed. Now shrinking takes departures away until a
+  whole pass takes none (each one left is then needed, which is what `AllNeeded` reports, even if lowering runs out
+  of runs after), and only then lowers values, by large steps first (`v >> 48`, `>> 32`, …).
+- *One list for every source of choices.* Choices were read in order from one list, so calming one (a step run out
+  of order) changed how many were drawn after it, and the chaos's next choice read another's value: the crash moved
+  or went, and every departure looked needed. Now a seeded run draws in streams (the scheduler, each network link,
+  the chaos, each flag, the program's own numbers): `PiperChoices` keeps each choice's stream, and a stream replays
+  only its own, so the crash is the crash whatever ran before it. A seed's first run draws the same numbers as
+  before; property tests' choices, and their saved cases, are one stream as they were.
+
+The same failure now shrinks in 41 runs to its one needed choice, `chaos: sim:1 crashed`.
 
 ## One versioning system: a design
 

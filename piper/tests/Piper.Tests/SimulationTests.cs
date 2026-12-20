@@ -180,12 +180,13 @@ public class SimulationTests
                 } catch (e: SimulationFailedException) {
                     PrintLine(e.Message.Contains("no answered visit is forgotten"));
                     PrintLine(e.Timeline.Count(line => line.Contains(": crashed") || line.Contains("cut off")));
-                    // The fault the run chose is among what it did differently, labelled with its node.
-                    PrintLine(e.Choices.Count(c => c.Label.StartsWith("chaos: sim:") && (c.Label.EndsWith(" crashed") || c.Label.EndsWith(" cut off"))));
+                    // What it did differently is the fault the run chose, labelled with its node, and no more.
+                    PrintLine(string.Join("; ", e.Choices.Select(c => c.Label.StartsWith("chaos: sim:") && (c.Label.EndsWith(" crashed") || c.Label.EndsWith(" cut off")) ? "the fault" : c.Label)));
+                    PrintLine(e.AllNeeded);
                 }
             }
             """);
-        Assert.Equal("True\n1\n1\n", output);
+        Assert.Equal("True\n1\nthe fault\nSome(True)\n", output);
     }
 
     /// <summary>

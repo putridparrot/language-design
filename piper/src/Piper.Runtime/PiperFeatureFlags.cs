@@ -178,7 +178,8 @@ public static class FeatureFlagRuns
             var simulation = runtime as PiperSimulation;
             var answer = simulation is null ? options[runtime.Random.Next(options.Length)]
                 : simulation.Choosing(() => options[runtime.Random.Next(options.Length)],
-                    chosen => $"flag {flag}{who}: {Text(chosen)}, not {Text(configured)} as configured", $"flag {flag}{who}");
+                    chosen => $"flag {flag}{who}: {Text(chosen)}, not {Text(configured)} as configured", $"flag {flag}{who}",
+                    $"flag {flag}{who}");
             answers[(flag, key)] = answer;
             simulation?.Log($"flag {flag}{who}: {Text(answer)}{(Equals(answer, configured) ? "" : $" (configured {Text(configured)})")}");
             return answer;

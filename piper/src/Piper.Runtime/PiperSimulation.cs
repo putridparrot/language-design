@@ -125,34 +125,65 @@ public sealed class PiperSimulation : PiperRuntime
     /// True with probability <paramref name="probability"/>: one of the run's choices, false when the choice is 0, so
     /// shrinking a failing run takes away the faults it doesn't need. <paramref name="label"/> says what it means when
     /// it's true (<c>() =&gt; $"lost: {from} -&gt; {to}"</c>), made only when a failure's run is replayed.
+    /// <paramref name="stream"/> names whose choice it is (see <see cref="Choosing"/>).
     /// </summary>
-    public bool Chance(double probability, Func<string>? label = null) =>
+    public bool Chance(double probability, Func<string>? label = null, string? stream = null) =>
         probability > 0 && (probability >= 1 || Choosing(
             () => _random.NextDouble() >= 1 - probability,
             taken => taken ? label?.Invoke() ?? $"a chance of {probability:0.###}, taken" : null,
-            "a chance, not taken"));
+            "a chance, not taken", stream));
 
     /// <summary>
     /// A time between <paramref name="least"/> and <paramref name="most"/>, chosen by the run (the least for choice 0).
-    /// <paramref name="label"/> says what it's the time of, when it's more than the least (<c>() =&gt; "slow: …"</c>).
+    /// <paramref name="label"/> says what it's the time of, when it's more than the least (<c>() =&gt; "slow: …"</c>), and
+    /// <paramref name="stream"/> whose choice it is (see <see cref="Choosing"/>).
     /// </summary>
-    public TimeSpan Between(TimeSpan least, TimeSpan most, Func<string>? label = null) =>
+    public TimeSpan Between(TimeSpan least, TimeSpan most, Func<string>? label = null, string? stream = null) =>
         most <= least ? least : Choosing(
             () => least + TimeSpan.FromTicks((long)(_random.NextDouble() * (most - least).Ticks)),
-            time => $"{label?.Invoke() ?? "a time"}: {Duration(time)}, not {Duration(least)}",
-            "a time");
+            time => $"{label?.Invoke() ?? "a time"}: {Duration(time, least)}, not {Duration(least)}",
+            "a time", stream);
 
     /// <summary>
     /// Makes one decision from the run's choices (<paramref name="draw"/>, which may draw several), and if any wasn't
     /// the calmest, records them as one, labelled by <paramref name="label"/> given what was decided, or by
     /// <paramref name="kind"/> if it answers null. Without a recording (a run that's exploring or shrinking), it only draws.
+    /// <paramref name="stream"/> names whose choices they are ("chaos", "network sim:1 -&gt; sim:2"): each stream's
+    /// choices are its own while a failure is shrunk, so calming another's doesn't change which of its choices it gets.
+    /// Without one, they're the stream of the decision this is part of, or the program's own.
     /// </summary>
-    public T Choosing<T>(Func<T> draw, Func<T, string?> label, string kind = "a choice the simulation made")
+    public T Choosing<T>(Func<T> draw, Func<T, string?> label, string kind = "a choice the simulation made", string? stream = null)
     {
-        if (_departures is null)
-            return draw();
+        var outerStream = _choices.Stream;
+        if (stream is not null)
+            _choices.Stream = StreamId(stream);
+        try
+        {
+            return _departures is null ? draw() : Recording(draw, label, kind);
+        }
+        finally
+        {
+            _choices.Stream = outerStream;
+        }
+    }
+
+    /// <summary>A stream's number, the same in every run (unlike a string's hash code, which differs between processes).</summary>
+    private static int StreamId(string stream)
+    {
+        var hash = 2166136261u;
+        foreach (var c in stream)
+            hash = (hash ^ c) * 16777619u;
+        // 0 is the program's own stream.
+        return hash == 0 ? 1 : (int)hash;
+    }
+
+    /// <summary>The stream of the scheduler's choices: which ready work runs next.</summary>
+    private static readonly int SchedulerStream = StreamId("scheduler");
+
+    private T Recording<T>(Func<T> draw, Func<T, string?> label, string kind)
+    {
         int from;
-        lock (_departures)
+        lock (_departures!)
             from = _departures.Count;
         var saved = _kind;
         _kind = kind;
@@ -186,9 +217,14 @@ public sealed class PiperSimulation : PiperRuntime
             _departures.Add(new SimulationChoice(Elapsed, _lines, _kind));
     }
 
-    /// <summary>A time as a failure's report shows it: in milliseconds below a second.</summary>
-    internal static string Duration(TimeSpan time) =>
-        time < TimeSpan.FromSeconds(1) ? $"{time.TotalMilliseconds:0.###} ms" : $"{time.TotalSeconds:0.###} s";
+    /// <summary>A time as a failure's report shows it: in milliseconds below a second. Compared with
+    /// <paramref name="than"/>, as precisely as it takes to differ from it, so a time just over the least isn't shown as it.</summary>
+    internal static string Duration(TimeSpan time, TimeSpan? than = null)
+    {
+        var (value, unit) = time < TimeSpan.FromSeconds(1) ? (time.TotalMilliseconds, "ms") : (time.TotalSeconds, "s");
+        var shown = $"{value:0.###} {unit}";
+        return than is { } other && time != other && shown == Duration(other) ? $"{value:0.#######} {unit}" : shown;
+    }
 
     /// <summary>Waits <paramref name="time"/> of simulated time (which passes at once, unless something's to be done).</summary>
     public override Task Delay(TimeSpan delay, CancellationToken cancellation)
@@ -248,12 +284,15 @@ public sealed class PiperSimulation : PiperRuntime
     public static T Run<T>(int seed, Func<PiperSimulation, Task<T>> body, SimulationOptions? options = null)
     {
         options ??= SimulationOptions.Default;
-        var run = Attempt(seed, new PiperChoices([], new Random(seed), 100) { Limit = MaxChoices }, body, options);
+        // In streams, so shrinking one source's choices (the scheduler's) leaves the others' (a crash's) as they were.
+        var run = Attempt(seed, new PiperChoices([], [], new Random(seed), 100) { Limit = MaxChoices }, body, options);
         if (run.Failure is null)
             return run.Result!;
-        var (shrunk, shrinks, settled) = Shrink(run, choices => Attempt(seed, new PiperChoices(choices, null, 100) { Limit = MaxChoices }, body, options),
+        var (shrunk, shrinks, settled) = Shrink(run,
+            (choices, streams) => Attempt(seed, new PiperChoices(choices, streams!, null, 100) { Limit = MaxChoices }, body, options),
             options.ShrinkAttempts);
-        var (shown, recorded) = Recorded(shrunk, choices => Attempt(seed, new PiperChoices(choices, null, 100) { Limit = MaxChoices }, body, options, record: true));
+        var (shown, recorded) = Recorded(shrunk,
+            (choices, streams) => Attempt(seed, new PiperChoices(choices, streams!, null, 100) { Limit = MaxChoices }, body, options, record: true));
         throw new SimulationFailedException(seed, shown.Failure!, shown.Timeline)
         {
             Shrinks = shrinks, Departures = CountDepartures(shrunk.Choices), Lines = shown.Lines, Choices = shown.Departures,
@@ -265,9 +304,9 @@ public sealed class PiperSimulation : PiperRuntime
     /// A failed run again, recording what it did differently (<see cref="Departures"/>): the same choices make the same
     /// run, but if it now differs (work from outside the simulation), the run as it was, without them.
     /// </summary>
-    private static (Outcome<T> Outcome, bool Recorded) Recorded<T>(Outcome<T> failed, Func<List<ulong>, Outcome<T>> replay)
+    private static (Outcome<T> Outcome, bool Recorded) Recorded<T>(Outcome<T> failed, Func<List<ulong>, IReadOnlyList<int>?, Outcome<T>> replay)
     {
-        var again = replay(failed.Choices);
+        var again = replay(failed.Choices, failed.Streams);
         return again.Failure is { } failure && Same(failure, failed.Failure!) ? (again, true) : (failed, false);
     }
 
@@ -286,7 +325,7 @@ public sealed class PiperSimulation : PiperRuntime
         if (outcome.Failure is null)
             return;
         var (shown, recorded) = Recorded(outcome with { Choices = [.. outcome.Choices.Skip(values)] },
-            own => Attempt(0, new PiperChoices(own, null, choices.Size) { Limit = MaxChoices }, run, options, record: true));
+            (own, _) => Attempt(0, new PiperChoices(own, null, choices.Size) { Limit = MaxChoices }, run, options, record: true));
         // Shrunk with the values, by the property test, which knows how far.
         throw new SimulationFailedException(null, shown.Failure!, shown.Timeline)
         {
@@ -321,24 +360,26 @@ public sealed class PiperSimulation : PiperRuntime
     /// <summary>One run: what it answered, or why it failed; its timeline; the choices it made; and, if it recorded them,
     /// those that weren't the calmest.</summary>
     private sealed record Outcome<T>(T? Result, Exception? Failure, IReadOnlyList<string> Timeline, List<ulong> Choices,
-        IReadOnlyList<SimulationLine> Lines, IReadOnlyList<SimulationChoice> Departures);
+        IReadOnlyList<SimulationLine> Lines, IReadOnlyList<SimulationChoice> Departures, IReadOnlyList<int>? Streams);
 
     private static Outcome<T> Attempt<T>(int seed, PiperChoices choices, Func<PiperSimulation, Task<T>> body, SimulationOptions options, bool record = false)
     {
         var simulation = new PiperSimulation(seed, options, choices, record);
         var failure = simulation.Drive(body);
         return new Outcome<T>(failure is null ? (T)simulation._result! : default, failure, simulation.Timeline, [.. choices.Drawn],
-            simulation.Lines, simulation.Departures);
+            simulation.Lines, simulation.Departures, choices.Streams is { } streams ? [.. streams] : null);
     }
 
     /// <summary>
     /// Makes a failing run's choices simpler while it still fails the same way (the same type of exception, with the
-    /// same message but for its numbers), in at most <paramref name="budget"/> runs: calming its tail (every choice
-    /// after a point made 0), then calming runs of choices, longest first, then single ones. Each run kept is fewer
-    /// choices away from the calmest run, so shrinking ends, and it's the same every time for a seed. Settled if it ended
-    /// by a whole pass finding nothing simpler, within the budget: then no choice left could be made calmest.
+    /// same message but for its numbers), in at most <paramref name="budget"/> runs. First fewer departures (choices
+    /// that aren't the calmest): calming its tail (every choice after a point made 0), then runs of choices, longest
+    /// first, then single ones, until a pass calms none. Only then lower ones: a run's latencies and pauses are drawn
+    /// from up to 2^53, so lowering one by halves would take some fifty runs each, which is better spent on departures.
+    /// Each run kept is simpler, so shrinking ends, and it's the same every time for a seed. Settled if the run it ends
+    /// with is one a whole pass couldn't take any departure from: then each is needed.
     /// </summary>
-    private static (Outcome<T> Best, int Shrinks, bool Settled) Shrink<T>(Outcome<T> best, Func<List<ulong>, Outcome<T>> run, int budget)
+    private static (Outcome<T> Best, int Shrinks, bool Settled) Shrink<T>(Outcome<T> best, Func<List<ulong>, IReadOnlyList<int>?, Outcome<T>> run, int budget)
     {
         var failure = best.Failure!;
         int attempts = 0, shrinks = 0;
@@ -348,7 +389,8 @@ public sealed class PiperSimulation : PiperRuntime
             if (attempts >= budget || !Simpler(candidate, best.Choices))
                 return false;
             attempts++;
-            var outcome = run(candidate);
+            // Each candidate is the best's choices, some calmer or cut short: each still of the stream it was.
+            var outcome = run(candidate, best.Streams);
             if (outcome.Failure is not { } failed || !Same(failed, failure) || !Simpler(outcome.Choices, best.Choices))
                 return false;
             best = outcome;
@@ -356,20 +398,18 @@ public sealed class PiperSimulation : PiperRuntime
             return true;
         }
 
-        var improved = true;
-        while (improved && attempts < budget)
+        // Whether a pass took any departure away.
+        bool Calmer()
         {
-            improved = false;
             // The calmest tail that still fails: every choice after the first so many at 0.
             foreach (var fraction in (double[])[0, 1 / 16.0, 1 / 8.0, 1 / 4.0, 1 / 2.0, 3 / 4.0])
             {
                 if (Try([.. best.Choices.Take((int)(best.Choices.Count * fraction))]))
-                {
-                    improved = true;
-                    break;
-                }
+                    return true;
             }
-            for (var size = Math.Max(1, best.Choices.Count / 2); size >= 1 && attempts < budget; size /= 2)
+            var improved = false;
+            // Runs of choices, while there are enough departures that calming several at once saves runs; then each alone.
+            for (var size = best.Choices.Count / 2; size >= 2 && CountDepartures(best.Choices) > FewDepartures && attempts < budget; size /= 2)
             {
                 for (var start = 0; start + size <= best.Choices.Count && attempts < budget; start += size)
                 {
@@ -380,13 +420,48 @@ public sealed class PiperSimulation : PiperRuntime
             }
             for (var i = 0; i < best.Choices.Count && attempts < budget; i++)
             {
-                if (best.Choices[i] != 0 &&
-                    (Try(new List<ulong>(best.Choices) { [i] = 0 }) || Try(new List<ulong>(best.Choices) { [i] = best.Choices[i] / 2 })))
+                if (best.Choices[i] != 0 && Try(new List<ulong>(best.Choices) { [i] = 0 }))
                     improved = true;
             }
+            return improved;
         }
-        return (best, shrinks, !improved && attempts < budget);
+
+        // Whether a pass lowered any choice: toward 0 by large steps first, as a choice can be up to 2^53 or more.
+        bool Lower()
+        {
+            var improved = false;
+            for (var i = 0; i < best.Choices.Count && attempts < budget; i++)
+            {
+                var value = best.Choices[i];
+                foreach (var shift in (int[])[48, 32, 16, 8, 4, 1])
+                {
+                    if (value >> shift is var lower and > 0 && lower < value && Try(new List<ulong>(best.Choices) { [i] = lower }))
+                    {
+                        improved = true;
+                        break;
+                    }
+                }
+            }
+            return improved;
+        }
+
+        // The run from which a whole pass took no departure: each of its departures is needed.
+        Outcome<T>? settled = null;
+        while (attempts < budget)
+        {
+            if (Calmer())
+                continue;
+            if (attempts >= budget)
+                break;
+            settled = best;
+            if (!Lower())
+                break;
+        }
+        return (best, shrinks, ReferenceEquals(settled, best));
     }
+
+    /// <summary>How few departures a run has before shrinking tries each alone, rather than runs of them first.</summary>
+    private const int FewDepartures = 16;
 
     /// <summary>The same failure: the same type, and the same message once its numbers are set aside.</summary>
     private static bool Same(Exception failed, Exception failure) =>
@@ -508,8 +583,23 @@ public sealed class PiperSimulation : PiperRuntime
                 return null;
             var count = _ready.Count;
             // Labelled only when recording, as this is the simulation's busiest path.
-            var index = count == 1 ? 0 : _departures is null ? (int)_choices.Draw((ulong)count)
-                : (int)Choosing(() => _choices.Draw((ulong)count), i => $"ran ready work out of order: {i} of {count} ready before it waited", "ran ready work out of order");
+            int index;
+            if (count == 1)
+            {
+                index = 0;
+            }
+            else if (_departures is null)
+            {
+                var outer = _choices.Stream;
+                _choices.Stream = SchedulerStream;
+                index = (int)_choices.Draw((ulong)count);
+                _choices.Stream = outer;
+            }
+            else
+            {
+                index = (int)Choosing(() => _choices.Draw((ulong)count), i => $"ran ready work out of order: {i} of {count} ready before it waited",
+                    "ran ready work out of order", "scheduler");
+            }
             var step = _ready[index];
             _ready.RemoveAt(index);
             return step;

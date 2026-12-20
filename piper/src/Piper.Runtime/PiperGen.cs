@@ -20,6 +20,12 @@ public sealed class PiperChoices
     private readonly Random? _random;
     private readonly List<ulong> _drawn = [];
 
+    /// <summary>With streams: each stream's choices' positions in the prefix, how many it has drawn, and the stream of
+    /// each choice drawn. Null without.</summary>
+    private readonly Dictionary<int, List<int>>? _positions;
+    private readonly Dictionary<int, int>? _cursors;
+    private readonly List<int>? _streams;
+
     /// <param name="prefix">The choices to replay; once they run out, <paramref name="random"/>'s, or else 0.</param>
     internal PiperChoices(IReadOnlyList<ulong> prefix, Random? random, int size)
     {
@@ -27,6 +33,31 @@ public sealed class PiperChoices
         _random = random;
         Size = size;
     }
+
+    /// <summary>
+    /// Choices drawn in streams (a simulation's: its scheduler's, each network link's, its faults'): each stream replays
+    /// its own choices from <paramref name="prefix"/>, those <paramref name="streams"/> marks as its, in order. So making
+    /// one stream's choice calmer, which changes how many choices the others draw before theirs, doesn't change which of
+    /// theirs each gets: a crash the run chose stays the crash it was, whatever order the work before it ran in.
+    /// </summary>
+    internal PiperChoices(IReadOnlyList<ulong> prefix, IReadOnlyList<int> streams, Random? random, int size) : this(prefix, random, size)
+    {
+        _positions = [];
+        for (var i = 0; i < Math.Min(prefix.Count, streams.Count); i++)
+        {
+            if (!_positions.TryGetValue(streams[i], out var positions))
+                _positions[streams[i]] = positions = [];
+            positions.Add(i);
+        }
+        _cursors = [];
+        _streams = [];
+    }
+
+    /// <summary>The stream the next choices are drawn from (0, the default, for the program's own), with streams.</summary>
+    internal int Stream { get; set; }
+
+    /// <summary>The stream of each choice drawn, or null without streams.</summary>
+    internal IReadOnlyList<int>? Streams => _streams;
 
     /// <summary>How large values should be, from 1 (the first case) to 100, growing as cases pass.</summary>
     public int Size { get; }
@@ -59,7 +90,20 @@ public sealed class PiperChoices
     {
         if (_drawn.Count >= Limit)
             throw new PiperDiscardException();
-        var value = _drawn.Count < _prefix.Count ? _prefix[_drawn.Count] : _random is not null ? random(_random) : 0;
+        ulong value;
+        if (_streams is null)
+        {
+            value = _drawn.Count < _prefix.Count ? _prefix[_drawn.Count] : _random is not null ? random(_random) : 0;
+        }
+        else
+        {
+            var cursors = _cursors!;
+            var next = cursors.GetValueOrDefault(Stream);
+            cursors[Stream] = next + 1;
+            value = _positions!.TryGetValue(Stream, out var positions) && next < positions.Count ? _prefix[positions[next]]
+                : _random is not null ? random(_random) : 0;
+            _streams.Add(Stream);
+        }
         _drawn.Add(value);
         Drew?.Invoke(_drawn.Count - 1, value);
         return value;

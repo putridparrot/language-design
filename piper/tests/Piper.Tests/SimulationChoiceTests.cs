@@ -77,6 +77,53 @@ public class SimulationChoiceTests
         Assert.Equal("sim:2 crashed", Assert.Single(failed.Choices).Label);
     }
 
+    /// <summary>
+    /// A stream's choices are its own while a failure shrinks: calming the noise (which changes how many numbers the
+    /// program draws after it) leaves the fault the fault, so every failing seed shrinks to just it, each needed.
+    /// </summary>
+    [Fact]
+    public void Shrinking_one_streams_choice_leaves_anothers_as_it_was()
+    {
+        Task Body(PiperSimulation simulation)
+        {
+            var noisy = simulation.Chance(0.5, () => "noise", "noise");
+            for (var i = 0; i < (noisy ? 3 : 0); i++)
+                simulation.Random.Next(10);
+            return simulation.Chance(0.5, () => "the fault", "faults") ? throw new InvalidOperationException("faulted") : Task.CompletedTask;
+        }
+
+        var failures = 0;
+        for (var seed = 1; seed <= 20; seed++)
+        {
+            try
+            {
+                PiperSimulation.Run(seed, Body);
+            }
+            catch (SimulationFailedException failed)
+            {
+                failures++;
+                Assert.Equal(["the fault"], failed.Choices.Select(c => c.Label));
+                Assert.True(failed.AllNeeded);
+            }
+        }
+        Assert.InRange(failures, 3, 20);
+    }
+
+    /// <summary>A failure's values are lowered only once no departure can go: shrinking ends settled, well within its runs.</summary>
+    [Fact]
+    public void Departures_go_before_values_are_lowered()
+    {
+        var failed = Failed(simulation =>
+        {
+            var slow = simulation.Between(TimeSpan.Zero, TimeSpan.FromSeconds(1), () => "slow", "latency");
+            var other = simulation.Between(TimeSpan.Zero, TimeSpan.FromSeconds(1), () => "not needed", "other");
+            return slow > TimeSpan.FromMilliseconds(100) && other >= TimeSpan.Zero ? throw new TimeoutException("too slow") : Task.CompletedTask;
+        });
+        var choice = Assert.Single(failed.Choices);
+        Assert.StartsWith("slow: ", choice.Label);
+        Assert.True(failed.AllNeeded);
+    }
+
     /// <summary>A flag's answer, chosen by the run, says which flag and how it differs from its configuration.</summary>
     [Fact]
     public void A_flags_answer_says_what_it_was_and_what_was_configured()

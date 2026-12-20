@@ -23,6 +23,12 @@ What an existing program may notice:
   the last ten lines, with the routine lines between counted, rather than the last 30 or 60 lines. The heading says
   "shrunk N times" without the count of choices, which the report now gives. `piper test --timeline` shows the whole
   run instead; `SimulationFailedException.Report(whole)` gives either.
+- Changed: a failed simulation shrinks further, and faster. It takes away departures before lowering what's left (a
+  latency was halved some fifty times before), and a seeded run's choices are drawn in streams (the scheduler, each
+  network link, the run's chaos, each flag, the program's own), so calming one source's choice no longer changes which
+  choices another gets. A cluster's lost count found by its chaos now shrinks in 41 runs to the one crash, where it
+  stopped at 500 with 9 choices. `Chance`, `Between` and `Choosing` take a `stream`. A seed fails as it did; what it
+  shrinks to can differ.
 - New (actor plugins): an ask's handler takes failure policies, `[Retry(3, 200ms)] [Timeout(2s)]
   [CircuitBreaker(5, 30s)] [Bulkhead(10)] on Show() => Level { … }`, applied where it's asked (Retry outermost,
   then CircuitBreaker, Bulkhead and Timeout, whatever order they're written in), with Piper.Runtime's new
