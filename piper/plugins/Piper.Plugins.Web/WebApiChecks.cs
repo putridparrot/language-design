@@ -104,7 +104,8 @@ public sealed partial class WebPlugin
     {
         var name = $"{api.Text}.{call.Symbol.Name}";
         var parameters = Parameters(handler, lambda).ToList();
-        foreach (var sent in call.Symbol.Parameters)
+        // A CancellationToken cancels the client's request; it isn't sent (a handler can take the request's own).
+        foreach (var sent in call.Symbol.Parameters.Where(p => !IsCancellation(p.Type)))
         {
             var taken = parameters.FirstOrDefault(p => p.Parameter.Name.Text.Equals(sent.Name, StringComparison.OrdinalIgnoreCase));
             if (taken.Parameter is null)
@@ -114,7 +115,7 @@ public sealed partial class WebPlugin
         }
         foreach (var (parameter, type) in parameters)
         {
-            if (call.Symbol.Parameters.Any(p => p.Name.Equals(parameter.Name.Text, StringComparison.OrdinalIgnoreCase)) || type.IsOption)
+            if (call.Symbol.Parameters.Any(p => !IsCancellation(p.Type) && p.Name.Equals(parameter.Name.Text, StringComparison.OrdinalIgnoreCase)) || type.IsOption)
                 continue;
             // A service, the user or the request is the server's own; a value or a body would have to come from the client.
             if (IsQueryValue(parameter.Type!) || type.OriginalDefinition is RecordSymbol || (type.OriginalDefinition is EnumSymbol && !type.IsResult))
@@ -145,12 +146,17 @@ public sealed partial class WebPlugin
     /// </summary>
     private static bool Same((TypeSymbol Value, TypeSymbol? Error) expected, TypeSymbol answers) =>
         expected.Error is null
-            ? SameType(expected.Value, answers)
+            ? IsDone(expected.Value) ? answers == TypeSymbol.Unit || answers is ClrTypeSymbol { Type: var task } && task == typeof(Task) : SameType(expected.Value, answers)
             : answers.IsResult && answers.TypeArguments is [var value, var error] && SameType(value, expected.Value) &&
               (SameType(error, expected.Error) || error is ErrorSetSymbol set && SameType(set.Enum, expected.Error));
 
     private static string Describe((TypeSymbol Value, TypeSymbol? Error) expected) =>
-        expected.Error is null ? expected.Value.ToString() : $"Result<{expected.Value}, {expected.Error}>";
+        expected.Error is null ? IsDone(expected.Value) ? "unit" : expected.Value.ToString() : $"Result<{expected.Value}, {expected.Error}>";
+
+    /// <summary>A call answering nothing: its client gives <c>Done</c>, and its handler answers unit.</summary>
+    private static bool IsDone(TypeSymbol type) => type is ClrTypeSymbol { Type.FullName: "Piper.Runtime.Done" };
+
+    private static bool IsCancellation(TypeSymbol type) => type is ClrTypeSymbol { Type: var t } && t == typeof(System.Threading.CancellationToken);
 
     /// <summary>A handler's answer once awaited: its body's type, or a Task's value for a lambda returning a Task itself.</summary>
     private static TypeSymbol Unwrapped(TypeSymbol type) =>

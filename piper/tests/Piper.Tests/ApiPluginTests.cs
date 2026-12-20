@@ -34,6 +34,7 @@ public class ApiPluginTests
         using System;
         using System.Collections.Generic;
         using System.Net;
+        using System.Threading;
         using System.Threading.Tasks;
         using Microsoft.AspNetCore.Builder;
         using Piper.Web;
@@ -54,6 +55,10 @@ public class ApiPluginTests
             fn Add(item: NewItem) => Result<Item, ShopError> = post "/items";
             fn Rename(id: ItemId, name: string) => Result<Item, ShopError> = put "/items/{id:int}/name";
             fn Greeting() => string = get "/hello";
+            fn Remove(id: ItemId) => unit = delete "/items/{id:int}";
+            fn Lookup(name: string) => Result<Item?, ShopError> = get "/lookup";
+            fn Stamp(cancel: CancellationToken) => string = get "/stamp";
+            fn Clear(really: bool) => Result<Piper.Runtime.Done, ShopError> = post "/clear";
         }
 
         class Store {
@@ -83,12 +88,28 @@ public class ApiPluginTests
             None => Err(ShopError.NoItem(id)),
         };
 
+        fn Clear(store: Store, really: bool) => Result<Piper.Runtime.Done, ShopError> {
+            if !really { return Err(ShopError.Invalid("Not really.")); }
+            store.items.Clear();
+            Ok(Piper.Runtime.Done())
+        }
+
+        fn LookUp(store: Store, name: string) => Result<Item?, ShopError> {
+            if name == "" { return Err(ShopError.Invalid("A name, please.")); }
+            if name == "gone" { return Err(ShopError.NoItem(ItemId(0))); }
+            Ok(store.items.Find(i => i.name == name))
+        }
+
         endpoints Endpoints: ShopApi "/api" {
             get "/items" (size: Size?, cheaperThan: decimal?, store: Store) => store.items.FindAll(i => Matches(i, size, cheaperThan));
             get "/items/{id:int}" (id: ItemId, store: Store) => Find(store, id);
             post "/items" (item: NewItem, store: Store) => Add(store, item);
             put "/items/{id:int}/name" (id: ItemId, name: string, store: Store) => Rename(store, id, name);
             get "/hello" () => "hello";
+            delete "/items/{id:int}" (id: ItemId, store: Store) => { store.items.RemoveAll(i => i.id == id); }
+            get "/lookup" (name: string, store: Store) => LookUp(store, name);
+            get "/stamp" () => "stamped";
+            post "/clear" (really: bool, store: Store) => Clear(store, really);
         }
 
         server ShopServer(store: Store) {
@@ -140,6 +161,35 @@ public class ApiPluginTests
                 AssertEqual("big sofa", renamed.name);
                 let Ok(greeting) = await shop.Greeting() else { Assert(false, "greeting failed"); return; };
                 AssertEqual("hello", greeting);
+
+                // Nothing to answer: Done.
+                let Ok(_) = await shop.Remove(ItemId(1)) else { Assert(false, "removing failed"); return; };
+                let Ok(left) = await shop.Items(None, None) else { Assert(false, "listing failed"); return; };
+                AssertEqual(["sofa", "lamp"], left.ConvertAll(i => i.name));
+
+                // Result<Item?, ShopError>: a value, None (a 404), or its error, though NoItem is a 404 too.
+                let Ok(found) = await shop.Lookup("lamp") else { Assert(false, "looking up failed"); return; };
+                AssertEqual("lamp", found?.name ?? "");
+                let Ok(none) = await shop.Lookup("kettle") else { Assert(false, "a missing item wasn't None"); return; };
+                Assert(none is None);
+                let Err(gone) = await shop.Lookup("gone") else { Assert(false, "an error was read as None"); return; };
+                AssertEqual(Some(ShopError.NoItem(ItemId(0))), gone.Error);
+                let Err(empty) = await shop.Lookup("") else { Assert(false, "an empty name was looked up"); return; };
+                AssertEqual(400, empty.Status);
+
+                // Failing, with nothing else to answer: Result<Done, E>.
+                let Err(kept) = await shop.Clear(false) else { Assert(false, "cleared when it shouldn't"); return; };
+                AssertEqual(Some(ShopError.Invalid("Not really.")), kept.Error);
+                let Ok(_) = await shop.Clear(true) else { Assert(false, "clearing failed"); return; };
+
+                // A CancellationToken cancels the request, and isn't sent.
+                let Ok(stamp) = await shop.Stamp(CancellationToken.None) else { Assert(false, "stamping failed"); return; };
+                AssertEqual("stamped", stamp);
+                let source = CancellationTokenSource();
+                source.Cancel();
+                let cancelled = shop.Stamp(source.Token);
+                await Task.WhenAny(cancelled);
+                Assert(cancelled.IsCanceled);
             }
 
             async test "a server that can't be reached is an error, not an exception" {
@@ -304,6 +354,19 @@ public class ApiPluginTests
     public void A_handler_must_take_and_answer_what_its_call_does(string rename, string expected)
     {
         var program = Shop.Replace("""put "/items/{id:int}/name" (id: ItemId, name: string, store: Store) => Rename(store, id, name);""", rename);
+        Assert.Contains(Compile(program).FormattedDiagnostics, d => d.Contains(expected));
+    }
+
+    [Theory]
+    [InlineData("""delete "/items/{id:int}" (id: ItemId, store: Store) => { store.items.RemoveAll(i => i.id == id); }""",
+        """delete "/items/{id:int}" (id: ItemId, store: Store) => store.items.RemoveAll(i => i.id == id);""",
+        "ShopApi.Remove answers unit, but this handler answers int.")]
+    [InlineData("fn Stamp(cancel: CancellationToken)", "fn Stamp(cancel: CancellationToken, again: CancellationToken)",
+        "Stamp already takes a CancellationToken; a call takes one.")]
+    public void A_call_answering_nothing_or_taking_a_token_is_checked(string before, string after, string expected)
+    {
+        var program = Shop.Replace(before, after);
+        Assert.NotEqual(Shop, program);
         Assert.Contains(Compile(program).FormattedDiagnostics, d => d.Contains(expected));
     }
 

@@ -55,6 +55,22 @@ public sealed class ApiVersionAttribute(string api, int version) : Attribute
 }
 
 /// <summary>
+/// What a call answering nothing (<c>fn Remove(id: ItemId) => unit = delete "/items/{id}";</c>) gives when it succeeds:
+/// <c>Ok(Done())</c>. <c>unit</c> can't be a type argument (it's C#'s <c>void</c>), so a client's
+/// <c>Result&lt;Done, ApiError&gt;</c> stands for one; a handler can also answer <c>Result&lt;Done, E&gt;</c>, to fail with
+/// nothing to answer otherwise.
+/// </summary>
+public readonly record struct Done
+{
+    /// <summary>Written out, so Piper sees it: <c>Ok(Done())</c>.</summary>
+    public Done()
+    {
+    }
+
+    public override string ToString() => "Done";
+}
+
+/// <summary>
 /// What an <c>api</c> declaration's client calls: sends a request and reads its answer as the server's handler gave it
 /// (see Piper.Web's <c>PiperResponses</c>): 200 with the value as JSON, 404 for an Option's None, and ProblemDetails for
 /// a Result's error. Nothing here throws for a failed call; each gives an <see cref="ApiError"/>.
@@ -70,9 +86,9 @@ public static class PiperClient
     public static HttpContent Body<T>(T value) => JsonContent.Create(value, options: Json);
 
     /// <summary>A call whose handler answers a plain value: the 200's value, or why there's none.</summary>
-    public static async Task<Result<T, ApiError>> Send<T>(HttpClient http, string method, string path, HttpContent? body)
+    public static async Task<Result<T, ApiError>> Send<T>(HttpClient http, string method, string path, HttpContent? body, CancellationToken cancel = default)
     {
-        var answer = await Exchange(http, method, path, body);
+        var answer = await Exchange(http, method, path, body, cancel);
         if (answer.Failure is { } failure)
             return Result<T, ApiError>.Err(failure);
         if (!answer.Success)
@@ -85,9 +101,9 @@ public static class PiperClient
     /// A call whose handler answers an Option: None for a 404. <typeparamref name="T"/> is the Option's type itself
     /// (<c>Lot?</c>, <c>int?</c>), so None is its default, whether a class or a struct.
     /// </summary>
-    public static async Task<Result<T, ApiError>> SendOptional<T>(HttpClient http, string method, string path, HttpContent? body)
+    public static async Task<Result<T, ApiError>> SendOptional<T>(HttpClient http, string method, string path, HttpContent? body, CancellationToken cancel = default)
     {
-        var answer = await Exchange(http, method, path, body);
+        var answer = await Exchange(http, method, path, body, cancel);
         if (answer.Failure is { } failure)
             return Result<T, ApiError>.Err(failure);
         if (answer.Status == 404)
@@ -102,29 +118,64 @@ public static class PiperClient
     /// A call whose handler answers a <c>Result&lt;T, E&gt;</c>: the 200's value, or an error holding the handler's own
     /// <c>E</c> when the server answered with one.
     /// </summary>
-    public static async Task<Result<T, ApiError<E>>> SendResult<T, E>(HttpClient http, string method, string path, HttpContent? body)
+    public static async Task<Result<T, ApiError<E>>> SendResult<T, E>(HttpClient http, string method, string path, HttpContent? body, CancellationToken cancel = default)
     {
-        var answer = await Exchange(http, method, path, body);
+        var answer = await Exchange(http, method, path, body, cancel);
         if (answer.Failure is { } failure)
             return Result<T, ApiError<E>>.Err(new ApiError<E>(failure.Status, failure.Message, default));
         if (!answer.Success)
-            return Result<T, ApiError<E>>.Err(new ApiError<E>(answer.Status, Said(answer), ErrorOf<E>(answer)));
+            return Result<T, ApiError<E>>.Err(new ApiError<E>(answer.Status, Said(answer), ErrorOf<E>(answer).Error));
         var read = Read<T>(answer);
         return read.IsOk
             ? Result<T, ApiError<E>>.Ok(read.Value!)
             : Result<T, ApiError<E>>.Err(new ApiError<E>(read.Error.Status, read.Error.Message, default));
     }
 
+    /// <summary>A call whose handler answers nothing (<c>unit</c>): any success is <see cref="Done"/>, whatever its body.</summary>
+    public static async Task<Result<Done, ApiError>> SendNothing(HttpClient http, string method, string path, HttpContent? body, CancellationToken cancel = default)
+    {
+        var answer = await Exchange(http, method, path, body, cancel);
+        if (answer.Failure is { } failure)
+            return Result<Done, ApiError>.Err(failure);
+        return answer.Success ? Result<Done, ApiError>.Ok(default) : Result<Done, ApiError>.Err(new ApiError(answer.Status, Said(answer)));
+    }
+
+    /// <summary>
+    /// A call whose handler answers a <c>Result&lt;T?, E&gt;</c>: the 200's value, None for a 404 (as the server answers
+    /// <c>Ok(None)</c>), or the handler's own error. A 404 is the error only when <typeparamref name="E"/> can be answered
+    /// with one (a <c>[Status(404)]</c>) and its ProblemDetails holds it. <typeparamref name="T"/> is the Option's type.
+    /// </summary>
+    public static async Task<Result<T, ApiError<E>>> SendOptionalResult<T, E>(HttpClient http, string method, string path, HttpContent? body, CancellationToken cancel = default)
+    {
+        var answer = await Exchange(http, method, path, body, cancel);
+        if (answer.Failure is { } failure)
+            return Result<T, ApiError<E>>.Err(new ApiError<E>(failure.Status, failure.Message, default));
+        if (answer.Status == 404 && (!CanBeNotFound(typeof(E)) || ErrorOf<E>(answer) is { Found: false }))
+            return Result<T, ApiError<E>>.Ok(default!);
+        if (!answer.Success)
+            return Result<T, ApiError<E>>.Err(new ApiError<E>(answer.Status, Said(answer), ErrorOf<E>(answer).Error));
+        var read = Read<T>(answer, allowNull: true);
+        return read.IsOk
+            ? Result<T, ApiError<E>>.Ok(read.Value!)
+            : Result<T, ApiError<E>>.Err(new ApiError<E>(read.Error.Status, read.Error.Message, default));
+    }
+
+    /// <summary>Whether an error of <paramref name="type"/> can be answered as a 404: it, or one of its variants, says <c>[Status(404)]</c>.</summary>
+    private static bool CanBeNotFound(Type type) =>
+        NotFound.GetOrAdd(type, t => new[] { t }.Concat(t.GetNestedTypes()).Any(n => n.GetCustomAttributes(typeof(Piper.Web.StatusAttribute), inherit: true) is [Piper.Web.StatusAttribute { Code: 404 }, ..]));
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, bool> NotFound = new();
+
     /// <summary>A response, read: its status and body, or why there was none.</summary>
     private sealed record Answer(int Status, bool Success, string? Reason, string? MediaType, string Content, ApiError? Failure = null);
 
-    private static async Task<Answer> Exchange(HttpClient http, string method, string path, HttpContent? body)
+    private static async Task<Answer> Exchange(HttpClient http, string method, string path, HttpContent? body, CancellationToken cancel)
     {
         using var request = new HttpRequestMessage(new HttpMethod(method), new Uri(path, UriKind.RelativeOrAbsolute)) { Content = body };
         try
         {
-            using var response = await http.SendAsync(request);
-            var content = await response.Content.ReadAsStringAsync();
+            using var response = await http.SendAsync(request, cancel);
+            var content = await response.Content.ReadAsStringAsync(cancel);
             return new Answer((int)response.StatusCode, response.IsSuccessStatusCode, response.ReasonPhrase, response.Content.Headers.ContentType?.MediaType, content);
         }
         catch (HttpRequestException e)
@@ -181,7 +232,7 @@ public static class PiperClient
     /// or a record is the object's members (its <c>kind</c> and fields, as extensions); anything else is its
     /// <c>error</c> member. None when the answer isn't such a ProblemDetails, or isn't an <typeparamref name="E"/>.
     /// </summary>
-    private static E? ErrorOf<E>(Answer answer)
+    private static (bool Found, E? Error) ErrorOf<E>(Answer answer)
     {
         if (Document(answer) is not { } document)
             return default;
@@ -191,12 +242,12 @@ public static class PiperClient
             try
             {
                 if (typeof(E) == typeof(string))
-                    return root.TryGetProperty("detail", out var detail) && detail.ValueKind == JsonValueKind.String ? (E)(object)detail.GetString()! : default;
+                    return root.TryGetProperty("detail", out var detail) && detail.ValueKind == JsonValueKind.String ? (true, (E)(object)detail.GetString()!) : default;
                 if (root.TryGetProperty("error", out var error))
-                    return error.Deserialize<E>(Json);
+                    return (true, error.Deserialize<E>(Json));
                 if (new PiperEnumJsonConverterFactory().CanConvert(typeof(E)) && !root.TryGetProperty(PiperEnumJsonConverterFactory.Kind, out _))
                     return default;
-                return root.Deserialize<E>(Json);
+                return root.Deserialize<E>(Json) is { } read ? (true, read) : default;
             }
             catch (JsonException)
             {

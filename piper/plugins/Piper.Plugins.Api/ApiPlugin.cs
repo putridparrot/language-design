@@ -239,9 +239,13 @@ public sealed class ApiPlugin : IPiperPlugin
         }
         shape.Append(route, at, route.Length - at);
         var routeValues = new HashSet<string>(RouteValueNames(route), StringComparer.OrdinalIgnoreCase);
-        inputs.AddRange(method.Parameters.Where(p => !routeValues.Contains(p.Name)).Select(p => (p.Name, p.Type)));
+        // A CancellationToken cancels the request; it isn't sent.
+        inputs.AddRange(method.Parameters.Where(p => !routeValues.Contains(p.Name) && !(p.Type is ClrTypeSymbol { Type: var t } && t == typeof(System.Threading.CancellationToken))).Select(p => (p.Name, p.Type)));
 
         var error = failure.TypeArguments is [var e] ? e : null;
+        // A call answering nothing: its client gives Done, which is no part of the wire.
+        if (error is null && value is ClrTypeSymbol { Type.FullName: "Piper.Runtime.Done" })
+            return new WireOperation($"{verb} {shape}", method.Name, [.. inputs], "unit", []);
         return new WireOperation(
             $"{verb} {shape}", method.Name, [.. inputs],
             error is null ? value.ToString() : $"Result<{value}, {error}>",
@@ -305,6 +309,24 @@ public sealed class ApiPlugin : IPiperPlugin
             pieces.Add(Text(at < route.Length ? route[at..] : "/"));
         var path = $"Piper.Runtime.PiperRoutes.Path({string.Join(", ", pieces)})";
 
+        // A CancellationToken isn't sent: it cancels the request (the server has its own, for the request).
+        string? cancel = null;
+        foreach (var parameter in parameters.Where(q => IsCancellation(q.Type!)))
+        {
+            if (cancel is not null)
+            {
+                p.Report(parameter.Span, $"{name.Text} already takes a CancellationToken; a call takes one.");
+                return null;
+            }
+            if (taken.Contains(parameter.Name.Text))
+            {
+                p.Report(parameter.Span, $"A CancellationToken isn't sent, so '{parameter.Name.Text}' can't be a route value.");
+                return null;
+            }
+            cancel = Hole(parameter.Name);
+            taken.Add(parameter.Name.Text);
+        }
+
         // The query (simple or optional values), then the body (anything else), as ASP.NET Core binds them.
         string? body = null;
         foreach (var parameter in parameters.Where(q => !taken.Contains(q.Name.Text)))
@@ -336,17 +358,17 @@ public sealed class ApiPlugin : IPiperPlugin
                 send = $"Piper.Runtime.PiperClient.SendOptional<{Hole(result)}>";
                 break;
             case NamedTypeSyntax { Qualifier.IsEmpty: true, Name.Text: "Result", TypeArguments: [var value, var error] }:
-                if (value is OptionalTypeSyntax)
-                {
-                    p.Report(result.Span, $"A call answering Result<{value}, …> isn't supported yet: answer the value, and an error when it's missing.");
-                    return null;
-                }
+                // Result<T?, E>: Ok(None) is answered as a 404, and read back as None.
                 type = $"Result<{Hole(value)}, Piper.Runtime.ApiError<{Hole(error)}>>";
-                send = $"Piper.Runtime.PiperClient.SendResult<{Hole(value)}, {Hole(error)}>";
+                send = value is OptionalTypeSyntax
+                    ? $"Piper.Runtime.PiperClient.SendOptionalResult<{Hole(value)}, {Hole(error)}>"
+                    : $"Piper.Runtime.PiperClient.SendResult<{Hole(value)}, {Hole(error)}>";
                 break;
             case NamedTypeSyntax { Qualifier.IsEmpty: true, Name.Text: "unit", TypeArguments.IsEmpty: true }:
-                p.Report(result.Span, "A call answering nothing isn't supported yet; answer a value, such as the thing changed.");
-                return null;
+                // Nothing to answer: `unit` can't be a type argument, so the client gives Done when it succeeds.
+                type = "Result<Piper.Runtime.Done, Piper.Runtime.ApiError>";
+                send = "Piper.Runtime.PiperClient.SendNothing";
+                break;
             default:
                 type = $"Result<{Hole(result)}, Piper.Runtime.ApiError>";
                 send = $"Piper.Runtime.PiperClient.Send<{Hole(result)}>";
@@ -356,7 +378,7 @@ public sealed class ApiPlugin : IPiperPlugin
         var signature = string.Join(", ", parameters.Select(q => $"{Hole(q.Name)}: {Hole(q.Type!)}"));
         return $"[Piper.Runtime.ApiCall({Text(method)}, {Text(route)})]\n" +
                $"async fn {Hole(name)}({signature}) => System.Threading.Tasks.Task<{type}> =\n" +
-               $"    await {send}($http, {Text(method)}, {path}, {body ?? "None"});";
+               $"    await {send}($http, {Text(method)}, {path}, {body ?? "None"}{(cancel is null ? "" : ", " + cancel)});";
     }
 
     private static readonly HashSet<string> SimpleTypes =
@@ -372,6 +394,11 @@ public sealed class ApiPlugin : IPiperPlugin
     private static bool IsQueryValue(TypeSyntax type) =>
         type is OptionalTypeSyntax ||
         type is NamedTypeSyntax { Qualifier.IsEmpty: true, TypeArguments.IsEmpty: true, Name.Text: var name } && SimpleTypes.Contains(name);
+
+    /// <summary>A <c>CancellationToken</c> (or <c>System.Threading.CancellationToken</c>): it cancels the request, and isn't sent.</summary>
+    private static bool IsCancellation(TypeSyntax type) =>
+        type is NamedTypeSyntax { TypeArguments.IsEmpty: true, Name.Text: "CancellationToken" } named &&
+        (named.Qualifier.IsEmpty || string.Join(".", named.Qualifier.Select(q => q.Text)) is "System.Threading");
 
     /// <summary>The prefix and route as one path: "/api" and "/items" are "/api/items".</summary>
     private static string Join(string prefix, string route) =>
