@@ -50,6 +50,43 @@ public static class PiperTimeout
 }
 
 /// <summary>
+/// An actor's ask marked <c>[Retry(times)]</c> or <c>[Retry(times, delay)]</c> (the actor plugins): asked again when
+/// it throws, or answers a transient <c>Err</c>, up to <c>times</c> attempts in all, the last attempt's failure given
+/// back as it is. The wait between attempts is on the runtime's clock, so a simulation runs it in no real time.
+/// (A function's <c>[Retry]</c> is rewritten into a loop by the aspects plugin instead.)
+/// </summary>
+public static class PiperRetry
+{
+    public static Task<T> CallAsync<T>(Func<Task<T>> call, string name, int times) =>
+        CallAsync(call, name, times, TimeSpan.Zero);
+
+    public static Task<T> CallAsync<T>(Func<Task<T>> call, string name, int times, int delayMilliseconds) =>
+        CallAsync(call, name, times, TimeSpan.FromMilliseconds(delayMilliseconds));
+
+    public static async Task<T> CallAsync<T>(Func<Task<T>> call, string name, int times, TimeSpan delay)
+    {
+        if (times < 1)
+            throw new ArgumentOutOfRangeException(nameof(times), times, $"{name} is tried at least once.");
+        for (var attempt = 1; ; attempt++)
+        {
+            if (attempt == times)
+                return await call();
+            try
+            {
+                var result = await call();
+                if (!PiperTransient.IsTransientFailure(result))
+                    return result;
+            }
+            catch (Exception)
+            {
+            }
+            if (delay > TimeSpan.Zero)
+                await PiperRuntime.Current.Delay(delay);
+        }
+    }
+}
+
+/// <summary>
 /// A call refused at once because its bulkhead is full: as many are running, and waiting, as it allows. Transient, as
 /// trying again in a while may find room.
 /// </summary>

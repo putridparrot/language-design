@@ -217,6 +217,88 @@ public class RemoteActorPluginTests
         Assert.Equal("timed out\nno such actor\n", run.Output.Replace("\r\n", "\n"));
     }
 
+    /// <summary>
+    /// An ask's failure policies, on its handler: applied where it's asked, so a caller on another node retries, stops
+    /// waiting, or is refused at once by an open circuit or a full bulkhead.
+    /// </summary>
+    [Fact]
+    public void An_ask_takes_failure_policies_where_its_asked()
+    {
+        var result = Compile(Node + """
+            actor Flaky {
+                mut calls = 0;
+                [Retry(3)] on Get() => int {
+                    calls += 1;
+                    if calls < 3 { throw System.ArgumentException("not yet"); }
+                    calls
+                }
+                [Retry(2)] on Never() => int { throw System.ArgumentException("never") }
+                [CircuitBreaker(2, 60s)] on Broken() => int { throw System.ArgumentException("broken") }
+                [Bulkhead(1)] on Hold() => int { await Task.Delay(300); 1 }
+            }
+            actor Slow { [Timeout(200ms)] on Get() => int { await Task.Delay(2000); 1 } }
+
+            async fn Try(ask: () => Task<int>) => Task<string> {
+                try {
+                    return $"{await ask()}";
+                } catch (e: System.Exception) {
+                    return $"{e.GetType().Name}: {e.Message}";
+                }
+            }
+
+            async fn Main() {
+                let host = await StartNode();
+                let client = await StartNode();
+                Flaky.Spawn(host, "flaky");
+                Slow.Spawn(host, "slow");
+                let flaky = Flaky.Connect(client, host.Address, "flaky");
+                PrintLine(await Try(() => flaky.Get()));
+                PrintLine(await Try(() => flaky.Never()));
+                PrintLine(await Try(() => flaky.Broken()));
+                PrintLine(await Try(() => flaky.Broken()));
+                PrintLine(await Try(() => flaky.Broken()));
+                let both = await Task.WhenAll(Try(() => flaky.Hold()), Try(() => flaky.Hold()));
+                PrintLine(string.Join(", ", both));
+                PrintLine(await Try(() => Slow.Connect(client, host.Address, "slow").Get()));
+                await client.StopAsync();
+                await host.StopAsync();
+            }
+            """);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        Assert.Empty(result.Diagnostics);
+        var run = Runner.Run(result.Files, references: result.References);
+        Assert.True(run.Success, string.Join("\n", run.Errors));
+        Assert.Equal(
+            "3\n" +
+            "InvalidOperationException: never\n" +
+            "InvalidOperationException: broken\n" +
+            "InvalidOperationException: broken\n" +
+            "CircuitOpenException: Flaky.Broken is failing, so it isn't being called for now; try again in 60 s.\n" +
+            "1, BulkheadFullException: Flaky.Hold is full: 1 running, the most it allows.\n" +
+            "TimeoutException: Slow.Get took more than 200 ms.\n",
+            run.Output.Replace("\r\n", "\n"));
+    }
+
+    [Fact]
+    public void An_asks_policies_are_checked()
+    {
+        var diagnostics = Compile("""
+            actor A {
+                [Retry(3)] on Note(text: string) { }
+                [Cache] on Get() => int { 1 }
+                [Timeout(1s)] [Timeout(2s)] on Twice() => int { 2 }
+                [CircuitBreaker(5)] on Half() => int { 3 }
+            }
+            fn Main() {}
+            """).Diagnostics.Select(d => d.Message).ToList();
+        Assert.True(diagnostics.Count == 4, string.Join("\n", diagnostics));
+        Assert.Collection(diagnostics,
+            d => Assert.StartsWith("'Note' is a tell, which its sender doesn't wait for, so Retry has nothing to apply to.", d),
+            d => Assert.StartsWith("A handler takes only failure policies, for its asks: Retry, Timeout, CircuitBreaker or Bulkhead, not 'Cache'.", d),
+            d => Assert.StartsWith("'Twice' already has a Timeout.", d),
+            d => Assert.StartsWith("CircuitBreaker on A.Half takes [CircuitBreaker(5, 30s)].", d));
+    }
+
     [Fact]
     public void Spawns_own_parameter_names_are_reserved()
     {

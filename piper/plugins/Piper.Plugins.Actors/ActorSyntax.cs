@@ -7,7 +7,11 @@ using Piper.Text;
 namespace Piper.Plugins.Actors;
 
 /// <param name="Result">An ask's reply type; null for a tell.</param>
-internal sealed record ActorHandler(Token Name, ImmutableArray<ParameterSyntax> Parameters, TypeSyntax? Result, BlockExpressionSyntax Body);
+internal sealed record ActorHandler(Token Name, ImmutableArray<ParameterSyntax> Parameters, TypeSyntax? Result, BlockExpressionSyntax Body)
+{
+    /// <summary>An ask's failure policies, <c>[Retry(3)] [Timeout(2s)]</c>, applied where it's asked (<see cref="ActorSyntax.Ask"/>).</summary>
+    public ImmutableArray<AttributeSyntax> Policies { get; init; } = [];
+}
 
 /// <summary>An `actor` declaration as read: its name, the parameters `Spawn` takes, its state and its handlers.</summary>
 internal sealed record ActorDeclaration(Token Name, ImmutableArray<ParameterSyntax> Parameters, List<StatementSyntax> State, List<ActorHandler> Handlers)
@@ -205,6 +209,18 @@ internal static class ActorSyntax
                     valid = false;
                 }
                 snapshotEvery ??= every;
+                continue;
+            }
+            // `[Retry(3)] [Timeout(2s)] on Reserve(…) => …`: an ask's failure policies, applied where it's asked.
+            if (p.Current.Kind == TokenKind.OpenBracket && BeforeHandler(p))
+            {
+                var policies = p.ParseAttributes();
+                if (ParseHandler(p, ref valid) is { } handler)
+                {
+                    if (!CheckPolicies(p, name, handler, policies))
+                        valid = false;
+                    handlers.Add(handler with { Policies = policies });
+                }
                 continue;
             }
             if (p.Current.Kind is TokenKind.LetKeyword or TokenKind.MutKeyword)
@@ -812,6 +828,115 @@ internal static class ActorSyntax
                     $"so it wouldn't be put back. Keep immutable values (records, ImmutableList, ImmutableDictionary){instead}.");
             }
         }
+    }
+
+    /// <summary>The failure policies an ask can take, and the arguments each does.</summary>
+    private static readonly Dictionary<string, (int Least, int Most, string Example)> AskPolicies = new()
+    {
+        ["Retry"] = (1, 2, "[Retry(3)] or [Retry(3, 200ms)]"),
+        ["Timeout"] = (1, 1, "[Timeout(2s)]"),
+        ["CircuitBreaker"] = (2, 2, "[CircuitBreaker(5, 30s)]"),
+        ["Bulkhead"] = (1, 3, "[Bulkhead(10)], [Bulkhead(10, 20)] or [Bulkhead(\"stock\", 10)]"),
+    };
+
+    /// <summary>Whether the attributes at <c>[</c> are followed by a handler, <c>on Name</c>, rather than a function.</summary>
+    private static bool BeforeHandler(PluginParser p)
+    {
+        var i = 0;
+        while (p.Peek(i).Kind == TokenKind.OpenBracket)
+        {
+            var depth = 0;
+            do
+            {
+                var kind = p.Peek(i).Kind;
+                if (kind == TokenKind.EndOfFile)
+                    return false;
+                if (kind == TokenKind.OpenBracket)
+                    depth++;
+                else if (kind == TokenKind.CloseBracket)
+                    depth--;
+                i++;
+            }
+            while (depth > 0);
+        }
+        return p.Peek(i) is { Kind: TokenKind.Identifier, Text: "on" } && p.Peek(i + 1) is { Kind: TokenKind.Identifier, Text: not "failure" };
+    }
+
+    /// <summary>
+    /// An ask's policies, checked: each one an ask can take, once, with its arguments; and none on a tell, which isn't
+    /// waited for, so has nothing to time out, retry or count.
+    /// </summary>
+    private static bool CheckPolicies(PluginParser p, Token actor, ActorHandler handler, ImmutableArray<AttributeSyntax> policies)
+    {
+        var valid = true;
+        var seen = new HashSet<string>();
+        foreach (var policy in policies)
+        {
+            var name = string.Join(".", policy.Name.Parts.Select(part => part.Text));
+            if (!AskPolicies.TryGetValue(name, out var takes))
+            {
+                p.Report(policy.Span, $"A handler takes only failure policies, for its asks: Retry, Timeout, CircuitBreaker or Bulkhead, not '{name}'.");
+                valid = false;
+            }
+            else if (handler.Result is null)
+            {
+                p.Report(policy.Span, $"'{handler.Name.Text}' is a tell, which its sender doesn't wait for, so {name} has nothing to apply to. " +
+                                      $"Make it an ask (`on {handler.Name.Text}(…) => T`), or take {name} off.");
+                valid = false;
+            }
+            else if (!seen.Add(name))
+            {
+                p.Report(policy.Span, $"'{handler.Name.Text}' already has a {name}.");
+                valid = false;
+            }
+            else
+            {
+                var named = name == "Bulkhead" && policy.Arguments is [LiteralExpressionSyntax { Value: string }, ..];
+                var count = policy.Arguments.Length - (named ? 1 : 0);
+                if (count < takes.Least || count > (name == "Bulkhead" ? 2 : takes.Most))
+                {
+                    p.Report(policy.Span, $"{name} on {actor.Text}.{handler.Name.Text} takes {takes.Example}.");
+                    valid = false;
+                }
+            }
+        }
+        return valid;
+    }
+
+    /// <summary>
+    /// An ask's method body, <paramref name="body"/> (statements giving the reply), wrapped in its policies, outermost
+    /// first: Retry (each attempt through the rest), CircuitBreaker, Bulkhead, then Timeout (on each attempt). The order
+    /// is always this, whatever order they're written in. A circuit or bulkhead is the ask's, shared by every handle to
+    /// any of the actors in the process (or, named, by the asks and functions naming it).
+    /// </summary>
+    public static string Ask(PluginParser p, TemplateHoles hole, string actor, ActorHandler handler, string body)
+    {
+        if (handler.Policies.IsEmpty || handler.Result is null)
+            return body;
+        var name = $"\"{actor}.{handler.Name.Text}\"";
+        var key = $"\"{actor}.{handler.Name.Text}#{p.FreshName("policy").Text}\"";
+        AttributeSyntax? Find(string policy) => handler.Policies.FirstOrDefault(a => a.Name.Parts is [var only] && only.Text == policy);
+        string Arguments(AttributeSyntax policy, int skip = 0) => string.Join(", ", policy.Arguments.Skip(skip).Select(argument => hole[argument]));
+
+        var call = "__ask()";
+        if (Find("Timeout") is { } timeout)
+            call = $"Piper.Runtime.PiperTimeout.CallAsync(() => {call}, {Arguments(timeout)}, {name})";
+        if (Find("Bulkhead") is { } bulkhead)
+        {
+            call = bulkhead.Arguments is [LiteralExpressionSyntax { Value: string }, ..]
+                ? $"Piper.Runtime.PiperBulkhead.Named({hole[bulkhead.Arguments[0]]}, {name}, {Arguments(bulkhead, 1)}).CallAsync(() => {call})"
+                : $"Piper.Runtime.PiperBulkhead.For({key}, {name}, {Arguments(bulkhead)}).CallAsync(() => {call})";
+        }
+        if (Find("CircuitBreaker") is { } circuit)
+            call = $"Piper.Runtime.PiperCircuit.For({key}, {name}, {Arguments(circuit)}).CallAsync(() => {call})";
+        if (Find("Retry") is { } retry)
+            call = $"Piper.Runtime.PiperRetry.CallAsync(() => {call}, {name}, {Arguments(retry)})";
+        return $$"""
+            async fn __ask() => System.Threading.Tasks.Task<{{hole[handler.Result]}}> {
+                {{body}}
+            }
+            await {{call}}
+            """;
     }
 
     private static ActorHandler? ParseHandler(PluginParser p, ref bool valid)

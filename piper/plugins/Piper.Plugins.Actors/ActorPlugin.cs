@@ -137,11 +137,14 @@ public sealed class ActorPlugin : IPiperPlugin
                 var ignored = string.Join(", ", names.Select(_ => "_").Append("__reply"));
                 stoppedArms.Add($"{handler.Name.Text}({ignored}) => __reply.SetException(System.InvalidOperationException(\"{actor} has stopped.\")),");
                 unreplayedArms.Add($"{handler.Name.Text}({ignored}) => __reply.SetException(System.InvalidOperationException(System.String.Concat(\"{actor} couldn't replay its events: \", __failed.Message), __failed)),");
+                var ask = $$"""
+                    let __reply = {{Tasks}}.TaskCompletionSource<{{hole[handler.Result]}}>({{Tasks}}.TaskCreationOptions.RunContinuationsAsynchronously);
+                    {{string.Format(send, $"{message}.{handler.Name.Text}({withReply})")}}
+                    await __reply.Task
+                    """;
                 methods.Add($$"""
                     async fn {{hole[handler.Name]}}({{hole[handler.Parameters]}}: unit) => {{Tasks}}.Task<{{hole[handler.Result]}}> {
-                        let __reply = {{Tasks}}.TaskCompletionSource<{{hole[handler.Result]}}>({{Tasks}}.TaskCreationOptions.RunContinuationsAsynchronously);
-                        {{string.Format(send, $"{message}.{handler.Name.Text}({withReply})")}}
-                        await __reply.Task
+                        {{ActorSyntax.Ask(p, hole, actor, handler, ask)}}
                     }
                     """);
             }

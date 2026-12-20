@@ -34,6 +34,30 @@ public class ActorPluginTests
         return run.Output.Replace("\r\n", "\n");
     }
 
+    /// <summary>An ask's failure policies work in one process too: here a retry and a timeout.</summary>
+    [Fact]
+    public void An_in_process_ask_takes_failure_policies()
+    {
+        var output = Run("""
+            using System.Threading.Tasks;
+            actor Flaky {
+                mut calls = 0;
+                [Timeout(5s)] [Retry(2, 10ms)] on Get() => int {
+                    calls += 1;
+                    if calls == 1 { throw System.ArgumentException("not yet"); }
+                    calls
+                }
+                [Timeout(100ms)] on Slow() => int { await Task.Delay(1000); 1 }
+            }
+            async fn Main() {
+                let flaky = Flaky.Spawn();
+                PrintLine(await flaky.Get());
+                try { await flaky.Slow(); } catch (e: System.TimeoutException) { PrintLine(e.Message); }
+            }
+            """);
+        Assert.Equal("2\nFlaky.Slow took more than 100 ms.\n", output);
+    }
+
     /// <summary>The one error <paramref name="text"/> has, which must be the plugin's, at <paramref name="at"/>.</summary>
     private static void AssertPluginError(string text, string at, string message)
     {

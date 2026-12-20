@@ -293,7 +293,7 @@ public sealed partial class Parser
     /// target     = "return" | IDENT ;   (* method, return, type, property, field, param *)
     /// attribute  = qualifiedName [ "(" [ expression { "," expression } [ "," ] ] ")" ] ;
     /// </summary>
-    private ImmutableArray<AttributeSyntax> ParseAttributes()
+    internal ImmutableArray<AttributeSyntax> ParseAttributes()
     {
         var attributes = ImmutableArray.CreateBuilder<AttributeSyntax>();
         while (Current.Kind == TokenKind.OpenBracket)

@@ -4,6 +4,11 @@
 
 What an existing program may notice:
 
+- New (actor plugins): an ask's handler takes failure policies, `[Retry(3, 200ms)] [Timeout(2s)]
+  [CircuitBreaker(5, 30s)] [Bulkhead(10)] on Show() => Level { … }`, applied where it's asked (Retry outermost,
+  then CircuitBreaker, Bulkhead and Timeout, whatever order they're written in), with Piper.Runtime's new
+  `PiperRetry`. A policy on a tell, or any other attribute on a handler, is an error. Plugins can read attributes
+  (`PluginParser.ParseAttributes`).
 - New (data plugin): projections' runtime, Piper.Data's `PiperProjection` (a persisted actor's events applied to a
   view's tables, once each, rebuilt for a new version, one node at a time), and a database's `projections;` for its
   tables. `IEventStore` gains `ReadAfterAsync` (a kind's events in the order they were saved; a store of your own
@@ -202,6 +207,11 @@ What's new:
 
 What an existing program may notice:
 
+- New (actor plugins): an ask's handler takes failure policies, `[Retry(3, 200ms)] [Timeout(2s)]
+  [CircuitBreaker(5, 30s)] [Bulkhead(10)] on Show() => Level { … }`, applied where it's asked (Retry outermost,
+  then CircuitBreaker, Bulkhead and Timeout, whatever order they're written in), with Piper.Runtime's new
+  `PiperRetry`. A policy on a tell, or any other attribute on a handler, is an error. Plugins can read attributes
+  (`PluginParser.ParseAttributes`).
 - A `shell$` literal with a quote it doesn't close no longer compiles (PIP0414); before, it threw when the command was
   made. Close the quote, or put the text in a hole.
 - New warnings: a disposable that's never disposed (PIP0413). Fewer warnings: a `$"…"` whose holes are all numbers,

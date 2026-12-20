@@ -214,10 +214,10 @@ public sealed class RemoteActorPlugin : IPiperPlugin
                         }
                     }
                     """);
+                var ask = $"await {Tracing}.RequestAsync<{message}, {hole[handler.Result]}>(this.__system, this.__ref, {message}.{handler.Name.Text}{arguments}, this.__timeout, \"{actor}\")";
                 methods.Add($$"""
                     async fn {{hole[handler.Name]}}({{hole[handler.Parameters]}}: unit) => {{Tasks}}.Task<{{hole[handler.Result]}}> {
-                        await {{Tracing}}.RequestAsync<{{message}}, {{hole[handler.Result]}}>(
-                            this.__system, this.__ref, {{message}}.{{handler.Name.Text}}{{arguments}}, this.__timeout, "{{actor}}")
+                        {{ActorSyntax.Ask(p, hole, actor, handler, ask)}}
                     }
                     """);
             }

@@ -119,6 +119,9 @@ public sealed class PluginParser
 
     public DeclarationSyntax? ParseDeclaration() => _parser.ParseDeclaration();
 
+    /// <summary>Attributes, <c>[Retry(3)] [Timeout(2s)]</c>, or none when there's no <c>[</c>: for a plugin's own declarations' members.</summary>
+    public ImmutableArray<AttributeSyntax> ParseAttributes() => _parser.ParseAttributes();
+
     /// <summary>Reports an error in the plugin's syntax; the message is followed by the plugin's name.</summary>
     public void Report(TextSpan span, string message) => _diagnostics.ReportPluginError(span, Plugin.Name, message);
 

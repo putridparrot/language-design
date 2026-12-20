@@ -1286,8 +1286,10 @@ finishing it), container publishing, and hosted workers; and of actor clustering
    - supervision trees (a `supervisor` owning child actors, restarting one or all of them), once something needs a
      hierarchy; Piper's actors have no parent yet;
    - `restart` recovering the actor's last state rather than starting empty, once actors keep their state (item 3);
-   - asks to remote actors taking `[Retry]`, `[Timeout]` and `[CircuitBreaker]` as functions do;
-   - ~~**`[Bulkhead(max, queue)]`**~~, done for functions; still to come, for remote asks. As written: at most `max` calls running at once, up to `queue` more waiting, and
+   - ~~asks to remote actors taking `[Retry]`, `[Timeout]` and `[CircuitBreaker]` as functions do~~, done, with
+     `[Bulkhead]` too, in both actor plugins (see [plugins](plugins.md#actor-the-actor-model)): on an ask's handler,
+     applied where it's asked, wrapping each other in one order whatever order they're written in;
+   - ~~**`[Bulkhead(max, queue)]`**~~, done, for functions and asks. As written: at most `max` calls running at once, up to `queue` more waiting, and
      the rest refused at once, so one slow dependency can't take every thread or connection a service has. On
      PiperPolicies as the others are, shared by every caller of the function (or named, `[Bulkhead("payments", 10)]`,
      to share one between functions), and for remote asks too. A refusal is a transient error (see

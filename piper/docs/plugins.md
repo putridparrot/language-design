@@ -1819,6 +1819,26 @@ How it behaves:
   values throughout: numbers, strings, records, enums, `ImmutableList` and the like, checked at compile time. A
   `List`, kept, would be the same list with its changes, so it's an error, suggesting an immutable one or `stop`.
   Each state variable is declared on its own (`mut count = 0;`) for them.
+- **An ask's policies:** `[Retry]`, `[Timeout]`, `[CircuitBreaker]` and `[Bulkhead]`, as the
+  [aspects](#aspects-decorators-trace-timed-retry-timeout-circuitbreaker-bulkhead-and-notify) give a function, go on
+  an ask's handler, and are applied where it's asked, so every caller, on any node, gets them (both plugins):
+
+  ```piper
+  actor Product(sku: string) persisted by sku {
+      [Retry(3, 200ms)] [Timeout(2s)] [CircuitBreaker(5, 30s)]
+      on Show() => Level { … }
+  }
+  ```
+
+  - They wrap each other the same way whatever order they're written in: `Retry` outermost, each attempt through
+    `CircuitBreaker`, then `Bulkhead`, then `Timeout`, so the timeout is each attempt's.
+  - `Retry` asks again when the ask throws (its handler threw, it timed out, its actor wasn't there) or answers a
+    `[Transient]` `Err`, waiting between attempts on the runtime's clock. An ask whose reply was lost may have been
+    handled, so retry only asks that are safe to repeat: reads, or ones the actor makes idempotent.
+  - A circuit or bulkhead is the ask's, shared by every handle in the process to any actor of the kind; a bulkhead
+    given a name (`[Bulkhead("stock", 10)]`) is shared with whatever else names it.
+  - Only asks take them, and only these: one on a tell (which no one waits for), another attribute, one written twice
+    or with the wrong arguments is an error.
 - **Async handlers:** handlers can `await`. The actor takes its next message only when the current one is done, so a
   handler that asks another actor waits for the reply first. Two actors asking each other would deadlock.
 - **Stopping:** `Stop()` or disposing stops taking messages and finishes those already sent. Sending to a stopped actor
@@ -2153,7 +2173,9 @@ What's different from in-process actors:
   - An ask whose handler throws answers with the exception's message, which the caller throws as an
     `InvalidOperationException`.
   - An ask with no reply within 10 seconds throws a `TimeoutException`; `actor.WithTimeout(TimeSpan.FromSeconds(30))`
-    gives a copy with another limit.
+    gives a copy with another limit, and an ask's own `[Timeout(2s)]` a shorter one wherever it's asked.
+  - An ask's `[Retry]`, `[CircuitBreaker]` and `[Bulkhead]` work as in one process (see the actor plugin above): a
+    node that's down or slow opens the ask's circuit, and is asked no more until it's had time to recover.
   - Asking an actor that doesn't exist throws a `DeadLetterException` (Piper.Actors.Remote's) at once.
   - `on failure …` works as in one process (see the actor plugin above); `stop` stops the actor, so later asks to it
     are dead letters.
