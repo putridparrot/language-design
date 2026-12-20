@@ -1454,9 +1454,11 @@ public sealed partial class Binder
         (TypeSymbol, ClrBoundary)? result = member switch
         {
             ConstructorInfo => (container, ClrBoundary.None),
+            // A `ref` result (Span<T>'s indexer, `ref T this[int]`) is read as its value.
             MethodInfo method => MapValue(
-                method.ReturnType,
-                GenericAware(nullability.Create(method.ReturnParameter).ReadState, method.ReturnType, method.ReturnParameter.CustomAttributes, method, "MaybeNull"),
+                method.ReturnType.IsByRef ? method.ReturnType.GetElementType()! : method.ReturnType,
+                GenericAware(nullability.Create(method.ReturnParameter).ReadState, method.ReturnType.IsByRef ? method.ReturnType.GetElementType()! : method.ReturnType,
+                    method.ReturnParameter.CustomAttributes, method, "MaybeNull"),
                 map,
                 ClrTypes.TupleNames(method.ReturnParameter.CustomAttributes)),
             _ => null,

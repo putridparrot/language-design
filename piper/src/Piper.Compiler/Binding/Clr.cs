@@ -252,7 +252,7 @@ public static class ClrTypes
     ];
 
     /// <summary>
-    /// The Piper type for a .NET type, or null if Piper can't represent it (pointers, by-refs, ref structs,
+    /// The Piper type for a .NET type, or null if Piper can't represent it (pointers, by-refs,
     /// unmapped generic parameters). <paramref name="genericMap"/> supplies the containing type's type arguments.
     /// <paramref name="tupleNames"/> are the element names from a member's <c>[TupleElementNames]</c>, if it has one.
     /// </summary>
@@ -277,7 +277,7 @@ public static class ClrTypes
     private static TypeSymbol? FromClr(
         Type type, IReadOnlyDictionary<Type, TypeSymbol> genericMap, EnumSymbol option, IReadOnlyList<string?>? tupleNames, ref int nextName)
     {
-        if (type.IsByRef || type.IsPointer || type.IsByRefLike || type.IsFunctionPointer)
+        if (type.IsByRef || type.IsPointer || type.IsFunctionPointer)
             return null;
         if (type.IsGenericParameter)
             return genericMap.TryGetValue(type, out var mapped) ? mapped : null;

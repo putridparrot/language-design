@@ -127,6 +127,12 @@ public sealed class DiagnosticBag : IEnumerable<Diagnostic>
     public void ReportContractRefuted(TextSpan span, string owner, string kind, string condition, string facts) =>
         Warning("PIP0425", span, $"This always fails: {owner}'s {kind} '{condition}' can't hold, as {facts}.");
 
+    /// <summary>
+    /// A ref struct (<c>Span&lt;T&gt;</c>, <c>ReadOnlySpan&lt;T&gt;</c>, <c>Utf8JsonReader</c>) where it can't be: it lives
+    /// only on the stack, so it can't be kept anywhere that outlives the call it's in. <paramref name="message"/> says which rule.
+    /// </summary>
+    public void ReportRefStruct(TextSpan span, string message) => Error("PIP0426", span, message);
+
     public void ReportNeverFails(TextSpan span, string function) =>
         Warning("PIP0423", span, $"'{function}' never gives back an 'Err', so its error set is empty: it needn't return a Result.");
 

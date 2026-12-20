@@ -413,10 +413,26 @@ public sealed partial class Binder
     private TypeSymbol? ElementTypeOf(TypeSymbol type) =>
         // A multi-dimensional array is only a non-generic IEnumerable, but C#'s foreach still knows its element type.
         type is ClrTypeSymbol { IsArray: true } array ? array.TypeArguments[0] :
+        RefStructElementType(type) ??
         SelfAndBaseTypes(type)
             .OfType<ClrTypeSymbol>()
             .FirstOrDefault(t => t.Definition.Type == typeof(IEnumerable<>) && t.TypeArguments.Length == 1)
             ?.TypeArguments[0];
+
+    /// <summary>
+    /// A ref struct's items (a span's), which C#'s foreach finds through its <c>GetEnumerator()</c> and the enumerator's
+    /// <c>Current</c> (a <c>ref T</c> for a span), as a ref struct can't implement <c>IEnumerable&lt;T&gt;</c>.
+    /// </summary>
+    private TypeSymbol? RefStructElementType(TypeSymbol type)
+    {
+        if (type is not ClrTypeSymbol { Type.IsByRefLike: true })
+            return null;
+        var (clr, map) = ClrContext(type);
+        if (clr.GetMethod("GetEnumerator", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance, Type.EmptyTypes) is not { } enumerator ||
+            enumerator.ReturnType.GetProperty("Current") is not { PropertyType: var current })
+            return null;
+        return ClrTypes.FromClr(current.IsByRef ? current.GetElementType()! : current, map, _option);
+    }
 
     private static TypeSymbol ListOf(TypeSymbol element) => ClrTypeSymbol.For(typeof(List<>)).Construct([element]);
 
@@ -876,7 +892,7 @@ public sealed partial class Binder
         {
             BoundIndexExpression { PiperIndexer: { } piperIndexer } => piperIndexer.Setter is not null,
             BoundIndexExpression { Indexer: null } => true,
-            BoundIndexExpression { Indexer: { } indexer } => indexer.SetMethod is { IsPublic: true },
+            BoundIndexExpression { Indexer: { } indexer } => indexer.SetMethod is { IsPublic: true } || IsWritableRef(indexer),
             BoundClrMemberExpression { Member: System.Reflection.PropertyInfo property } => property.SetMethod is { IsPublic: true },
             BoundClrMemberExpression { Member: System.Reflection.FieldInfo field } => !field.IsInitOnly && !field.IsLiteral,
             _ => false,
@@ -946,6 +962,14 @@ public sealed partial class Binder
         setter.ReturnParameter.GetRequiredCustomModifiers().Any(m => m.FullName == "System.Runtime.CompilerServices.IsExternalInit");
 
     private static bool IsInitSetter(System.Reflection.PropertyInfo property) => property.SetMethod is { } setter && IsInitAccessor(setter);
+
+    /// <summary>
+    /// A <c>ref T</c> indexer (Span&lt;T&gt;'s), whose item is written through the reference it gives; not a
+    /// <c>ref readonly</c> one (ReadOnlySpan&lt;T&gt;'s), which C# marks with <c>IsReadOnlyAttribute</c>.
+    /// </summary>
+    private static bool IsWritableRef(System.Reflection.PropertyInfo indexer) =>
+        indexer.PropertyType.IsByRef && indexer.GetMethod is { IsPublic: true } getter &&
+        !getter.ReturnParameter.CustomAttributes.Any(a => a.AttributeType.FullName == "System.Runtime.CompilerServices.IsReadOnlyAttribute");
 
     private static System.Reflection.EventInfo? FindClrEvent(TypeSymbol container, string name, System.Reflection.BindingFlags kind) =>
         ClrContext(container).Type.GetEvent(name, System.Reflection.BindingFlags.Public | kind);

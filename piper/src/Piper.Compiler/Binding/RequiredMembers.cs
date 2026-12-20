@@ -28,11 +28,14 @@ public static class RequiredMembers
     /// <summary>
     /// Whether <paramref name="member"/>'s <c>[Obsolete]</c> is only C#'s guard against compilers that don't know
     /// required members: it marks the constructors of a type with them so, with <c>[CompilerFeatureRequired("RequiredMembers")]</c>.
+    /// Or its guard against compilers that don't know ref structs, which it puts on every one (Span&lt;T&gt;).
     /// </summary>
     public static bool IsObsoleteOnlyForOlderCompilers(MemberInfo member) =>
         member is ConstructorInfo && member.CustomAttributes.Any(a =>
             a.AttributeType.FullName == "System.Runtime.CompilerServices.CompilerFeatureRequiredAttribute" &&
-            a.ConstructorArguments is [{ Value: "RequiredMembers" }]);
+            a.ConstructorArguments is [{ Value: "RequiredMembers" }]) ||
+        member is Type { IsByRefLike: true } && member.GetCustomAttribute<ObsoleteAttribute>(inherit: false)?.Message is { } message &&
+        message.StartsWith("Types with embedded references are not supported", StringComparison.Ordinal);
 
     private static bool Has(MemberInfo member, string attribute) =>
         member.CustomAttributes.Any(a => a.AttributeType.FullName == attribute);

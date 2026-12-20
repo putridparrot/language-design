@@ -4,6 +4,15 @@
 
 What an existing program may notice:
 
+- New: spans. `Span<T>`, `ReadOnlySpan<T>` and other ref structs (`Utf8JsonReader`) can be used, so .NET members
+  that take or return them (`AsSpan`, `int.Parse(span)`, `MemoryExtensions`) can now be called. Piper functions can
+  take and return them, with C# 14's conversions (an array to a span, a `Span<T>` to a `ReadOnlySpan<T>`, a `string`
+  to a `ReadOnlySpan<char>`); overload resolution still prefers an exact match. A `ref` result, such as a span's
+  indexer, is read as its value, and a `Span<T>`'s items can be written. C#'s rules for where a ref struct can't go
+  are a new error (PIP0426): a field or stored `prop`, a type argument, tuple element or Option, a lambda's capture,
+  across an `await` or `yield`, or boxed (`PrintLine(span)`, `$"{span}"`); and `==` on two spans, which compares
+  memory, not items. A call that was "no overload accepts arguments" because its only match took a span may now
+  compile, so overload resolution can pick differently where a span overload now joins the candidates.
 - `piper test` saves a property test's smallest failing case, and a `simulate` test's failing seed, in
   `piper.failures.json` beside `piper.json` (or `<name>.failures.json` beside a single file), and every later run tries
   them first. A failing run may now leave that file behind: commit it. Saved cases are kept once they pass;
