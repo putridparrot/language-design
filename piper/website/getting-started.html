@@ -240,7 +240,8 @@ async test "the cluster recovers" simulate(runs: 50, maxTime: 1h, shrinkAttempts
 
 <p>Code a simulation can't run, such as <code>Thread.Sleep</code>, a <code>Stopwatch</code>, or blocking on
 <code>.Result</code>, is a warning (PIP0512) where a simulated test reaches it. A simulated cluster, with its
-network and chaos, comes with the <a href="plugins.html">remote actors plugin</a>.</p>
+network and chaos, comes with the <a href="plugins.html#testing-a-cluster-in-a-simulation">remote actors
+plugin</a>; <code>piper run samples/simulation</code> runs one.</p>
 
 <h2>Building</h2>
 
@@ -374,6 +375,8 @@ folder has a small runnable program for each area of the language. Each runs wit
   <tr><td><code>testing.piper</code></td><td>Tests and property tests</td></tr>
   <tr><td><code>library/</code></td><td>A program of several files: namespaces, visibility, tests</td></tr>
   <tr><td><code>todo-api/</code></td><td>A REST API with OpenAPI, health checks and in-memory tests</td></tr>
+  <tr><td><code>simulation/</code></td><td>A cluster tested in a <a href="#simulated-tests">simulation</a>: a count in memory
+    is lost when the run crashes its node, shrunk to that one crash; kept as events, it survives every seed</td></tr>
 </table>
 
 <nav class="page-nav">

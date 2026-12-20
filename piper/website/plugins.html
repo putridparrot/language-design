@@ -618,7 +618,10 @@ FAIL no answered visit is forgotten
 <p>The fix is a <a href="#persisted-actors-and-choosing-an-event-store">persisted actor</a>, with the nodes sharing its events:
 <code>persisted by id</code>, an <code>event Added() { total += 1; }</code> that <code>Add</code> emits, and
 <code>Visits.Spawn(n, name, store, key)</code> with one <code>MemoryEventStore()</code> for all three nodes. Then the
-count starts again on another node from the events kept, and the test passes on every seed.</p>
+count starts again on another node from the events kept, and the test passes on every seed. The repository's
+<a href="https://github.com/putridparrot/language-design/tree/main/piper/samples/simulation">samples/simulation</a>
+has both counts side by side: <code>piper run samples/simulation</code> prints the in-memory count's report and the
+kept count's 50 passing seeds, and <code>piper test samples/simulation</code> runs them as tests.</p>
 
 <ul>
   <li><strong>What's simulated:</strong> actors' mailboxes, asks and their timeouts; the cluster's pings, heartbeats
