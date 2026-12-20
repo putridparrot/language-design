@@ -347,6 +347,10 @@ public static class Runner
             var parameters = method.GetParameters();
             var attribute = method.GetCustomAttribute<Piper.Runtime.PiperTestAttribute>();
             var simulate = attribute?.Simulate == true;
+            // `simulate(maxTime: 1h, …)`: the options its function makes, or the defaults.
+            var options = method.DeclaringType!.GetMethod($"{method.Name}_simulation", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static) is { } make
+                ? (Piper.Runtime.SimulationOptions?)Invoke(make, null)
+                : null;
             var shape = Shape(method);
             if (parameters.Length == 0 && simulate)
             {
@@ -356,14 +360,14 @@ public static class Runner
                     if (saved.Seed is not { } savedSeed)
                         continue;
                     fromSaved = true;
-                    Piper.Runtime.PiperSimulation.Explore(1, _ => InvokeSimulated(method, null), savedSeed);
+                    Piper.Runtime.PiperSimulation.Explore(1, _ => InvokeSimulated(method, null), savedSeed, options);
                     fromSaved = false;
                 }
                 // `simulate`: a run in a simulation for each of so many seeds, from --seed's on (so it repeats one).
                 var runs = attribute!.Runs > 0 ? attribute.Runs : Piper.Runtime.PiperTestAttribute.SimulatedRuns;
                 try
                 {
-                    Piper.Runtime.PiperSimulation.Explore(runs, _ => InvokeSimulated(method, null), Piper.Runtime.PiperProperty.Seed);
+                    Piper.Runtime.PiperSimulation.Explore(runs, _ => InvokeSimulated(method, null), Piper.Runtime.PiperProperty.Seed, options);
                 }
                 catch (Piper.Runtime.SimulationFailedException failed) when (failures is not null && failed.HasSeed)
                 {
@@ -398,7 +402,7 @@ public static class Runner
                     generators.Add(Piper.Runtime.PiperSimulation.Choices);
                     names.Add("simulation");
                     Piper.Runtime.PiperProperty.Check(names, generators,
-                        values => Piper.Runtime.PiperSimulation.Run((Piper.Runtime.PiperChoices)values[^1]!, _ => InvokeSimulated(method, values[..^1])),
+                        values => Piper.Runtime.PiperSimulation.Run((Piper.Runtime.PiperChoices)values[^1]!, _ => InvokeSimulated(method, values[..^1]), options),
                         runs, saved, found);
                 }
                 else

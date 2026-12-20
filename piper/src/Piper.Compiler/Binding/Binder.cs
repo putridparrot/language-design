@@ -421,6 +421,14 @@ public sealed partial class Binder
                     generatorInfo.Symbol.Namespace = file.Namespace;
                     generators.Add(generatorInfo);
                 }
+                // `simulate(maxTime: 1h, …)`: a function giving the simulation's options, emitted beside the generators.
+                if (test.SimulationOptions is { } options)
+                {
+                    var optionsInfo = BindFunctionSignature(options, file, file.Scope, containingType: null, thisType: null);
+                    optionsInfo.Symbol.DeclaringFile = file.Source;
+                    optionsInfo.Symbol.Namespace = file.Namespace;
+                    generators.Add(optionsInfo);
+                }
                 tests.Add((test.TestName, info, generators, test.Simulate));
             }
         }

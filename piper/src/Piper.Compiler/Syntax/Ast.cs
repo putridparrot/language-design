@@ -80,6 +80,13 @@ public sealed record TestDeclarationSyntax(TextSpan Span, Token Name, string Tes
 
     /// <summary><c>simulate</c>: each run (each case, for a property test) in a deterministic simulation.</summary>
     public bool Simulate { get; init; }
+
+    /// <summary>
+    /// <c>simulate(maxTime: 1h, nearParting: 10s)</c>'s settings other than <c>runs</c>: a function making the
+    /// simulation's options (<c>SimulationOptions.Default.WithMaxTime(1h).WithNearParting(10s)</c>), named after the
+    /// test's function: <c>PiperTest_40_simulation</c>. Null for the defaults.
+    /// </summary>
+    public FunctionDeclarationSyntax? SimulationOptions { get; init; }
 }
 
 /// <summary>

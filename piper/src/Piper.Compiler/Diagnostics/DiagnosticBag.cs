@@ -768,6 +768,15 @@ public sealed class DiagnosticBag : IEnumerable<Diagnostic>
     public void ReportInvalidOperator(TextSpan span, string problem) =>
         Error("PIP0339", span, problem);
 
+    public void ReportUnknownSimulationSetting(TextSpan span, string name, IEnumerable<string> settings) =>
+        Error("PIP0520", span, $"'{name}' isn't a setting of a simulated test; its settings are {string.Join(", ", settings.Select(s => $"'{s}'"))}.");
+
+    public void ReportDuplicateSimulationSetting(TextSpan span, string name) =>
+        Error("PIP0521", span, $"'{name}' is set twice.");
+
+    public void ReportSimulationRunsInPropertyTest(TextSpan span) =>
+        Error("PIP0522", span, "A simulated property test says how many cases with 'runs' after 'for (…)': each case is one run.");
+
     public void ReportInvalidTestRuns(TextSpan span) =>
         Error("PIP0115", span, "A property test's 'runs' is how many cases must pass, a whole number above 0: runs 500.");
 

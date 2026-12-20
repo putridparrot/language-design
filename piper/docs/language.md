@@ -44,7 +44,9 @@ const           = "const" IDENT [ ":" type ] "=" expression ";" ;   (* a value k
 newtype         = "newtype" IDENT [ typeParameters ] "=" type { requires } ";" ; (* a distinct type over the value; a keyword only here *)
 pluginDeclaration = KEYWORD … ;                               (* a plugin's syntax: see plugins.md *)
 test            = [ "async" ] "test" STRING [ "for" "(" property { "," property } ")" [ "runs" INT ] { requires } ]
-                  [ "simulate" [ "runs" INT ] ] block ;   (* run by piper test, left out of other builds; "runs" after "simulate" only without "for" *)
+                  [ "simulate" ( [ "runs" INT ] | "(" setting { "," setting } ")" ) ] block ;
+                                                                (* run by piper test, left out of other builds; "runs" after "simulate", or as a setting, only without "for" *)
+setting         = ( "runs" | "maxTime" | "maxSteps" | "timelineLimit" | "shrinkAttempts" | "nearParting" ) ":" expression ;
 property        = IDENT ":" type [ "in" expression ] ;          (* a property test's input: from a range, a collection, or its type *)
 attributes      = { "[" [ attributeTarget ":" ] attribute { "," attribute } [ "," ] "]" } ;
 attributeTarget = "method" | "return" | "type" | "property" | "field" | "param" ;   (* for the brackets' attributes *)
@@ -2516,6 +2518,12 @@ FAIL no update is lost
   and repeat with the property's seed (shown as `simulation = (the simulated run, shrunk with the values)`).
 - **Limits:** a run fails if it's stuck (waiting, with nothing left to happen), passes seven days of simulated time,
   or takes ten million steps.
+- **Settings:** `simulate(…)` sets them by name, each optional: `simulate(runs: 50, maxTime: 1h, shrinkAttempts: 2000)`.
+  `runs` is how many seeds (100; `simulate runs 50` says the same), `maxTime` and `maxSteps` the limits above,
+  `timelineLimit` how many lines a run's timeline keeps (10,000), `shrinkAttempts` how many runs shrinking may try
+  (500), and `nearParting` how near the run without a choice must be to show its next notable line (1s). A setting it
+  doesn't know is an error (PIP0520), as is one given twice (PIP0521), and `runs` beside `for` (PIP0522): there the
+  property's own `runs` says how many.
 
 ### Builtins
 

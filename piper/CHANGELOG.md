@@ -36,6 +36,10 @@ What an existing program may notice:
   notable lines part too: what came of the choice ("Ask Visits/home "Add"  LOST in flight" after a crash), and the
   run without it's line near that, or "nothing notable within 1 s (next: …)": how near is
   `SimulationOptions.NearParting`, a second by default. One more run per choice, only when a test fails.
+- New: a simulated test sets its simulation's options by name: `test "x" simulate(runs: 50, maxTime: 1h, maxSteps:
+  …, timelineLimit: …, shrinkAttempts: 2000, nearParting: 10s) { … }`, each optional (`SimulationOptions.WithMaxTime`
+  and the like). `simulate runs 50` still works. A setting it doesn't know is an error (PIP0520), as is one given twice
+  (PIP0521), and `runs` beside `for` (PIP0522), where the property says how many runs.
 - New (actor plugins): an ask's handler takes failure policies, `[Retry(3, 200ms)] [Timeout(2s)]
   [CircuitBreaker(5, 30s)] [Bulkhead(10)] on Show() => Level { … }`, applied where it's asked (Retry outermost,
   then CircuitBreaker, Bulkhead and Timeout, whatever order they're written in), with Piper.Runtime's new

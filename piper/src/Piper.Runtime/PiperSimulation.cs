@@ -798,6 +798,18 @@ public sealed record SimulationOptions(TimeSpan MaxTime, long MaxSteps, int Time
     /// reactions take minutes (timeouts, retries, leases), shorter for one whose take milliseconds.
     /// </summary>
     public TimeSpan NearParting { get; init; } = TimeSpan.FromSeconds(1);
+
+    // One setting changed each, as a simulated test's `simulate(maxTime: 1h, nearParting: 10s)` sets them.
+
+    public SimulationOptions WithMaxTime(TimeSpan maxTime) => this with { MaxTime = maxTime };
+
+    public SimulationOptions WithMaxSteps(long maxSteps) => this with { MaxSteps = maxSteps };
+
+    public SimulationOptions WithTimelineLimit(int timelineLimit) => this with { TimelineLimit = timelineLimit };
+
+    public SimulationOptions WithShrinkAttempts(int shrinkAttempts) => this with { ShrinkAttempts = shrinkAttempts };
+
+    public SimulationOptions WithNearParting(TimeSpan nearParting) => this with { NearParting = nearParting };
 }
 
 /// <summary>

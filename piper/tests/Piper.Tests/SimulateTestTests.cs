@@ -268,6 +268,58 @@ public class SimulateTestTests
         Assert.Contains(warnings, w => w.StartsWith("The simulated test 'simulated' reaches this (through Answer), which its simulation can't run: this waits by blocking"));
     }
 
+    /// <summary>
+    /// <c>simulate(runs: 5, maxTime: 1h, …)</c> sets the test's simulation options by name; <c>maxTime</c> taking effect
+    /// fails a run that waits past it, in a plain test and in a property test alike.
+    /// </summary>
+    [Fact]
+    public void A_simulated_test_sets_its_options_by_name()
+    {
+        var run = Run("""
+            using System;
+            using System.Threading.Tasks;
+
+            async test "short limit" simulate(runs: 3, maxTime: 1min, nearParting: 10s) {
+                await Task.Delay(2min);
+            }
+
+            async test "long enough" simulate(maxTime: 1h, shrinkAttempts: 50) {
+                await Task.Delay(2min);
+            }
+
+            async test "the old shorthand" simulate runs 3 {
+                await Task.Delay(2min);
+            }
+
+            async test "a property's limit" for (minutes: int in 0..5) simulate(maxTime: 1min) {
+                await Task.Delay(TimeSpan.FromMinutes(minutes));
+            }
+            """);
+        Assert.Empty(run.Errors);
+        var results = run.Results.ToDictionary(r => r.Name, r => r.Failure);
+        Assert.Null(results["long enough"]);
+        Assert.Null(results["the old shorthand"]);
+        Assert.NotNull(results["short limit"]);
+        Assert.Contains("hadn't finished after 00:01:00", results["short limit"]!);
+        Assert.NotNull(results["a property's limit"]);
+    }
+
+    /// <summary>
+    /// A setting it doesn't know is PIP0520, one given twice PIP0521, <c>runs</c> beside <c>for</c> PIP0522 (the property
+    /// says how many runs), and <c>runs</c> that isn't a positive whole number PIP0115.
+    /// </summary>
+    [Theory]
+    [InlineData("""test "x" simulate(retries: 3) { }""", "PIP0520")]
+    [InlineData("""test "x" simulate(maxTime: 1h, maxTime: 2h) { }""", "PIP0521")]
+    [InlineData("""test "x" for (n: int in 1..3) simulate(runs: 5) { }""", "PIP0522")]
+    [InlineData("""test "x" simulate(runs: 0) { }""", "PIP0115")]
+    public void Simulation_settings_that_cant_be_used_are_errors(string test, string code)
+    {
+        var result = Compilation.Compile(test, "bad.piper", new CompilationOptions(IncludeTests: true));
+        Assert.False(result.Success);
+        Assert.Contains(result.Diagnostics, d => d.Code == code);
+    }
+
     /// <summary>A simulated property test: each case's run draws on the choices its values came from, so they shrink together.</summary>
     [Fact]
     public void A_simulated_property_test_shrinks_its_values_and_run_together()

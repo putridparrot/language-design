@@ -456,8 +456,10 @@ public sealed partial class Parser
 
     /// <summary>
     /// test     = [ "async" ] "test" STRING [ "for" "(" property { "," property } ")" [ "runs" INT ] requires ]
-    ///            [ "simulate" [ "runs" INT ] ] block ;   (* "runs" after "simulate" only without "for" *)
+    ///            [ "simulate" ( [ "runs" INT ] | "(" setting { "," setting } ")" ) ] block ;
+    ///            (* "runs" after "simulate", or as a setting, only without "for" *)
     /// property = IDENT ":" type [ "in" expression ] ;   (* a range, a collection, or a PiperGen *)
+    /// setting  = ( "runs" | "maxTime" | "maxSteps" | "timelineLimit" | "shrinkAttempts" | "nearParting" ) ":" expression ;
     /// </summary>
     private TestDeclarationSyntax ParseTest()
     {
@@ -504,11 +506,14 @@ public sealed partial class Parser
         // `simulate`: each run in a deterministic simulation (Piper.Runtime's PiperSimulation), its seed shown with a
         // failure. Without `for`, it may say how many runs (seeds) after it.
         var simulate = false;
-        if (Current is { Kind: TokenKind.Identifier, Text: "simulate" } && Peek(1).Kind is TokenKind.OpenBrace or TokenKind.Identifier)
+        FunctionDeclarationSyntax? simulationOptions = null;
+        if (Current is { Kind: TokenKind.Identifier, Text: "simulate" } && Peek(1).Kind is TokenKind.OpenBrace or TokenKind.Identifier or TokenKind.OpenParen)
         {
             NextToken();
             simulate = true;
-            if (parameters.IsEmpty)
+            if (Current.Kind == TokenKind.OpenParen)
+                (runs, simulationOptions) = ParseSimulationSettings(functionName, parameters.IsEmpty, runs);
+            else if (parameters.IsEmpty)
                 runs = ParseRuns();
         }
 
@@ -536,7 +541,72 @@ public sealed partial class Parser
             Generators = generators.ToImmutable(),
             Runs = runs,
             Simulate = simulate,
+            SimulationOptions = simulationOptions,
         };
+    }
+
+    /// <summary>A simulated test's settings, each a <c>SimulationOptions</c> method that sets it.</summary>
+    private static readonly Dictionary<string, string> SimulationSettings = new()
+    {
+        ["maxTime"] = "WithMaxTime",
+        ["maxSteps"] = "WithMaxSteps",
+        ["timelineLimit"] = "WithTimelineLimit",
+        ["shrinkAttempts"] = "WithShrinkAttempts",
+        ["nearParting"] = "WithNearParting",
+    };
+
+    /// <summary>
+    /// <c>simulate(runs: 50, maxTime: 1h, nearParting: 10s)</c>: named, as a call's arguments are, in any order. <c>runs</c>
+    /// is how many seeds (a whole number above 0, as <c>simulate runs 50</c> gives); the rest make a function giving the
+    /// simulation's options, bound as the test is, so a setting's value is checked against its type there.
+    /// </summary>
+    private (int? Runs, FunctionDeclarationSyntax? Options) ParseSimulationSettings(string functionName, bool mayRun, int? runs)
+    {
+        var open = Expect(TokenKind.OpenParen);
+        var settings = ParseSeparatedList(() =>
+        {
+            var name = Expect(TokenKind.Identifier);
+            Expect(TokenKind.Colon);
+            return (Name: name, Value: ParseExpression());
+        }, TokenKind.CloseParen);
+        var close = Expect(TokenKind.CloseParen);
+
+        var seen = new HashSet<string>();
+        ExpressionSyntax? options = null;
+        foreach (var (name, value) in settings)
+        {
+            if (!seen.Add(name.Text))
+            {
+                _diagnostics.ReportDuplicateSimulationSetting(name.Span, name.Text);
+                continue;
+            }
+            if (name.Text == "runs")
+            {
+                if (!mayRun)
+                    _diagnostics.ReportSimulationRunsInPropertyTest(name.Span);
+                else if (value is LiteralExpressionSyntax { Literal.Kind: TokenKind.IntegerLiteral, Value: int count } && count > 0)
+                    runs = count;
+                else
+                    _diagnostics.ReportInvalidTestRuns(value.Span);
+                continue;
+            }
+            if (!SimulationSettings.TryGetValue(name.Text, out var method))
+            {
+                if (name.Kind == TokenKind.Identifier)
+                    _diagnostics.ReportUnknownSimulationSetting(name.Span, name.Text, ["runs", .. SimulationSettings.Keys]);
+                continue;
+            }
+            // Piper.Runtime.SimulationOptions.Default.WithMaxTime(1h)…, each setting's call at its name and value.
+            var span = Span(name, value);
+            options = new CallExpressionSyntax(span,
+                new MemberAccessExpressionSyntax(span, options ?? RuntimeMember(span, "SimulationOptions", "Default"), Generated(name.Span, method)) { IsGenerated = true },
+                [value]) { IsGenerated = true };
+        }
+        if (options is null)
+            return (runs, null);
+        var whole = TextSpan.FromBounds(open.Span.Start, close.Span.End);
+        var returnType = new NamedTypeSyntax(whole, [Generated(whole, "Piper"), Generated(whole, "Runtime")], Generated(whole, "SimulationOptions"), []) { IsGenerated = true };
+        return (runs, new FunctionDeclarationSyntax(whole, Generated(whole, $"{functionName}_simulation"), [], null, [], returnType, null, options) { IsGenerated = true });
     }
 
     /// <summary>A test's <c>runs 500</c>: how many cases must pass (or seeds be simulated), a whole number written out.</summary>
