@@ -45,6 +45,8 @@ public sealed class ApiPlugin : IPiperPlugin
             Snippet = "api ${1:Api} \"${2:/api}\" {\n\tfn ${3:Item}(${4:id: int}) => ${5:Item?} = get \"${6:/items/{id\\}}\";\n\t$0\n}",
             Words = new Dictionary<string, string>
             {
+                ["as"] = "The api this keeps an older version of, for clients built before: `api TrackerApiV1 as TrackerApi \"/api\" version 1 { … }`, beside the new `api TrackerApi \"/api/v2\" version 2`.",
+                ["version"] = "Which version of the api this is (1 without it). Each version has its own recorded shape (`TrackerApi.shape.json` for 1, `TrackerApi.v2.shape.json` for 2), and its own routes.",
                 ["get"] = "The call is a GET request to the route.",
                 ["post"] = "The call is a POST request to the route; a parameter that's neither in the route nor a query value is its JSON body.",
                 ["put"] = "The call is a PUT request to the route; a parameter that's neither in the route nor a query value is its JSON body.",
@@ -55,15 +57,44 @@ public sealed class ApiPlugin : IPiperPlugin
     ];
 
     /// <summary>
-    /// api  = "api" IDENT [ STRING ] "{" { call } "}" ;
+    /// What the analysis needs of an api: its name; the api it's a version of (<c>as</c>: itself, without) and which.
+    /// <paramref name="Versioned"/>: <c>as</c> or <c>version</c> was written.
+    /// </summary>
+    private sealed record ApiData(Token Name, Token Label, int Version, bool Versioned);
+
+    /// <summary>
+    /// api  = "api" IDENT [ "as" IDENT ] [ STRING ] [ "version" INT ] "{" { call } "}" ;
     /// call = "fn" IDENT lambdaParameters "=>" type "=" ( "get" | "post" | "put" | "delete" | "patch" ) STRING ";" ;
     /// </summary>
     private static IEnumerable<DeclarationSyntax> Api(PluginParser p)
     {
         var name = p.Expect(TokenKind.Identifier);
+        // `as TrackerApi`: the api this keeps an older version of, for clients built before (`TrackerApiV1`).
+        var label = name;
+        var versioned = false;
+        if (p.AtWord("as"))
+        {
+            p.ReadWord();
+            label = p.Expect(TokenKind.Identifier);
+            versioned = true;
+        }
         var prefix = "";
         if (p.Current.Kind is TokenKind.StringLiteral or TokenKind.InterpolatedStringLiteral)
             prefix = Route(p, p.NextToken());
+        // `version 2`: which version of it this is; each has its own recorded shape.
+        var version = 1;
+        if (p.AtWord("version"))
+        {
+            p.ReadWord();
+            versioned = true;
+            if (p.Current is { Kind: TokenKind.IntegerLiteral, Value: int number } && number >= 1)
+            {
+                version = number;
+                p.NextToken();
+            }
+            else
+                p.Report(p.Current.Span, "An api's version is a whole number from 1: `version 2`.");
+        }
         p.Expect(TokenKind.OpenBrace);
 
         var http = p.FreshName("http");
@@ -121,10 +152,17 @@ public sealed class ApiPlugin : IPiperPlugin
                 methods.Add(code);
         }
         p.Expect(TokenKind.CloseBrace);
-        p.Data = name;
+        p.Data = new ApiData(name, label, version, versioned);
 
+        var attribute = "";
+        if (versioned)
+        {
+            var labelText = new LiteralExpressionSyntax(label.Span, new Token(TokenKind.StringLiteral, label.Span, $"\"{label.Text}\"", label.Text) { IsGenerated = true }, label.Text);
+            holes.Add(("label", labelText));
+            attribute = $"[Piper.Runtime.ApiVersion($label, {version})]\n";
+        }
         return p.Template.Declarations(
-            $"class $name($http: System.Net.Http.HttpClient) {{\n{string.Join("\n", methods)}\n}}", [.. holes]);
+            $"{attribute}class $name($http: System.Net.Http.HttpClient) {{\n{string.Join("\n", methods)}\n}}", [.. holes]);
     }
 
     /// <summary>
@@ -133,11 +171,21 @@ public sealed class ApiPlugin : IPiperPlugin
     /// </summary>
     public void Analyze(PluginAnalysis analysis)
     {
+        // Each version of an api once, and no route answered by two versions of one: nothing could tell which a request is for.
+        var versions = new Dictionary<(string, int), Token>();
+        var routes = new Dictionary<(string, string), (Token Api, string Call)>();
         foreach (var expansion in analysis.Expansions)
         {
-            if (expansion.Data is not Token name ||
+            if (expansion.Data is not ApiData data ||
                 analysis.Program.Types.OfType<ClassSymbol>().FirstOrDefault(c => expansion.Result.Any(r => ReferenceEquals(r, c.Declaration))) is not { } client)
                 continue;
+            var name = data.Name;
+            if (!versions.TryAdd((data.Label.Text, data.Version), name))
+            {
+                analysis.ReportError(expansion.File, name.Span,
+                    $"{versions[(data.Label.Text, data.Version)].Text} is already version {data.Version} of {data.Label.Text}; give this one another (`version {data.Version + 1}`).");
+                continue;
+            }
             var operations = analysis.Program.Methods
                 .Select(m => m.Symbol)
                 .OfType<MethodSymbol>()
@@ -145,7 +193,17 @@ public sealed class ApiPlugin : IPiperPlugin
                 .Select(Operation)
                 .OfType<WireOperation>()
                 .ToList();
-            analysis.CheckWireShape(expansion.File, name.Span, name.Text, operations);
+            foreach (var operation in operations)
+            {
+                if (routes.TryGetValue((data.Label.Text, operation.Key), out var other) && other.Api.Text != name.Text)
+                    analysis.ReportError(expansion.File, name.Span,
+                        $"{name.Text}'s {operation.Name} and {other.Api.Text}'s {other.Call} are both {operation.Key}, so nothing could tell which a request is for; give each version its own route (\"/api/v2\").");
+                else
+                    routes.TryAdd((data.Label.Text, operation.Key), (name, operation.Name));
+            }
+            // Each version its own shape: version 1 as `TrackerApi.shape.json`, so keeping it unchanged as `TrackerApiV1` still matches.
+            var shape = data.Version > 1 ? $"{data.Label.Text}.v{data.Version}" : data.Label.Text;
+            analysis.CheckWireShape(expansion.File, name.Span, shape, operations);
         }
     }
 

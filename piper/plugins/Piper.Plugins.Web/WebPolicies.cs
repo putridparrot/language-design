@@ -56,7 +56,11 @@ public sealed partial class WebPlugin
     };
 
     /// <summary>A policy word and the policy names after it: <c>authorize "admin", "owner"</c>, or <c>ratelimit off</c>.</summary>
-    private sealed record PolicyWord(Token Word, Concern Concern, ImmutableArray<LiteralExpressionSyntax> Names, bool Off);
+    private sealed record PolicyWord(Token Word, Concern Concern, ImmutableArray<LiteralExpressionSyntax> Names, bool Off)
+    {
+        /// <summary>What the word is given in place of its names: an api version's tag, worked out as the app starts.</summary>
+        public ExpressionSyntax? Argument { get; init; }
+    }
 
     /// <summary>A named policy, used by an endpoint or declared by <c>policies</c>, for the analysis.</summary>
     private sealed record PolicyName(Concern Concern, string Name, Token Token);
@@ -169,7 +173,7 @@ public sealed partial class WebPlugin
                 "idempotent" => "Piper.Web.PiperIdempotency.Idempotent",
                 _ => $"{CacheConventions}.CacheOutput",
             };
-            endpoint = p.Template.Expression($"{call}($arguments)", ("arguments", new List<ExpressionSyntax> { endpoint }.Concat(word.Names).ToList()));
+            endpoint = p.Template.Expression($"{call}($arguments)", ("arguments", word.Argument is { } argument ? new List<ExpressionSyntax> { endpoint, argument } : new List<ExpressionSyntax> { endpoint }.Concat(word.Names).ToList()));
         }
         return endpoint;
     }

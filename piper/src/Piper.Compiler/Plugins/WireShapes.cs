@@ -173,37 +173,10 @@ public static class WireShapes
     /// </summary>
     public static ImmutableArray<string> Breaking(JsonObject before, JsonObject now, bool replayed)
     {
-        var callers = replayed ? "instances already running" : "callers built before";
-        var breaks = new List<string>();
-        var oldCalls = before["calls"] as JsonObject ?? new JsonObject();
-        var newCalls = now["calls"] as JsonObject ?? new JsonObject();
-        foreach (var (key, oldCall) in oldCalls)
-        {
-            var name = Text(oldCall?["name"]) ?? key;
-            if (newCalls[key] is not JsonObject newCall)
-            {
-                breaks.Add(replayed
-                    ? $"step {key} is gone or has moved, but {callers} recorded it there, and would replay differently; add new steps after the old ones, or make this a new version (`version 2`), keeping the old code for them (`workflow FulfilV1 as Fulfil version 1`)"
-                    : $"nothing answers {(name == key ? key : $"{key} ({name})")} any more, but {callers} still send it");
-                continue;
-            }
-            var oldInputs = oldCall?["inputs"] as JsonObject ?? new JsonObject();
-            foreach (var (input, type) in newCall["inputs"] as JsonObject ?? new JsonObject())
-            {
-                var typeText = Text(type) ?? "";
-                if (oldInputs[input] is not { } oldType)
-                {
-                    if (!IsOptional(typeText))
-                        breaks.Add($"{name} now needs '{input}' ({typeText}), which {callers} don't send; make it optional");
-                }
-                else if (Text(oldType) != typeText)
-                    breaks.Add($"{name} takes '{input}' as {typeText}, but {callers} send {Text(oldType)}");
-            }
-            if (Text(oldCall?["output"]) != Text(newCall["output"]))
-                breaks.Add($"{name} answers {Text(newCall["output"])}, but {callers} read {Text(oldCall?["output"])}");
-        }
-        breaks.AddRange(BreakingTypes(before, now, callers));
-        return [.. breaks];
+        var comparison = new Comparison(before, now, replayed ? "instances already running" : "callers built before");
+        comparison.Calls(replayed);
+        comparison.Types();
+        return [.. comparison.Breaks];
     }
 
     /// <summary>
@@ -213,35 +186,151 @@ public static class WireShapes
     /// </summary>
     public static ImmutableArray<string> BreakingTypes(JsonObject before, JsonObject now, string callers)
     {
-        var breaks = new List<string>();
-        var recorded = before["format"] is JsonValue format && format.TryGetValue<int>(out var version) && version >= Format;
-        var newTypes = now["types"] as JsonObject ?? new JsonObject();
-        foreach (var (typeName, oldNode) in before["types"] as JsonObject ?? new JsonObject())
+        var comparison = new Comparison(before, now, callers);
+        comparison.Types();
+        return [.. comparison.Breaks];
+    }
+
+    /// <summary>
+    /// One comparison of a recorded shape with the program's. Types are compared in pairs: each with the type of the same
+    /// name, and each with the one that has taken its place where a call or a field used it (<c>IssueViewV1</c> answered
+    /// where <c>IssueView</c> was), as JSON carries fields, not type names, so a type renamed isn't a change.
+    /// </summary>
+    private sealed class Comparison(JsonObject before, JsonObject now, string callers)
+    {
+        public List<string> Breaks { get; } = [];
+
+        private readonly JsonObject _oldTypes = before["types"] as JsonObject ?? new JsonObject();
+        private readonly JsonObject _newTypes = now["types"] as JsonObject ?? new JsonObject();
+
+        /// <summary>Whether the recorded shape holds conditions and type parameters (see <see cref="Format"/>).</summary>
+        private readonly bool _recorded = before["format"] is JsonValue format && format.TryGetValue<int>(out var version) && version >= Format;
+
+        private readonly Queue<(string Old, string New)> _pending = new();
+        private readonly HashSet<(string Old, string New)> _paired = [];
+
+        public void Calls(bool replayed)
         {
-            // A type no longer sent: whatever used it changed, and that's reported there.
-            if (oldNode is not JsonObject oldType || newTypes[typeName] is not JsonObject newType)
-                continue;
+            var oldCalls = before["calls"] as JsonObject ?? new JsonObject();
+            var newCalls = now["calls"] as JsonObject ?? new JsonObject();
+            foreach (var (key, oldCall) in oldCalls)
+            {
+                var name = Text(oldCall?["name"]) ?? key;
+                if (newCalls[key] is not JsonObject newCall)
+                {
+                    Breaks.Add(replayed
+                        ? $"step {key} is gone or has moved, but {callers} recorded it there, and would replay differently; add new steps after the old ones, or make this a new version (`version 2`), keeping the old code for them (`workflow FulfilV1 as Fulfil version 1`)"
+                        : $"nothing answers {(name == key ? key : $"{key} ({name})")} any more, but {callers} still send it");
+                    continue;
+                }
+                var oldInputs = oldCall?["inputs"] as JsonObject ?? new JsonObject();
+                foreach (var (input, type) in newCall["inputs"] as JsonObject ?? new JsonObject())
+                {
+                    var typeText = Text(type) ?? "";
+                    if (oldInputs[input] is not { } oldType)
+                    {
+                        if (!IsOptional(typeText))
+                            Breaks.Add($"{name} now needs '{input}' ({typeText}), which {callers} don't send; make it optional");
+                    }
+                    else if (!Same(Text(oldType) ?? "", typeText))
+                        Breaks.Add($"{name} takes '{input}' as {typeText}, but {callers} send {Text(oldType)}");
+                }
+                if (Text(oldCall?["output"]) is var oldOutput && Text(newCall["output"]) is var newOutput && oldOutput != newOutput
+                    && (oldOutput is null || newOutput is null || !Same(oldOutput, newOutput)))
+                    Breaks.Add($"{name} answers {newOutput}, but {callers} read {oldOutput}");
+            }
+        }
+
+        public void Types()
+        {
+            foreach (var (typeName, _) in _oldTypes)
+            {
+                // A type no longer sent, and not renamed: whatever used it changed, and that's reported there.
+                if (_newTypes.ContainsKey(typeName))
+                    Pair(typeName, typeName);
+            }
+            while (_pending.TryDequeue(out var pair))
+                Compare(pair.Old, pair.New);
+        }
+
+        private void Pair(string old, string current)
+        {
+            if (_paired.Add((old, current)))
+                _pending.Enqueue((old, current));
+        }
+
+        /// <summary>
+        /// Whether a type written <paramref name="oldText"/> before is the same on the wire as <paramref name="newText"/>
+        /// now: the same, but that a recorded type may have another name (of the same kind), which pairs the two to be
+        /// compared. Type parameters are compared by their place.
+        /// </summary>
+        private bool Same(string oldText, string newText, ImmutableArray<string> oldParameters = default, ImmutableArray<string> newParameters = default)
+        {
+            oldText = Positional(oldText, oldParameters.IsDefault ? [] : oldParameters);
+            newText = Positional(newText, newParameters.IsDefault ? [] : newParameters);
+            if (oldText == newText)
+                return true;
+            if (TypeText.Parse(oldText) is not { } old || TypeText.Parse(newText) is not { } current)
+                return false;
+            var renamed = new List<(string, string)>();
+            if (!Match(old, current, renamed))
+                return false;
+            foreach (var (from, to) in renamed)
+                Pair(from, to);
+            return true;
+        }
+
+        private bool Match(TypeText old, TypeText current, List<(string, string)> renamed)
+        {
+            if (old.Arguments.Length != current.Arguments.Length)
+                return false;
+            if (old.Head != current.Head)
+            {
+                if (_oldTypes[old.Head] is not JsonObject oldType || _newTypes[current.Head] is not JsonObject newType
+                    || Text(oldType["kind"]) != Text(newType["kind"]))
+                    return false;
+                renamed.Add((old.Head, current.Head));
+            }
+            for (int i = 0; i < old.Arguments.Length; i++)
+            {
+                if (!Match(old.Arguments[i], current.Arguments[i], renamed))
+                    return false;
+            }
+            return true;
+        }
+
+        private void Compare(string oldName, string typeName)
+        {
+            if (_oldTypes[oldName] is not JsonObject oldType || _newTypes[typeName] is not JsonObject newType)
+                return;
             var sent = new[] { Text(oldType["sent"]), Text(newType["sent"]) };
             bool request = sent.Any(s => s is Request or "both"), response = sent.Any(s => s is Response or "both");
             var kind = Text(newType["kind"]);
             if (Text(oldType["kind"]) != kind)
             {
-                breaks.Add($"{typeName} is now a{(kind is "enum" ? "n" : "")} {kind}, not a{(Text(oldType["kind"]) is "enum" ? "n" : "")} {Text(oldType["kind"])}");
-                continue;
+                Breaks.Add($"{typeName} is now a{(kind is "enum" ? "n" : "")} {kind}, not a{(Text(oldType["kind"]) is "enum" ? "n" : "")} {Text(oldType["kind"])}");
+                return;
             }
             // A shape recorded before type parameters were has none: take them to be today's.
             var typeParameters = Names(newType["typeParameters"]);
-            var parameters = new Parameters(typeName, recorded ? Names(oldType["typeParameters"]) : typeParameters, typeParameters);
+            var parameters = new Parameters(typeName, _recorded ? Names(oldType["typeParameters"]) : typeParameters, typeParameters);
+            if (parameters.Before.Length != parameters.Now.Length)
+            {
+                Breaks.Add($"{typeName} now has {parameters.Now.Length} type parameters, not {parameters.Before.Length}");
+                return;
+            }
             switch (kind)
             {
                 case "newtype":
-                    if (Text(oldType["value"]) != Text(newType["value"]))
-                        breaks.Add($"{typeName} is now a {Text(newType["value"])}, not a {Text(oldType["value"])}");
-                    if (recorded) CompareRequires(typeName, oldType["requires"] as JsonArray, newType["requires"] as JsonArray, request, response, breaks, callers);
+                    if (!Same(Text(oldType["value"]) ?? "", Text(newType["value"]) ?? ""))
+                        Breaks.Add($"{typeName} is now a {Text(newType["value"])}, not a {Text(oldType["value"])}");
+                    if (_recorded)
+                        CompareRequires(typeName, oldType["requires"] as JsonArray, newType["requires"] as JsonArray, request, response, Breaks, callers);
                     break;
                 case "record":
-                    CompareFields(typeName, oldType["fields"] as JsonObject ?? new JsonObject(), newType["fields"] as JsonObject ?? new JsonObject(), request, response, breaks, callers, parameters);
-                    if (recorded) CompareRequires(typeName, oldType["requires"] as JsonArray, newType["requires"] as JsonArray, request, response, breaks, callers);
+                    CompareFields(typeName, oldType["fields"] as JsonObject ?? new JsonObject(), newType["fields"] as JsonObject ?? new JsonObject(), request, response, parameters);
+                    if (_recorded)
+                        CompareRequires(typeName, oldType["requires"] as JsonArray, newType["requires"] as JsonArray, request, response, Breaks, callers);
                     break;
                 case "enum":
                     var oldVariants = oldType["variants"] as JsonObject ?? new JsonObject();
@@ -250,51 +339,140 @@ public static class WireShapes
                     {
                         if (newVariants[variant] is JsonObject newFields)
                         {
-                            CompareFields($"{typeName}.{variant}", fields as JsonObject ?? new JsonObject(), newFields, request, response, breaks, callers, parameters);
-                            if (recorded) CompareRequires($"{typeName}.{variant}", oldType["requires"]?[variant] as JsonArray, newType["requires"]?[variant] as JsonArray, request, response, breaks, callers);
+                            CompareFields($"{typeName}.{variant}", fields as JsonObject ?? new JsonObject(), newFields, request, response, parameters);
+                            if (_recorded)
+                                CompareRequires($"{typeName}.{variant}", oldType["requires"]?[variant] as JsonArray, newType["requires"]?[variant] as JsonArray, request, response, Breaks, callers);
                         }
                         else if (request)
-                            breaks.Add($"{typeName}.{variant} is gone, but {callers} may still send it");
+                            Breaks.Add($"{typeName}.{variant} is gone, but {callers} may still send it");
                     }
                     foreach (var (variant, _) in newVariants)
                     {
                         if (response && oldVariants[variant] is null)
-                            breaks.Add($"{typeName} has a new variant, {variant}, which {callers} can't read");
+                            Breaks.Add($"{typeName} has a new variant, {variant}, which {callers} can't read");
                     }
                     break;
             }
         }
-        return [.. breaks];
+
+        /// <summary>
+        /// A field callers send (<paramref name="request"/>) can't become needed unless it may be left out; one they read
+        /// (<paramref name="response"/>) can't go unless it could already be missing; and no field can change its type.
+        /// </summary>
+        private void CompareFields(string owner, JsonObject before, JsonObject now, bool request, bool response, Parameters parameters)
+        {
+            foreach (var (field, oldNode) in before)
+            {
+                var oldText = Text(oldNode) ?? "";
+                if (now[field] is not { } newNode)
+                {
+                    if (response && !IsOptional(oldText))
+                        Breaks.Add($"{owner}'s field '{field}' is gone, but {callers} need it");
+                    continue;
+                }
+                var newText = Text(newNode) ?? "";
+                if (!Same(TypeOf(oldText), TypeOf(newText), parameters.Before, parameters.Now))
+                    Breaks.Add(TypeOf(oldText) == TypeOf(newText)
+                        // The same text, but a type parameter that has moved: `Pair<A, B>` made `Pair<B, A>`.
+                        ? $"{owner}'s field '{field}' is now {TypeOf(newText)} of {parameters.Type}<{string.Join(", ", parameters.Now)}>, not of {parameters.Type}<{string.Join(", ", parameters.Before)}>"
+                        : $"{owner}'s field '{field}' is now {TypeOf(newText)}, not {TypeOf(oldText)}");
+                else if (request && IsOptional(oldText) && !IsOptional(newText))
+                    Breaks.Add($"{owner}'s field '{field}' no longer has a default, but {callers} may leave it out");
+            }
+            foreach (var (field, newNode) in now)
+            {
+                if (request && before[field] is null && !IsOptional(Text(newNode) ?? ""))
+                    Breaks.Add($"{owner} has a new field, '{field}', which {callers} don't send; give it a default, or make it optional");
+            }
+        }
     }
 
     /// <summary>
-    /// A field callers send (<paramref name="request"/>) can't become needed unless it may be left out; one they read
-    /// (<paramref name="response"/>) can't go unless it could already be missing; and no field can change its type.
+    /// A type as a shape writes it (<c>Result&lt;List&lt;Book&gt;, ShelfError&gt;</c>, <c>int?</c>, <c>string[]</c>,
+    /// <c>(int, string)</c>), as a tree: its <see cref="Head"/> a name, or <c>?</c>, <c>[]</c> or <c>()</c>.
     /// </summary>
-    private static void CompareFields(string owner, JsonObject before, JsonObject now, bool request, bool response, List<string> breaks, string callers, Parameters parameters)
+    private sealed record TypeText(string Head, ImmutableArray<TypeText> Arguments)
     {
-        foreach (var (field, oldNode) in before)
+        /// <summary>The tree, or nothing if the text isn't one this reads (it's then compared as text).</summary>
+        public static TypeText? Parse(string text)
         {
-            var oldText = Text(oldNode) ?? "";
-            if (now[field] is not { } newNode)
-            {
-                if (response && !IsOptional(oldText))
-                    breaks.Add($"{owner}'s field '{field}' is gone, but {callers} need it");
-                continue;
-            }
-            var newText = Text(newNode) ?? "";
-            if (Positional(TypeOf(oldText), parameters.Before) != Positional(TypeOf(newText), parameters.Now))
-                breaks.Add(TypeOf(oldText) == TypeOf(newText)
-                    // The same text, but a type parameter that has moved: `Pair<A, B>` made `Pair<B, A>`.
-                    ? $"{owner}'s field '{field}' is now {TypeOf(newText)} of {parameters.Type}<{string.Join(", ", parameters.Now)}>, not of {parameters.Type}<{string.Join(", ", parameters.Before)}>"
-                    : $"{owner}'s field '{field}' is now {TypeOf(newText)}, not {TypeOf(oldText)}");
-            else if (request && IsOptional(oldText) && !IsOptional(newText))
-                breaks.Add($"{owner}'s field '{field}' no longer has a default, but {callers} may leave it out");
+            var at = 0;
+            var type = Type(text, ref at);
+            Spaces(text, ref at);
+            return at == text.Length ? type : null;
         }
-        foreach (var (field, newNode) in now)
+
+        private static TypeText? Type(string text, ref int at)
         {
-            if (request && before[field] is null && !IsOptional(Text(newNode) ?? ""))
-                breaks.Add($"{owner} has a new field, '{field}', which {callers} don't send; give it a default, or make it optional");
+            Spaces(text, ref at);
+            TypeText? type;
+            if (at < text.Length && text[at] == '(')
+            {
+                at++;
+                type = List(text, ref at, ')') is { } elements ? new TypeText("()", elements) : null;
+            }
+            else
+            {
+                var start = at;
+                while (at < text.Length && (char.IsLetterOrDigit(text[at]) || text[at] is '_' or '.' or '#'))
+                    at++;
+                if (at == start)
+                    return null;
+                var name = text[start..at];
+                Spaces(text, ref at);
+                if (at < text.Length && text[at] == '<')
+                {
+                    at++;
+                    type = List(text, ref at, '>') is { } arguments ? new TypeText(name, arguments) : null;
+                }
+                else
+                    type = new TypeText(name, []);
+            }
+            while (type is not null)
+            {
+                Spaces(text, ref at);
+                if (at < text.Length && text[at] == '?')
+                {
+                    at++;
+                    type = new TypeText("?", [type]);
+                }
+                else if (at + 1 < text.Length && text[at] == '[' && text[at + 1] == ']')
+                {
+                    at += 2;
+                    type = new TypeText("[]", [type]);
+                }
+                else
+                    break;
+            }
+            return type;
+        }
+
+        private static ImmutableArray<TypeText>? List(string text, ref int at, char close)
+        {
+            var items = ImmutableArray.CreateBuilder<TypeText>();
+            while (true)
+            {
+                if (Type(text, ref at) is not { } item)
+                    return null;
+                items.Add(item);
+                Spaces(text, ref at);
+                if (at >= text.Length)
+                    return null;
+                if (text[at] == close)
+                {
+                    at++;
+                    return items.ToImmutable();
+                }
+                if (text[at] != ',')
+                    return null;
+                at++;
+            }
+        }
+
+        private static void Spaces(string text, ref int at)
+        {
+            while (at < text.Length && text[at] == ' ')
+                at++;
         }
     }
 

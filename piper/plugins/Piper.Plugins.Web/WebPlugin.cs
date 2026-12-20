@@ -124,6 +124,12 @@ public sealed partial class WebPlugin : IPiperPlugin
         // Without `tags`, an endpoint's OpenAPI tag is its declaration's name (ASP.NET Core's is the application's, for all).
         var defaultTags = new PolicyWord(new Token(TokenKind.Identifier, name.Span, "tags") { IsGenerated = true }, Concern.Tags,
             [new LiteralExpressionSyntax(name.Span, new Token(TokenKind.StringLiteral, name.Span, $"\"{name.Text}\"", name.Text) { IsGenerated = true }, name.Text)], false);
+        // Answering one version of an api, it's tagged with it (`TrackerApi v1`), so each version is a group of its own.
+        if (api is not null)
+            defaultTags = defaultTags with
+            {
+                Argument = p.Template.Expression("Piper.Web.PiperApis.Tag<$api>($name)", ("api", api), ("name", defaultTags.Names[0])),
+            };
         p.Expect(TokenKind.OpenBrace);
 
         var router = prefix is null ? null : p.FreshName("group");

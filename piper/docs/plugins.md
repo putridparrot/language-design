@@ -1231,9 +1231,43 @@ api TrackerApi "/api" {
   A shape records its `format`: a shape recorded before conditions and type parameters were has none, so its
   conditions aren't compared, and it's rewritten with them on the next build.
 
+  A type is compared with the one it was, through the calls and fields that use it, not by its name: JSON carries
+  fields, not type names, so renaming `Item` to `ItemV1` with the same fields isn't a break.
+
   `--accept-breaking` records a deliberate break. The editor and `piper emit` only check, and a program with errors
   is neither checked nor recorded. [apps/tracker-core/TrackerApi.shape.json](../apps/tracker-core/TrackerApi.shape.json)
   is the tracker's.
+- **Versions.** When a change would break clients already built, answer both shapes for a while: the new as the next
+  version, on routes of its own, and the old kept as it was until no client calls it. The words are a workflow's:
+
+  ```piper
+  api ShopApi "/api/v2" version 2 {
+      fn Item(id: ItemId) => Item? = get "/items/{id:int}";
+  }
+
+  // What clients built before call, kept as it was.
+  api ShopApiV1 as ShopApi "/api" version 1 {
+      fn Item(id: ItemId) => ItemV1? = get "/items/{id:int}";
+  }
+
+  endpoints V2: ShopApi "/api/v2" { get "/items/{id:int}" (id: ItemId) => Find(id); }
+  endpoints V1: ShopApiV1 "/api" {
+      get "/items/{id:int}" (id: ItemId) => match Find(id) { Some(item) => Some(ItemV1(item.id, item.title)), None => None };
+  }
+  ```
+
+  - **A version is its route,** written out: no header, and no prefix Piper adds, so version 1 keeps the route its
+    clients call. Two versions of an api answering the same method and route is an error, as is a version declared
+    twice.
+  - **Each version has its own shape:** `ShopApi.shape.json` is version 1 (an api without `version` is version 1, so
+    the file already checked in is it) and `ShopApi.v2.shape.json` version 2. Each is checked against its own, so the
+    old version kept unchanged, its types renamed (`ItemV1`), still matches, and the new one's break with it is no
+    error.
+  - **Each version is its own client class** (`ShopApi`, `ShopApiV1`), and its own endpoints, checked against it. An old
+    version's handler usually calls the new code and converts, so the logic is written once.
+  - **OpenAPI** tags the endpoints answering a version with it (`ShopApi v1`), so each is a group of its own; an api
+    without a version keeps the endpoints' name as their tag.
+  - **Dropping a version** is deleting it and its shape file, once no client calls it; `piper check --since` lists it.
 - **Not yet:** a call answering nothing (`unit`), or `Result<T?, E>`.
 
 ### `config` (typed configuration)

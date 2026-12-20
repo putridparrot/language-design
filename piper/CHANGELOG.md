@@ -4,6 +4,12 @@
 
 What an existing program may notice:
 
+- New (api plugin): versions. `api ShopApi "/api/v2" version 2 { … }` beside `api ShopApiV1 as ShopApi "/api"
+  version 1 { … }`, the old kept for clients built before: each has its own shape (`ShopApi.shape.json` for 1,
+  `ShopApi.v2.shape.json`), client class and endpoints, tagged `ShopApi v1` in OpenAPI. Two versions on one route, or
+  one version declared twice, is an error.
+- Changed: a shape compares a type with the one that took its place in a call or field, not by name, so renaming a
+  type with the same fields (`Item` to `ItemV1`) is no longer a breaking change.
 - New: recorded shapes (an api's, a remote actor's, a workflow's, events') hold each type's `requires` and a generic
   type's type parameters, and `"format": 2`; the next build rewrites a checked-in shape with them. A `requires` added
   to a type callers send is now a breaking change, unless one it had implies it, as is one dropped from a type they

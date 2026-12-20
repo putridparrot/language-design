@@ -1195,8 +1195,8 @@ finishing it), container publishing, and hosted workers; and of actor clustering
    - ~~generic records~~, done: a generic type's type parameters are recorded, and its fields compared by each one's
      place, so renaming `T` isn't a break and swapping `Pair<A, B>` to `Pair<B, A>` is. A shape records its `format`
      (2): one recorded before has neither, so its conditions aren't compared;
-   - a server answering clients of more than one shape (versioned routes): designed, see
-     [an api's versions](#an-apis-versions-a-design).
+   - ~~a server answering clients of more than one shape (versioned routes)~~, done: see
+     [an api's versions](#an-apis-versions-a-design). So nothing here is still to come.
 2. **Tracing through actors** (OpenTelemetry). The stock and grid apps needed hand-built dashboards and `servedBy`
    fields to see which node did what. The plugin generates each remote message's envelope, so it can carry the trace
    context: one request becomes one trace through HTTP, node A and the product actor on node B, with handler times and
@@ -1692,7 +1692,13 @@ without Docker); then ~~`piper check --since`~~, done.
 
 ### An api's versions: a design
 
-**Status:** designed, not built.
+**Status:** built, as designed (see [plugins](plugins.md#api-an-apis-shape-and-a-typed-client)). Step 1: a type is
+compared with the one that took its place in a call or a field, of the same kind, so renaming one isn't a break.
+Steps 2 and 3: `as` and `version`, a shape and client class per version, the client marked
+`[ApiVersion("ShopApi", 1)]`, and endpoints answering a version tagged `ShopApi v1` in OpenAPI (Piper.Web's
+`PiperApis.Tag`, read as the app starts). Errors: a version declared twice, and two versions of one api on the same
+method and route (two different apis may share one: a program can be a client of two services). The later items
+(`deprecated`, versions by header) are still to come.
 
 **The problem.** A breaking change to an `api` is an error, and `--accept-breaking` is the only way past it, which
 strands every client built before: a desktop already installed, a partner's integration, old pods mid-rollout. The

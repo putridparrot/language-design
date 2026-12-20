@@ -82,12 +82,13 @@ public class TelemetryPluginTests
             class Seen: BaseProcessor<Activity> {
                 public let paths = ConcurrentQueue<string>();
                 override fn OnEnd(data: Activity) {
-                    if data.Recorded { paths.Enqueue(data.DisplayName); }
+                    // Only this test's requests: the listener hears every server the process runs, other tests' too.
+                    if data.Recorded && data.DisplayName.Contains("probed") { paths.Enqueue(data.DisplayName); }
                 }
             }
 
-            endpoints Api { get "/orders" () => "orders"; }
-            server Shop { logging off; health "/healthz" ready "/ready"; endpoints Api; }
+            endpoints Api { get "/probed-orders" () => "orders"; }
+            server Shop { logging off; health "/probed-healthz" ready "/probed-ready"; endpoints Api; }
 
             fn Main() {}
 
@@ -95,12 +96,12 @@ public class TelemetryPluginTests
                 let seen = Seen();
                 using let tracing = Sdk.CreateTracerProviderBuilder().AddAspNetCoreInstrumentation().AddProcessor(seen).Build();
                 using let site = await TestClient.Start(() => Shop());
-                await site.GetStringAsync("/healthz");
-                await site.GetStringAsync("/ready");
-                AssertEqual("orders", await site.GetStringAsync("/orders"));
+                await site.GetStringAsync("/probed-healthz");
+                await site.GetStringAsync("/probed-ready");
+                AssertEqual("orders", await site.GetStringAsync("/probed-orders"));
                 // A request's span ends just after its response is sent.
-                for _ in 0..<50 { if seen.paths.Count > 0 { break; } await Task.Delay(20); }
-                AssertEqual("GET /orders", string.Join(", ", seen.paths));
+                for _ in 0..<250 { if seen.paths.Count > 0 { break; } await Task.Delay(20); }
+                AssertEqual("GET /probed-orders", string.Join(", ", seen.paths));
             }
             """, tests: true);
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));

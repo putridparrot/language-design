@@ -157,6 +157,121 @@ public class ApiPluginTests
         Assert.Equal(2, run.Results.Length);
     }
 
+    private const string Versions = """
+        using System.Collections.Generic;
+        using Piper.Web;
+
+        newtype ItemId = int;
+        record Item(id: ItemId, title: string, price: decimal);
+        record ItemV1(id: ItemId, name: string);
+
+        api ShopApi "/api/v2" version 2 {
+            fn Item(id: ItemId) => Item? = get "/items/{id:int}";
+        }
+
+        // What clients built before call, kept as it was.
+        api ShopApiV1 as ShopApi "/api" version 1 {
+            fn Item(id: ItemId) => ItemV1? = get "/items/{id:int}";
+        }
+
+        fn Find(id: ItemId) => Item? = if id == ItemId(1) { Some(Item(id, "kettle", 20m)) } else { None };
+
+        endpoints V2: ShopApi "/api/v2" {
+            get "/items/{id:int}" (id: ItemId) => Find(id);
+        }
+
+        endpoints V1: ShopApiV1 "/api" {
+            get "/items/{id:int}" (id: ItemId) => match Find(id) { Some(item) => Some(ItemV1(item.id, item.title)), None => None };
+        }
+
+        server ShopServer {
+            logging off;
+            endpoints V2;
+            endpoints V1;
+        }
+
+        fn Main() {}
+        """;
+
+    /// <summary>
+    /// One server answering two versions of an api, each on its own routes, and a client of each: a version is its own
+    /// class, and its endpoints are tagged with it in OpenAPI.
+    /// </summary>
+    [Fact]
+    public void A_server_answers_each_version_of_an_api()
+    {
+        var result = Compile(Versions + """
+
+            async test "each version's client calls its own routes" {
+                using let site = await TestClient.Start(() => ShopServer());
+                let Ok(Some(now)) = await ShopApi(site).Item(ItemId(1)) else { Assert(false, "version 2 failed"); return; };
+                AssertEqual("kettle", now.title);
+                let Ok(Some(old)) = await ShopApiV1(site).Item(ItemId(1)) else { Assert(false, "version 1 failed"); return; };
+                AssertEqual("kettle", old.name);
+            }
+
+            test "each version is tagged with its api and version" {
+                AssertEqual("ShopApi v2", PiperApis.Tag<ShopApi>("V2"));
+                AssertEqual("ShopApi v1", PiperApis.Tag<ShopApiV1>("V1"));
+            }
+            """, tests: true);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        var run = Runner.RunTests(result.Files, references: result.References);
+        Assert.Empty(run.Errors);
+        Assert.True(run.Results.All(r => r.Passed), string.Join("\n", run.Results.Select(r => $"{r.Name}: {r.Failure}")));
+        Assert.Equal(2, run.Results.Length);
+    }
+
+    [Theory]
+    [InlineData("api ShopApiV1 as ShopApi \"/api\" version 1", "api ShopApiV1 as ShopApi \"/api\" version 2", "ShopApi is already version 2 of ShopApi")]
+    [InlineData("api ShopApiV1 as ShopApi \"/api\" version 1", "api ShopApiV1 as ShopApi \"/api/v2\" version 1",
+        "ShopApiV1's Item and ShopApi's Item are both GET /api/v2/items/{int}, so nothing could tell which a request is for")]
+    [InlineData("version 1 {", "version one {", "An api's version is a whole number from 1")]
+    public void Versions_of_an_api_are_told_apart(string before, string after, string expected)
+    {
+        var program = Versions.Replace(before, after);
+        Assert.NotEqual(Versions, program);
+        Assert.Contains(Compile(program).FormattedDiagnostics, d => d.Contains(expected));
+    }
+
+    /// <summary>
+    /// The version clients built before kept as it was, as a renamed copy (<c>ItemV1</c>), still matches the shape
+    /// recorded for them, and the new version has a shape of its own, so its break with the old is no error.
+    /// </summary>
+    [Fact]
+    public void Each_version_of_an_api_has_its_own_shape()
+    {
+        var folder = Directory.CreateTempSubdirectory("piper-shape").FullName;
+        try
+        {
+            var released = """
+                newtype ItemId = int;
+                record Item(id: ItemId, name: string);
+                api ShopApi "/api" {
+                    fn Item(id: ItemId) => Item? = get "/items/{id:int}";
+                }
+                fn Main() {}
+                """;
+            Assert.True(CompileIn(folder, released, WireShapeMode.Record).Success);
+
+            // Changed in place, it's a break for the clients that have it.
+            var changed = released.Replace("record Item(id: ItemId, name: string);", "record Item(id: ItemId, title: string, price: decimal);");
+            Assert.Contains(CompileIn(folder, changed, WireShapeMode.Record).FormattedDiagnostics, d => d.Contains("Item's field 'name' is gone"));
+
+            var versioned = Versions[..Versions.IndexOf("fn Find", StringComparison.Ordinal)].Replace("using Piper.Web;", "") + "fn Main() {}";
+            var result = CompileIn(folder, versioned, WireShapeMode.Record);
+            Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+            Assert.Contains("\"ItemV1\"", File.ReadAllText(Path.Combine(folder, "ShopApi.shape.json")));
+            var second = File.ReadAllText(Path.Combine(folder, "ShopApi.v2.shape.json"));
+            Assert.Contains("\"name\": \"ShopApi.v2\"", second);
+            Assert.Contains("\"GET /api/v2/items/{int}\"", second);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     /// <summary>
     /// A server's endpoints must answer their api exactly: every call, and nothing else; each value the call sends, by
     /// name and type; nothing more the client would have to send; and the call's type.
@@ -427,6 +542,49 @@ public class ApiPluginTests
             var result = CompileIn(folder, changed, WireShapeMode.Record);
             Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
             Assert.Contains("\"count < 1000\"", File.ReadAllText(path));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    /// <summary>Renames <c>Book</c> to <c>BookView</c> wherever the catalogue uses it as a type, not as a call's name.</summary>
+    private static string RenameBook(string program) => program
+        .Replace("record Book(", "record BookView(")
+        .Replace("List<Book>", "List<BookView>")
+        .Replace("=> Book?", "=> BookView?")
+        .Replace("Result<Book,", "Result<BookView,");
+
+    /// <summary>
+    /// JSON carries fields, not type names: a type renamed with the same fields, where a call or a field used it (here
+    /// a record, and the newtype in its fields), isn't a break; but it's compared with the type it replaces, so a field
+    /// it lost is.
+    /// </summary>
+    [Fact]
+    public void A_type_renamed_is_compared_with_the_one_it_replaces()
+    {
+        var folder = Directory.CreateTempSubdirectory("piper-shape").FullName;
+        try
+        {
+            var path = Path.Combine(folder, "Shelf.shape.json");
+            Assert.True(CompileIn(folder, Catalogue, WireShapeMode.Record).Success);
+            var recorded = File.ReadAllText(path);
+
+            var renamed = RenameBook(Catalogue).Replace("BookId", "BookNumber");
+            var result = CompileIn(folder, renamed, WireShapeMode.Check);
+            Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+
+            var changed = RenameBook(Catalogue).Replace("record BookView(id: BookId, title: string,", "record BookView(id: BookId,");
+            result = CompileIn(folder, changed, WireShapeMode.Record);
+            Assert.Contains(result.FormattedDiagnostics, d => d.Contains("BookView's field 'title' is gone, but callers built before need it"));
+            Assert.DoesNotContain(result.FormattedDiagnostics, d => d.Contains("answers"));
+            Assert.Equal(recorded, File.ReadAllText(path));
+
+            // Another kind of type isn't the same one renamed.
+            changed = RenameBook(Catalogue).Replace("record BookView(id: BookId, title: string, format: Format, subtitle: string?);", "enum BookView { Only(id: BookId) }");
+            result = CompileIn(folder, changed, WireShapeMode.Record);
+            Assert.Contains(result.FormattedDiagnostics, d => d.Contains("Book answers BookView?, but callers built before read Book?"));
         }
         finally
         {

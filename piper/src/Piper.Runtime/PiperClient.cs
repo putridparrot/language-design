@@ -42,6 +42,19 @@ public sealed class ApiCallAttribute(string method, string route) : Attribute
 }
 
 /// <summary>
+/// On an <c>api</c> declaration's client that's one version of an api (<c>api TrackerApiV1 as TrackerApi "/api"
+/// version 1</c>): the api's name and which version this is. Piper.Web tags the endpoints answering it with both
+/// (<c>TrackerApi v1</c>) in OpenAPI.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class)]
+public sealed class ApiVersionAttribute(string api, int version) : Attribute
+{
+    public string Api { get; } = api;
+
+    public int Version { get; } = version;
+}
+
+/// <summary>
 /// What an <c>api</c> declaration's client calls: sends a request and reads its answer as the server's handler gave it
 /// (see Piper.Web's <c>PiperResponses</c>): 200 with the value as JSON, 404 for an Option's None, and ProblemDetails for
 /// a Result's error. Nothing here throws for a failed call; each gives an <see cref="ApiError"/>.
