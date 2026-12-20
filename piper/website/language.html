@@ -836,6 +836,9 @@ test "the quotient and remainder rebuild the dividend" for (a: int, b: int in 1.
   <li>A property test's inputs come from a range (<code>in 1..1000</code>), a collection, or their type. Add
     <code>runs 1000</code> for more cases, and <code>requires</code> to filter them.</li>
   <li><code>async test</code> can <code>await</code>.</li>
+  <li><code>simulate</code> runs a test in a deterministic simulation, over many seeds, with a simulated clock and
+    network; a failure is shrunk and repeats from its seed. See
+    <a href="getting-started.html#simulated-tests">Simulated tests</a>.</li>
 </ul>
 
 <p>Examples in doc comments are tests too. A fenced example is checked by every build and run by

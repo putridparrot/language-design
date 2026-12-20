@@ -157,6 +157,91 @@ FAIL the remainder is never negative
 <p>(The property is wrong: as in C#, a negative <code>a</code> gives a negative remainder.) Re-run the same cases with
 <code>--seed 1135932948</code>. See <a href="language.html#testing">Testing</a> in the language guide for more.</p>
 
+<h3>Simulated tests</h3>
+
+<p>A test marked <code>simulate</code> runs in a deterministic simulation: one thread, a simulated clock, and every
+choice made from a seed. The choices include which ready work runs next, each network message's latency, whether it's
+lost, and a node crashing. Piper routes the program's own <code>DateTime.UtcNow</code>, <code>Task.Delay</code>,
+<code>Task.Run</code>, <code>Random()</code> and <code>Guid.NewGuid()</code> through the simulation, so the code under
+test is written as usual. It runs with 100 seeds, so a race that shows up only in some orders of events is found. A
+failing seed repeats exactly, and hours of timeouts pass at once:</p>
+
+<pre><code class="lang-piper">
+class Counter {
+    public mut value = 0;
+}
+
+async fn Bump(counter: Counter) {
+    let seen = counter.value;
+    await Task.Yield();                      // others may run here
+    counter.value = seen + 1;
+}
+
+async test "no update is lost" simulate(runs: 200) {
+    let counter = Counter();
+    await Task.WhenAll(Task.Run(() => Bump(counter)), Task.Run(() => Bump(counter)));
+    AssertEqual(2, counter.value);
+}
+
+async test "half an hour passes at once" simulate {
+    let start = DateTime.UtcNow;
+    await Task.Delay(30min);
+    AssertEqual(30min, DateTime.UtcNow - start);
+}
+</code></pre>
+
+<pre><code class="no-copy">
+FAIL no update is lost
+     Simulation failed (seed 99420559; piper test --seed 99420559 repeats it, shrunk 1 time): Expected 2 but got 1
+        at race/main.piper:line 20
+     What made it fail: nothing out of the ordinary. It fails in the calmest run:
+       work runs in the order it became ready, nothing is lost, and every latency is the shortest.
+     Saved in piper.failures.json, so every run tries it first.
+PASS half an hour passes at once
+</code></pre>
+
+<p>A failing run is shrunk, as a property test's values are: it's made as calm as it can be while it still fails the
+same way. "Nothing out of the ordinary" means the race needs no unusual order at all: both bumps read before either
+writes. When a failure does need something unusual, the report lists each such choice, and says what changes without
+it. Here, from a cluster test, a lost message:</p>
+
+<pre><code class="no-copy">
+What made it fail: 1 choice away from the calmest run, needed (shrinking couldn't do without it):
+       0.003s  lost: sim:1 -> sim:2: Tell counter "Add"
+                 Without it, the run passes. They part at:
+                   with it:     0.003s  sim:1 -> sim:2: Tell counter "Add"  LOST
+                   without it:  0.003s  sim:1 -> sim:2: Tell counter "Add"
+Leading up to it (simulated time):
+       0.000s  sim:1: started
+               ... 4 routine lines
+>      0.003s  lost: sim:1 -> sim:2: Tell counter "Add"
+       0.003s  sim:1 -> sim:2: Tell counter "Add"  LOST
+               ... 31 routine lines
+</code></pre>
+
+<p><code>piper test --seed N</code> repeats a run, and <code>--timeline</code> shows the whole of it rather than
+the lines that matter. A test can set its simulation's options by name, each optional:</p>
+
+<pre><code class="lang-piper">
+async test "the cluster recovers" simulate(runs: 50, maxTime: 1h, shrinkAttempts: 2000, nearParting: 10s) {
+    …
+}
+</code></pre>
+
+<table>
+  <tr><th>Setting</th><th>What it says</th><th>Default</th></tr>
+  <tr><td><code>runs</code></td><td>how many seeds to try (<code>simulate runs 50</code> says the same)</td><td>100</td></tr>
+  <tr><td><code>maxTime</code></td><td>the simulated time after which a run fails</td><td>7 days</td></tr>
+  <tr><td><code>maxSteps</code></td><td>the steps after which a run fails</td><td>10 million</td></tr>
+  <tr><td><code>timelineLimit</code></td><td>how many lines a run's timeline keeps</td><td>10,000</td></tr>
+  <tr><td><code>shrinkAttempts</code></td><td>how many runs shrinking may try</td><td>500</td></tr>
+  <tr><td><code>nearParting</code></td><td>how near the run without a choice must be for the report to show its next notable line</td><td>1s</td></tr>
+</table>
+
+<p>Code a simulation can't run, such as <code>Thread.Sleep</code>, a <code>Stopwatch</code>, or blocking on
+<code>.Result</code>, is a warning (PIP0512) where a simulated test reaches it. A simulated cluster, with its
+network and chaos, comes with the <a href="plugins.html">remote actors plugin</a>.</p>
+
 <h2>Building</h2>
 
 <table>
