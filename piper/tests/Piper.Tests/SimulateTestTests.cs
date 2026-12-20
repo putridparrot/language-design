@@ -300,7 +300,7 @@ public class SimulateTestTests
         Assert.Null(results["long enough"]);
         Assert.Null(results["the old shorthand"]);
         Assert.NotNull(results["short limit"]);
-        Assert.Contains("hadn't finished after 00:01:00", results["short limit"]!);
+        Assert.Contains("hadn't finished after 1 min of simulated time", results["short limit"]!);
         Assert.NotNull(results["a property's limit"]);
     }
 

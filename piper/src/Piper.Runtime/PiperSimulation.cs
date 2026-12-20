@@ -218,11 +218,18 @@ public sealed class PiperSimulation : PiperRuntime
             _departures.Add(new SimulationChoice(Elapsed, _lines, _kind) { Indexes = [index] });
     }
 
-    /// <summary>A time as a failure's report shows it: in milliseconds below a second. Compared with
-    /// <paramref name="than"/>, as precisely as it takes to differ from it, so a time just over the least isn't shown as it.</summary>
+    /// <summary>A time as a failure's report shows it, in the largest of Piper's duration units it reaches (ms, s, min,
+    /// h, days): 500 ms, 1.5 s, 1 min, 2 h, 7 days. Compared with <paramref name="than"/>, as precisely as it takes to
+    /// differ from it, so a time just over the least isn't shown as it.</summary>
     internal static string Duration(TimeSpan time, TimeSpan? than = null)
     {
-        var (value, unit) = time < TimeSpan.FromSeconds(1) ? (time.TotalMilliseconds, "ms") : (time.TotalSeconds, "s");
+        var magnitude = time.Duration();
+        var (value, unit) =
+            magnitude < TimeSpan.FromSeconds(1) ? (time.TotalMilliseconds, "ms")
+            : magnitude < TimeSpan.FromMinutes(1) ? (time.TotalSeconds, "s")
+            : magnitude < TimeSpan.FromHours(1) ? (time.TotalMinutes, "min")
+            : magnitude < TimeSpan.FromDays(1) ? (time.TotalHours, "h")
+            : (time.TotalDays, time.TotalDays == 1 ? "day" : "days");
         var shown = $"{value:0.###} {unit}";
         return than is { } other && time != other && shown == Duration(other) ? $"{value:0.#######} {unit}" : shown;
     }
@@ -612,7 +619,7 @@ public sealed class PiperSimulation : PiperRuntime
             if (!Advance(limit))
             {
                 if (_now >= limit)
-                    return new TimeoutException($"The run hadn't finished after {Options.MaxTime} of simulated time.");
+                    return new TimeoutException($"The run hadn't finished after {Duration(Options.MaxTime)} of simulated time.");
                 return new InvalidOperationException(
                     "The run is stuck: nothing is left to do, and no timer is set, but it hasn't finished. It's waiting on something " +
                     "that won't happen (an ask with no timeout to a message that was lost), or on something outside the simulation.");

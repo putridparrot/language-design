@@ -12,6 +12,21 @@ public class SimulationChoiceTests
     private static SimulationFailedException Failed(Func<PiperSimulation, Task> body, SimulationOptions? options = null) =>
         Assert.Throws<SimulationFailedException>(() => PiperSimulation.Explore(100, body, seed: 1, options));
 
+    /// <summary>A time in a failure says it in the largest of Piper's duration units it reaches, as the reports do.</summary>
+    [Theory]
+    [InlineData(0.5, "500 ms")]
+    [InlineData(90, "1.5 min")]
+    [InlineData(60, "1 min")]
+    [InlineData(7200, "2 h")]
+    [InlineData(86400, "1 day")]
+    [InlineData(604800, "7 days")]
+    public void A_run_past_its_time_says_how_long_it_had_in_duration_units(double seconds, string shown)
+    {
+        var limit = TimeSpan.FromSeconds(seconds);
+        var failed = Failed(simulation => simulation.Delay(limit * 2), SimulationOptions.Default with { MaxTime = limit });
+        Assert.Contains($"The run hadn't finished after {shown} of simulated time.", failed.Message);
+    }
+
     [Fact]
     public void A_failure_is_shrunk_to_the_choice_it_needs_and_that_choice_says_what_it_decided()
     {

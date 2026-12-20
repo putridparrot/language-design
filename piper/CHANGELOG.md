@@ -40,6 +40,8 @@ What an existing program may notice:
   …, timelineLimit: …, shrinkAttempts: 2000, nearParting: 10s) { … }`, each optional (`SimulationOptions.WithMaxTime`
   and the like). `simulate runs 50` still works. A setting it doesn't know is an error (PIP0520), as is one given twice
   (PIP0521), and `runs` beside `for` (PIP0522), where the property says how many runs.
+- Changed: a failed simulation's times use Piper's duration units past a second: "hadn't finished after 1 min of
+  simulated time" (it said 00:01:00), "7 days", "2 h", and a report's "within 90 s" is "within 1.5 min".
 - New (actor plugins): an ask's handler takes failure policies, `[Retry(3, 200ms)] [Timeout(2s)]
   [CircuitBreaker(5, 30s)] [Bulkhead(10)] on Show() => Level { … }`, applied where it's asked (Retry outermost,
   then CircuitBreaker, Bulkhead and Timeout, whatever order they're written in), with Piper.Runtime's new
