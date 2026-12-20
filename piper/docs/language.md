@@ -1043,8 +1043,56 @@ points.Add(Point(1, 2));                   // and can hold Piper values
 - **`None` as an argument** goes where .NET takes null, and is typed once the overload is chosen: `client.PutAsync(url, None)` picks the `string` or `Uri` overload by the URL. If several overloads take null there and nothing else tells them apart (`sb.Append(None)`), the call is ambiguous, as in C#.
 - **Piper types as type arguments:** a .NET generic given a Piper trait or class takes what implements or derives from it: `List<Shape>().Add(Circle(1.0))`, `services.AddSingleton<Clock>(SystemClock())`, `Task.FromResult<Shape>(…)`. A builtin implementing the trait is boxed on the way in (`shapes.Add(5)` with `extend int: Shape`).
 - **Variance** works as in C#: a variant interface or delegate converts when its `out` type arguments convert by reference (and its `in` ones the other way), so a `List<Circle>` is an `IEnumerable<Shape>` (`shapes.AddRange(circles)`), a `Func<Dog>` a `Func<Animal>`, and an `IComparer<Shape>` sorts a `List<Circle>`. Value types don't vary: an `int` becomes a `Shape` only by boxing, so a `List<int>` isn't an `IEnumerable<Shape>`. `List<T>` itself is invariant, as in C#.
-- **Spans** (`Span<T>`, `ReadOnlySpan<T>`) aren't supported yet, so methods that take or return them, such as `AsSpan`, can't be called. Most have an overload taking an array or string.
+- **Spans** (`Span<T>`, `ReadOnlySpan<T>`) and other ref structs (`Utf8JsonReader`) work, under C#'s rules: see [Spans](#spans).
 - **Events:** `list.CollectionChanged += handler` adds a handler and `-=` removes it, as in C#. The handler is a lambda or a function, converted to the event's delegate type. An event can't be read or assigned with `=`.
+
+### Spans
+
+`Span<T>` and `ReadOnlySpan<T>` are views over memory you already have: an array, a string, or a slice of one. Nothing
+is copied, so they suit parsing and buffers. Newer .NET APIs often come only in span form (`int.Parse(span)`,
+`SHA256.HashData(bytes, destination)`, `MemoryExtensions`).
+
+```piper
+using System;
+using System.Text;
+
+fn Sum(values: ReadOnlySpan<int>) => int {
+    mut s = 0;
+    for v in values { s += v; }
+    s
+}
+
+let text = "12,34";
+let comma = text.IndexOf(',');
+let first = int.Parse(text.AsSpan()[..<comma]);   // a slice: no string copied
+let bytes = Encoding.UTF8.GetBytes(text);
+let span = bytes.AsSpan();
+span[0] = 65;                                     // a Span's items can be written; a ReadOnlySpan's can't
+Sum([1, 2, 3].ToArray())                          // an array is a span
+```
+
+- **What works:** a span as a `let` or `mut` local, a parameter, a function's result, and an argument to or result
+  from .NET. So do `Length`, indexing, slicing with ranges (`span[1..3]`, which is not a copy), `for x in span`, list
+  patterns (`[a, b, ..._]`), and .NET's members (`IndexOf`, `SequenceEqual`, `ToArray`, `CopyTo`).
+- **Conversions,** as C# 14's: an array to `Span<T>` or `ReadOnlySpan<T>`, a `Span<T>` to `ReadOnlySpan<T>`, and a
+  `string` to `ReadOnlySpan<char>`. Overload resolution prefers an exact match, so `int.Parse(text)` still takes the
+  string.
+- **Every ref struct** follows the same rules, so `Utf8JsonReader` and the like can be used too.
+- **Where a span can't go** (PIP0426): a span lives only on the stack, so it can't be kept anywhere that might
+  outlive the call it's in. It can't be:
+  - a field of a record, class or enum variant, or a stored `prop` (use `Memory<T>` or `ReadOnlyMemory<T>`, which
+    can be kept);
+  - a type argument (`List<Span<int>>`, `Task<…>`, a generic function's), a tuple's element, an array's item or an
+    Option (`Span<int>?`). A .NET type parameter that allows one, such as `Func<T, TResult>`'s, is fine;
+  - used by a lambda or local function from outside it (pass it as a parameter instead);
+  - a parameter of an `async fn` or iterator, or one of their locals used after an `await` or `yield` that follows
+    where it was made, or a `for` over one with an `await` inside;
+  - boxed: given as `object` or an interface, to `PrintLine`, or in a `$"…"` hole (a span of chars aside). Give it
+    `.ToString()` or `.ToArray()` instead.
+- **`==` on spans is an error:** C#'s `==` asks whether two spans are the same memory, not whether they hold the same
+  items. Write `a.SequenceEqual(b)`.
+- **A `defer`** can use a span, as it runs as a `finally` block, not a lambda.
+- **Not supported:** `stackalloc`, `scoped`, `ref` locals and fields, and declaring your own ref structs.
 
 ### JSON
 

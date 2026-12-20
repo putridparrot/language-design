@@ -50,7 +50,7 @@ them too.
   value (or the trait's default), read through a bound as `T.Symbol`. Still to come: a duration as an attribute
   argument (attributes can't hold a TimeSpan).
 - ~~**`using` on an Option**~~ (found writing the actor tracing test), done: `using let span = source.StartActivity("x");` (an `Activity?`) disposes it if there is one, as C#'s `using` skips a null.
-- **Spans:** `Span<T>` and `ReadOnlySpan<T>` (and ref structs generally), so APIs such as `AsSpan` and span overloads can be called. They can't be captured by lambdas or live across `await`, as in C#.
+- ~~**Spans:**~~ done: `Span<T>` and `ReadOnlySpan<T>` (and ref structs generally), so APIs such as `AsSpan` and span overloads can be called. They can't be captured by lambdas or live across `await`, as in C#.
   Designed below: [spans](#spans-a-design).
 - ~~**Namespace-qualified variants in patterns**~~, done: `Library.Loans.LoanError.UnknownBook(code)`, and records
   (`Geometry.Point(x, y)`) and constants (`Shop.Limits.Max`) the same way.
@@ -896,7 +896,8 @@ A test whose shape has changed skips its saved cases, rather than reading old ch
 
 ### Spans: a design
 
-**Status:** designed; not started.
+**Status:** done: all three steps. One change from the design: a `defer` can use a span, as it's a `finally` block
+(which C# allows), not a lambda.
 
 **Before.** A .NET member whose signature mentions a ref struct (`Span<T>`, `ReadOnlySpan<T>`, `Utf8JsonReader`) is
 invisible to Piper: the compiler's view of .NET drops it, so `"12,34".AsSpan()` is "No overload of 'AsSpan' accepts

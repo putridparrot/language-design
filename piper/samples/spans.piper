@@ -1,0 +1,43 @@
+// Spans: views over memory you already have, so nothing is copied.
+// Parse a CSV line into numbers without making a string per field.
+
+using System;
+using System.Text;
+
+/// The sum of the numbers in a comma-separated line, reading each field as a slice of the line.
+fn SumFields(line: ReadOnlySpan<char>) => int {
+    mut rest = line;
+    mut total = 0;
+    while rest.Length > 0 {
+        let comma = rest.IndexOf(',');
+        let field = if comma < 0 { rest } else { rest[..<comma] };
+        total += int.Parse(field.Trim());          // int.Parse takes a span: no string made
+        rest = if comma < 0 { ReadOnlySpan<char>.Empty } else { rest[comma + 1..] };
+    }
+    total
+}
+
+/// How many times a byte appears: a span of an array, looped over.
+fn Count(bytes: ReadOnlySpan<byte>, b: byte) => int {
+    mut n = 0;
+    for x in bytes { if x == b { n += 1; } }
+    n
+}
+
+fn Main() {
+    let line = "12, 7, 30,1";
+    PrintLine(SumFields(line));                     // a string is a ReadOnlySpan<char>
+
+    let bytes = Encoding.UTF8.GetBytes(line);
+    PrintLine(Count(bytes, 44));                    // an array is a span: 44 is ','
+
+    let span = bytes.AsSpan();
+    span[0] = 57;                                   // a Span's items can be written: '1' becomes '9'
+    PrintLine(Encoding.UTF8.GetString(bytes));
+
+    // Where a span can't go, as in C#: it lives only on the stack, so these are errors (PIP0426).
+    //   let kept = [span];                          // a List can't hold a Span<byte>
+    //   let later = () => span.Length;              // a lambda can't use it from outside
+    //   PrintLine(span);                            // it can't be boxed: use span.ToArray()
+    //   span == span                                // the same memory? write span.SequenceEqual(other)
+}

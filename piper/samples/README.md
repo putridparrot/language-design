@@ -14,6 +14,7 @@ correct.
 | [collections.piper](collections.piper) | Collection literals and spreads, `xs[^1]` and slices (`xs[1..3]`), lambdas and function types, LINQ, the pipe operator `\|>`, dictionaries, `out` parameters, grouping, tuples |
 | [async.piper](async.piper) | `async`/`await`, `Task.WhenAll`, `yield` iterators, async iterators with `await for`, `using let` and `defer`, async `Main` |
 | [interop.piper](interop.piper) | Calling .NET: constructing types, nullable APIs as optionals, `out` parameters, events, implementing `IComparer<T>`, JSON with attributes, catching exceptions |
+| [spans.piper](spans.piper) | `Span<T>` and `ReadOnlySpan<T>`: parsing a CSV line by slicing it, with no string per field; a string and an array as spans; writing a span's items; where a span can't go |
 | [contracts.piper](contracts.piper) | `requires`: preconditions on functions and invariants on records, checked on every call and copy, and at compile time for constant arguments |
 | [classes.piper](classes.piper) | Classes: a primary constructor, private and public fields, a property, private methods, identity, an `Exception` subclass, abstract and virtual methods with overrides and `base` calls, type patterns (`c: Circle`) and casts, overriding a protected .NET method, a generic class |
 | [operators.piper](operators.piper) | Arithmetic operators on records, including unary minus and a static operator for `2 * v`, and `+=` |
