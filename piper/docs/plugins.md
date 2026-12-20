@@ -799,9 +799,12 @@ A program calls them as `AppServices(builder.Services)` and `Api(app)`.
   - **OpenAPI** (and anything else reading an endpoint's metadata, such as Swashbuckle or
     Microsoft.AspNetCore.OpenApi) is told what each endpoint answers, from its handler's type, as it's answered: the
     library's `/books/{code}` is 200 with a `Book`, or 404; `/loans/{code}` is 200 with a `Loan`, or a ProblemDetails
-    with 404 or 409, the statuses `LoanError`'s `[Status]`es give. Markup is 200 `text/html`. In C#, these are
-    `.Produces<Book>(200).Produces(404)`, written by hand beside the handler, where they can come to disagree with
-    it. Piper.Web's own routes (htmx's script, live pages' stream) are left out of the description.
+    with 404 or 409, the statuses `LoanError`'s `[Status]`es give. A handler whose error is an
+    [error set](language.md#errors-as-values-result) lists only its members' statuses: `Result<Book,
+    LoanError.UnknownBook>` is 404 alone, and `LoanError.Closed | string` 409 or 400, though C# sees the whole enum, or
+    `object` (the compiler records the set on the handler, as `[return: PiperErrors(…)]`). Markup is 200 `text/html`.
+    In C#, these are `.Produces<Book>(200).Produces(404)`, written by hand beside the handler, where they can come to
+    disagree with it. Piper.Web's own routes (htmx's script, live pages' stream) are left out of the description.
   - **OpenAPI tags** group endpoints in API documentation: `tags "Books"` after a group's route tags each of its
     endpoints, and an endpoint's own (`post "/{code}/loans" tags "Loans", "Admin" (…) => …;`) replace the group's.
     Without them, an endpoint is tagged with its declaration's name (`Library`), rather than ASP.NET Core's default,

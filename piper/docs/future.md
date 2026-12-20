@@ -545,13 +545,14 @@ inside a `Task`; a member joins or leaves a set only as the same value (not an `
 Some), as a type test must see it; and a member can't depend on a type parameter yet. Building it found step 1 didn't
 take `Err(IssueError.Invalid(…))` where a set was written, only from an inferred function: it does now. Step 1 and 3: variant sets of one
 enum, `_` inferred, sets written with `|`, exhaustiveness, widening, and erasure to the enum; transient errors through
-sets, `[Retry]`'s exact warning, and apps/tracker's functions moved to `_`. How it works: a function whose set is
+sets, `[Retry]`'s exact warning, and apps/tracker's functions moved to `_`. OpenAPI lists only a set's statuses: the
+compiler puts `[return: PiperErrors(typeof(…), …)]` on a function or lambda whose Result holds a set, which Piper.Web
+reads in place of the erased type. How it works: a function whose set is
 worked out is bound before its callers, ordered by the names its body calls, so each body is bound once, and a cycle
 of `_` functions is reported. A local function's set is worked out where it's declared (the aspects' decorators wrap
 a body in one); a use above that, or inside it, is reported. Moving the tracker found two things, both done: a set
 widens inside a `Task` (and a `ValueTask` or Option), and a web handler may answer some of its `api` call's error's
-variants. Still to come: step 2, and OpenAPI listing only a set's statuses (it lists the enum's, read at run time
-from the erased type). apps/tracker-core's `Apply` is the only function there that fails, so it alone moved.
+variants. apps/tracker-core's `Apply` is the only function there that fails, so it alone moved.
 
 **Before.** A function's error is one type, and in practice one enum for a whole area: apps/tracker-core's
 `IssueError` has `NoIssue`, `NoProject`, `NotAllowed` and `Invalid`, and every function in the tracker returns it.

@@ -10,6 +10,9 @@ What an existing program may notice:
   one enum has the name, or a whole member by type (`Err(e: StockError)`). In C# it's the one Piper trait every member
   implements, or `object`. Also fixed: `Err(IssueError.Invalid(…))` where a set of variants is written
   (`Result<int, IssueError.Invalid>`) is no longer an error.
+- New (web plugin): an endpoint whose handler's error is a set lists only the set's statuses in OpenAPI, not every
+  status of its enum (or just 400, for a set of several types). A function or lambda whose Result holds a set now
+  has `[return: PiperErrors(…)]` in C#, naming its errors' types.
 - New (deploy plugin): `role stock runs StockServer { … }` takes the role's probes from the server's `health` and
   `ready`, and its grace period from its `drain` and `shutdown` (their sum, plus 5 seconds to exit), read from the
   program. A `stopping` in the role shorter than that is an error, and a `health` there too is an error. A server with

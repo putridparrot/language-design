@@ -53,14 +53,19 @@ public static class PiperResponses
             // ASP.NET Core's own guess: the Option or Result as JSON.
             foreach (var guessed in builder.Metadata.OfType<IProducesResponseTypeMetadata>().Where(m => m.Type == returned).ToList())
                 builder.Metadata.Remove(guessed);
-            foreach (var (status, type, contentType) in Responses(returned).DistinctBy(r => (r.Status, r.ContentType)))
+            // An error set's own errors, which its C# type (the whole enum, or object) would overstate.
+            var errors = handler.ReturnParameter.GetCustomAttribute<PiperErrorsAttribute>()?.Errors;
+            foreach (var (status, type, contentType) in Responses(returned, errors).DistinctBy(r => (r.Status, r.ContentType)))
                 builder.Metadata.Add(new ProducesResponseTypeMetadata(status, type, contentType is null ? [] : [contentType]));
         });
         return endpoint;
     }
 
-    /// <summary>What a handler's value of <paramref name="type"/> is answered with: statuses, the body's type, and its content type.</summary>
-    private static IEnumerable<(int Status, Type? Type, string? ContentType)> Responses(Type type)
+    /// <summary>
+    /// What a handler's value of <paramref name="type"/> is answered with: statuses, the body's type, and its content type.
+    /// <paramref name="errors"/>, when the compiler gave them, are the errors its Result can hold.
+    /// </summary>
+    private static IEnumerable<(int Status, Type? Type, string? ContentType)> Responses(Type type, IReadOnlyList<Type>? errors = null)
     {
         if (type == typeof(Html))
         {
@@ -83,7 +88,8 @@ public static class PiperResponses
         {
             foreach (var response in Responses(type.GetGenericArguments()[0]))
                 yield return response;
-            foreach (var status in ErrorStatuses(type.GetGenericArguments()[1]).Order())
+            var statuses = errors is null ? ErrorStatuses(type.GetGenericArguments()[1]) : errors.SelectMany(ErrorStatuses).Distinct();
+            foreach (var status in statuses.Order())
                 yield return (status, typeof(Microsoft.AspNetCore.Mvc.ProblemDetails), "application/problem+json");
             yield break;
         }
@@ -94,11 +100,14 @@ public static class PiperResponses
 
     /// <summary>
     /// The statuses an error of <paramref name="error"/> can be answered with: each variant's <see cref="StatusAttribute"/>
-    /// (a Piper enum's variants are records nested in it, deriving from it), or the type's own, or 400.
+    /// (a Piper enum's variants are records nested in it, deriving from it), or the type's own, or 400. For one variant
+    /// (an error set's), its own, or its enum's.
     /// </summary>
     private static IEnumerable<int> ErrorStatuses(Type error)
     {
         int Own(Type type, int fallback) => type.GetCustomAttribute<StatusAttribute>(inherit: false)?.Code ?? fallback;
+        if (!error.IsAbstract && error.DeclaringType is { IsAbstract: true } @enum && error.IsSubclassOf(@enum))
+            return [Own(error, Own(@enum, StatusCodes.Status400BadRequest))];
         int whole = error.GetCustomAttribute<StatusAttribute>(inherit: true)?.Code ?? StatusCodes.Status400BadRequest;
         var variants = error.IsAbstract
             ? error.GetNestedTypes().Where(t => t.IsSubclassOf(error) && !t.IsAbstract).ToList()

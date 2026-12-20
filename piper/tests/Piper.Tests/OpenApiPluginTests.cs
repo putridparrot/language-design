@@ -63,12 +63,17 @@ public class OpenApiPluginTests
         fn Lend(loan: Loan) => Result<Loan, LoanError> = Err(LoanError.Closed);
         fn Place(id: BookId) => Placement = Placement(id, Shelf.Fiction);
         fn LastError() => LoanError = LoanError.Closed;
+        // Error sets: only UnknownBook (404), and Closed (409) or a string (400).
+        fn Check(id: BookId) => Result<Book, _> = if id == BookId(0) { Err(LoanError.UnknownBook(id)) } else { Ok(Book(id, "t", None, None)) };
+        fn Either(id: BookId) => Result<Book, _> = if id == BookId(0) { Err(LoanError.Closed) } else { Err("no such shelf") };
 
         endpoints Library "/api" {
             get "/books/{id:int}" (id: BookId) => Find(id);
             post "/loans" (loan: Loan) => Lend(loan);
             get "/placements/{id:int}" (id: BookId) => Place(id);
             get "/errors/last" () => LastError();
+            get "/checks/{id:int}" (id: BookId) => Check(id);
+            get "/either/{id:int}" (id: BookId) => Either(id);
             get "/books" (page: int?, shelf: Shelf?, after: BookId, by: string?) => Place(after);
             patch "/books/{id:int}" (id: BookId, changes: Patch<Book>) => Find(id);
             post "/notes" (note: Note) => note;
@@ -215,6 +220,23 @@ public class OpenApiPluginTests
     private static List<string> ResolvedEnum(JsonElement schema) =>
         (schema.TryGetProperty("$ref", out var reference) ? Schema(reference.GetString()!.Split('/')[^1]) : schema)
             .GetProperty("enum").EnumerateArray().Select(v => v.GetString()!).ToList();
+
+    private static List<string> Statuses(string path, string verb) =>
+        [.. Generated.Value.GetProperty("paths").GetProperty(path).GetProperty(verb).GetProperty("responses").EnumerateObject().Select(r => r.Name).Order()];
+
+    [Fact]
+    public void A_results_errors_are_the_statuses_its_error_type_gives()
+    {
+        Assert.Equal(["200", "404", "409"], Statuses("/api/loans", "post"));
+    }
+
+    /// <summary>A set's statuses are its own, not its C# type's: the whole enum, or object.</summary>
+    [Fact]
+    public void An_error_sets_statuses_are_only_its_members()
+    {
+        Assert.Equal(["200", "404"], Statuses("/api/checks/{id}", "get"));
+        Assert.Equal(["200", "400", "409"], Statuses("/api/either/{id}", "get"));
+    }
 
     [Fact]
     public void An_optional_result_is_its_value_and_a_404()

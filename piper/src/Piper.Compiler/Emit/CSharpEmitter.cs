@@ -1449,6 +1449,8 @@ public sealed partial class CSharpEmitter
         var body = (BoundBlockStatement)function.Body;
         EmitDocumentation(symbol, symbol.Parameters);
         EmitAttributes(symbol);
+        if (ErrorsAttribute(symbol.ReturnType) is { } errors)
+            _writer.WriteLine(errors);
 
         // In a struct's instance method, C# lambdas and local functions can't use `this` (CS1673). Piper's structs are
         // readonly and `this` can't change, so a copy is the same value: the method copies `this` and uses the copy.
@@ -2065,7 +2067,10 @@ public sealed partial class CSharpEmitter
             else
                 parameters.Add($"{TypeName(parameter.Type)} {name}");
         }
-        var head = $"{(lambda.IsAsync ? "async " : "")}({string.Join(", ", parameters)}) =>";
+        // Not on one made an expression tree, which C# won't let have attributes.
+        bool isExpressionTree = lambda.Type is ClrTypeSymbol { Definition.Type: var definition } && definition == typeof(System.Linq.Expressions.Expression<>);
+        var errors = isExpressionTree ? null : ErrorsAttribute(lambda.ReturnType);
+        var head = $"{(errors is null ? "" : errors + " ")}{(lambda.IsAsync ? "async " : "")}({string.Join(", ", parameters)}) =>";
         var body = (BoundBlockStatement)lambda.Body;
         if (unwrapped.Count == 0 && lambda.IsExpressionBodied && ExpressionBody(body) is { } expression)
             return $"{head} {Expr(expression, AssignmentPrecedence)}";
@@ -2418,6 +2423,44 @@ public sealed partial class CSharpEmitter
 
     private static BoundExpression Unwrap(BoundExpression expression) =>
         expression is BoundConversionExpression conversion ? Unwrap(conversion.Expression) : expression;
+
+    /// <summary>
+    /// <c>[return: PiperErrors(typeof(IssueError.Invalid), typeof(string))]</c> for a result (a Result, or a Task of one)
+    /// whose error is a set, which C# sees only as its enum, trait or object; null for any other, and for a set with a
+    /// member that depends on a type parameter, which an attribute can't name.
+    /// </summary>
+    private string? ErrorsAttribute(TypeSymbol returnType)
+    {
+        var result = returnType is ClrTypeSymbol { Definition.Type: var wrapper, TypeArguments: [var awaited] } &&
+                     (wrapper == typeof(Task<>) || wrapper == typeof(ValueTask<>))
+            ? awaited
+            : returnType;
+        if (!result.IsResult)
+            return null;
+        var error = result.TypeArguments[1];
+        while (error is InferredErrorSymbol { Resolved: { } resolved })
+            error = resolved;
+        IEnumerable<TypeSymbol> members = error switch
+        {
+            ErrorSetSymbol set => [set],
+            ErrorUnionSymbol union => union.Members,
+            _ => [],
+        };
+        var types = new List<string>();
+        foreach (var member in members)
+        {
+            if (member is ErrorSetSymbol set)
+                types.AddRange(set.Variants.Select(v => $"typeof({ConstructorName(v, set.Enum)})"));
+            else if (ContainsTypeParameter(member))
+                return null;
+            else
+                types.Add($"typeof({TypeName(member)})");
+        }
+        return types.Count == 0 ? null : $"[return: global::Piper.Runtime.PiperErrorsAttribute({string.Join(", ", types)})]";
+    }
+
+    private static bool ContainsTypeParameter(TypeSymbol type) =>
+        type is TypeParameterSymbol || type.TypeArguments.Any(ContainsTypeParameter);
 
     /// <summary>
     /// A conversion between errors that differ in C#, where sets of several types are erased: a <c>Result</c> remade
