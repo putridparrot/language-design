@@ -74,6 +74,8 @@ public sealed partial class Binder
             "a new id differs when the view is rebuilt; put the id in the event, or make the row's key from the event's",
         ({ DeclaringType: { } type }, _, "IsOn" or "Variant") when IsFeatureFlags(type) =>
             "a feature flag can change before the view is rebuilt; put what it decided in the event",
+        ({ DeclaringType: { } type }, _, "TryLock" or "Lock" or "AcquireAsync" or "RenewAsync" or "ReleaseAsync") when IsLocks(type) =>
+            "taking a lock waits on other processes, holding up every event after it; a projection is already applied by one node at a time, through its lease",
         (_, "System.Threading.Tasks.Task", "Delay") or (_, "System.Threading.Thread", "Sleep") =>
             "it waits, which holds up every event after it; a projection applies events as they come",
         (_, "System.Threading.Tasks.Task", "Run" or "WaitAll" or "WaitAny" or "Wait") or (_, "System.Threading.Thread", _) or
@@ -188,6 +190,10 @@ public sealed partial class Binder
         {
             BoundClrInvocationExpression invocation => (MemberInfo)invocation.Member,
             BoundClrMemberExpression access => access.Member,
+            // A call that can answer null, made an Option: the call itself has no place in the source of its own, so it's
+            // found (and reported) through the Option it becomes.
+            BoundNullableBoundaryExpression { Operand: BoundClrInvocationExpression invocation } => invocation.Member,
+            BoundNullableBoundaryExpression { Operand: BoundClrMemberExpression access } => access.Member,
             _ => null,
         };
         if (member?.DeclaringType is not { } type)
@@ -246,6 +252,8 @@ public sealed partial class Binder
             "the environment can change between runs; read it in an activity, or pass it in",
         ({ DeclaringType: { } type }, _, "IsOn" or "Variant") when IsFeatureFlags(type) =>
             "a feature flag can change between a run and its replay; `await flow.IsOn(flags, \"…\", key)` records its answer",
+        ({ DeclaringType: { } type }, _, "TryLock" or "Lock" or "AcquireAsync" or "RenewAsync" or "ReleaseAsync") when IsLocks(type) =>
+            "who gets a lock can differ when the workflow is replayed, and a replay doesn't hold it again; take it in an activity, around the work it guards",
         (_, var type, _) when IsInputOutput(type) =>
             "it does I/O, whose result can differ when it's replayed and whose effects would happen again; put it in an activity (`activity x = …;`)",
         _ => null,
@@ -254,6 +262,10 @@ public sealed partial class Binder
     /// <summary>Piper.Runtime's <c>IFeatureFlags</c>, or a provider of it.</summary>
     private static bool IsFeatureFlags(Type type) =>
         type.FullName == "Piper.Runtime.IFeatureFlags" || type.GetInterfaces().Any(i => i.FullName == "Piper.Runtime.IFeatureFlags");
+
+    /// <summary>Piper.Runtime's <c>IDistributedLocks</c>, or a provider of it.</summary>
+    private static bool IsLocks(Type type) =>
+        type.FullName == "Piper.Runtime.IDistributedLocks" || type.GetInterfaces().Any(i => i.FullName == "Piper.Runtime.IDistributedLocks");
 
     /// <summary>A type whose members read or write outside the program: files, the network, a database, a process.</summary>
     private static bool IsInputOutput(string type) =>

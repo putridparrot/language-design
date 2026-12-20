@@ -126,9 +126,9 @@ packages and assemblies) aren't loaded until you trust the workspace. Bundled pl
   <tr><td><code>config</code></td><td>Typed configuration</td></tr>
   <tr><td><code>hosting</code></td><td>Long-running programs without a web server</td></tr>
   <tr><td><code>telemetry</code></td><td>OpenTelemetry tracing and metrics</td></tr>
-  <tr><td><code>data</code></td><td><code>database</code>: EF Core databases, queried with LINQ</td></tr>
+  <tr><td><code>data</code></td><td><code>database</code>: EF Core databases, queried with LINQ; <code>projection</code>: views kept from actors' events</td></tr>
   <tr><td><code>args</code></td><td>Command-line options</td></tr>
-  <tr><td><code>actors</code></td><td><code>actor</code>: private state, one message at a time, tells and asks, optionally persisted as events</td></tr>
+  <tr><td><code>actors</code></td><td><code>actor</code>: private state, one message at a time, tells and asks (with failure policies), optionally persisted as events</td></tr>
   <tr><td><code>remote-actors</code></td><td>The same <code>actor</code> syntax across processes and machines</td></tr>
   <tr><td><code>proto-actor</code></td><td>A Proto.Actor (gRPC) transport for remote actors</td></tr>
   <tr><td><code>messaging</code></td><td>Commands and events between services, with an in-memory transport and an outbox</td></tr>
@@ -138,9 +138,9 @@ packages and assemblies) aren't loaded until you trust the workspace. Bundled pl
   <tr><td><code>deploy</code></td><td><code>deploy</code>: a Kubernetes manifest written by each build</td></tr>
 </table>
 
-<p>Features that talk to infrastructure (message brokers, event stores and so on) are written against an interface,
-with the provider chosen by configuration at startup, and each has a local, in-memory implementation for development
-and tests.</p>
+<p>Features that talk to infrastructure (message brokers, event stores, cluster membership, feature flags, locks and
+so on) are written against an interface, with the provider chosen by configuration at startup, and each has a local,
+in-memory implementation for development and tests.</p>
 
 <h2>Examples</h2>
 
@@ -238,6 +238,8 @@ deploy Stock to "k8s/stock.yaml" {                // without `to`, Stock.k8s.yam
         port actors 8000;
         env Events__Provider = "postgres";
         env Events__Connection = secret "stock-db" "connection";
+        env Views__Provider = "postgres";         // its view of the products' levels (a projection)
+        env Views__Connection = secret "stock-db" "connection";
         stopping 30 seconds;                      // more than the server needs: time to leave the cluster
         resources cpu "100m" memory "128Mi" limit memory "256Mi";
     }
@@ -382,6 +384,48 @@ async fn Main() {
     a plugin's provider, as the data plugin registers its stores.</li>
 </ul>
 
+<h3>Projections: the read side</h3>
+
+<p>An actor answers questions about itself. A question across every actor of a kind, such as "every product low on
+stock", is answered by a <em>projection</em>, with the <code>data</code> plugin. It reads the actors' events as
+they're saved and keeps tables that answer the question (CQRS's read side), read like any other table.</p>
+
+<pre><code class="lang-piper">
+record Level(sku: string, onHand: int);
+
+database Views {
+    table Levels: Level key sku;
+    projections;                                  // where each projection notes how far it has read
+}
+
+projection StockLevels from Shelf into Views(Levels) {
+    on Received(quantity) { await Change(db, key, quantity); }     // key: the shelf's sku; db: the view
+    on Reserved(quantity) { await Change(db, key, -quantity); }
+}
+
+host Node {
+    provider store: IEventStore from "Events";
+    database views: Views from "Views";
+    projections StockLevels from store into views;   // kept while it runs, by one node at a time
+}
+
+let low = await views.Levels.Where(l =&gt; l.onHand &lt; 10).ToListAsync();
+</code></pre>
+
+<ul>
+  <li><strong>Every event is accounted for.</strong> Each of the actor's events is handled or named in
+    <code>ignore</code>, so an event added to the actor is an error in every projection of it until it says what it
+    does with it.</li>
+  <li><strong>Exactly once, in order for each actor.</strong> The view's changes and how far it has read are saved in
+    one transaction. With several nodes, a lease lets one apply the events at a time.</li>
+  <li><strong>Rebuilt when it changes.</strong> A new <code>version</code> empties its tables and reads every event
+    again, so a handler can't read the clock, random numbers, new ids or anything else that would differ the second
+    time: the compiler checks.</li>
+  <li><strong>For tests,</strong> <code>await StockLevels.CatchUp(store, open)</code> applies everything saved so
+    far. <a href="https://github.com/putridparrot/language-design/tree/main/piper/apps/stock">apps/stock</a> keeps its
+    products' levels this way, for <code>GET /low</code>.</li>
+</ul>
+
 <h3>Actors across machines, and choosing a transport</h3>
 
 <p>With <code>"plugins": ["remote-actors"]</code> instead, the same <code>actor</code> declarations run on nodes that
@@ -520,10 +564,56 @@ let number = await Invoices.Singleton(node).Next();
     from its events: two nodes asking at once still get invoices 1 to 6, one each, and the next is 7 after the node
     running it has gone.</li>
   <li><strong>Not exact during a split:</strong> nodes that can't reach each other may each run one. A persisted
-    singleton's store refuses the second writer; give anything else it does a guard of its own (a lease, an
+    singleton's store refuses the second writer; give anything else it does a guard of its own (a lock's token, an
     idempotency key).</li>
   <li>A kind is hosted either as a singleton or by key (<code>HostInCluster</code>), not both.</li>
 </ul>
+
+<h3>Distributed locks</h3>
+
+<p>Where something should be done by one process at a time but needn't be an actor (a nightly report, a migration), a
+lock does. <code>IDistributedLocks</code> is chosen by configuration: in memory locally, or with the
+<code>data</code> plugin a lease in a database the processes share.</p>
+
+<pre><code class="lang-piper">
+host Reports {
+    provider locks: IDistributedLocks from "Locks";   // memory, or sqlite, sqlserver, postgres
+}
+
+if await locks.TryLock("nightly-report", 30s) is Some(held) {    // None at once if another holds it
+    await using let _ = held;
+    await Report(held.Token, held.Lost);
+}
+await using let held = await locks.Lock("migrate", 30s);         // or wait for it
+</code></pre>
+
+<ul>
+  <li><strong>Renewed while held,</strong> every third of its lease, and let go when disposed. A holder that crashes
+    lets go when its lease runs out.</li>
+  <li><strong>Lost, and said so.</strong> If the lease can't be renewed, <code>held.Lost</code> is cancelled, and
+    <code>held.Token</code>, larger each time the lock is taken, lets what it writes to refuse a holder that didn't
+    know.</li>
+  <li><strong>Simulated too:</strong> the local locks run on the simulation's clock, and taking one in a workflow or
+    a projection is a compile error.</li>
+</ul>
+
+<h3>Feature flags</h3>
+
+<p><code>IFeatureFlags</code> says whether a feature is on, for everyone or a share of keys (users, tenants), and
+which variant a key gets. Its local provider reads them from configuration; a flag service can stand in for it with no
+change to the code.</p>
+
+<pre><code class="lang-piper">
+// appsettings.json: "Features": { "dark-mode": true, "new-checkout": 10, "banner": { "blue": 50, "green": 50 } }
+server Shop {
+    provider flags: IFeatureFlags from "Features";
+}
+
+if flags.IsOn("new-checkout", user.id) { … }          // 10% of users, each always getting the same answer
+</code></pre>
+
+<p>In a simulated test, each flag's answer is one of the run's choices, so both sides are tried and a failure shrinks
+to the flags that cause it. Reading one in a workflow is an error; <code>await flow.IsOn(flags, …)</code> records it.</p>
 
 <h3>State machines</h3>
 
@@ -671,6 +761,18 @@ async fn Quote(sku: string) =&gt; Task&lt;decimal&gt; { … }
   <li><strong><code>[Bulkhead(10, 20)]</code></strong> lets at most 10 calls run at once and 20 more wait, refusing
     the rest, so one slow dependency can't take every thread or connection.</li>
 </ul>
+
+<p><strong>On an actor's asks.</strong> With the actor plugins, the same four go on an ask's handler, and apply
+wherever it's asked, on any node. There they always wrap each other the same way, whatever order they're written in:
+<code>Retry</code> outermost, then <code>CircuitBreaker</code>, <code>Bulkhead</code>, and <code>Timeout</code> on
+each attempt. Retry only asks that are safe to repeat: one whose reply was lost may already have been handled.</p>
+
+<pre><code class="lang-piper">
+actor Product(sku: string) persisted by sku {
+    [Retry(3, 200ms)] [Timeout(2s)] [CircuitBreaker(5, 30s)]
+    on Show() =&gt; Level { … }
+}
+</code></pre>
 
 <p><strong>Errors as values.</strong> On a function returning a <code>Result</code>, <code>[Retry]</code> also tries
 again on an <code>Err</code> that's marked <code>[Transient]</code>, and gives any other error back at once, since

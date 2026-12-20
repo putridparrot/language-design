@@ -465,6 +465,50 @@ public class WorkflowSyntaxTests
         Assert.Contains("a feature flag can change", error.Message);
     }
 
+    /// <summary>
+    /// A .NET call that can answer null, made an Option (`Environment.GetEnvironmentVariable`), is found as any other:
+    /// it was missed while the call itself had no place in the source.
+    /// </summary>
+    [Fact]
+    public void A_call_answering_an_option_in_a_workflow_is_checked_too()
+    {
+        var program = Shop + """
+            workflow Configured(shop: Shop) {
+                start (order: Order) => string { Environment.GetEnvironmentVariable("REGION") ?? "none" }
+            }
+
+            fn Main() {}
+            """;
+        var error = Assert.Single(Compile(program).Diagnostics, d => d.Code == "PIP0513");
+        Assert.StartsWith("Environment.GetEnvironmentVariable(", program[error.Span.Start..]);
+        Assert.Contains("the environment can change between runs", error.Message);
+    }
+
+    /// <summary>Who gets a lock can differ on a replay, and a replay wouldn't hold it again: taken in an activity, it's fine.</summary>
+    [Fact]
+    public void A_lock_taken_in_a_workflow_is_an_error_and_one_taken_in_an_activity_isnt()
+    {
+        var program = Shop + """
+            workflow Guarded(shop: Shop, locks: Piper.Runtime.IDistributedLocks) {
+                start (order: Order) => string {
+                    let direct = await locks.TryLock("shipping", 30s);
+                    activity shipped = Ship(locks);
+                    $"{direct} {shipped}"
+                }
+            }
+
+            async fn Ship(locks: Piper.Runtime.IDistributedLocks) => Task<bool> {
+                await using let held = await locks.Lock("shipping", 30s);
+                true
+            }
+
+            fn Main() {}
+            """;
+        var error = Assert.Single(Compile(program).Diagnostics, d => d.Code == "PIP0513");
+        Assert.StartsWith("locks.TryLock(\"shipping\"", program[error.Span.Start..]);
+        Assert.Contains("who gets a lock can differ when the workflow is replayed", error.Message);
+    }
+
     [Theory]
     [InlineData("async fn Main() { activity x = Charge(); }", "Charge()", "An activity is a step of a workflow")]
     [InlineData("async fn Main() { timer TimeSpan.FromDays(1); }", "TimeSpan.FromDays(1)", "A timer is a step of a workflow")]

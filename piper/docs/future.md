@@ -1346,7 +1346,8 @@ finishing it), container publishing, and hosted workers; and of actor clustering
    - ~~shrinking a failing run~~, done: its choices are a list in which 0 is the calmest, shrunk as a property test's
      are (and together with its values, in a simulated property test), and so are ~~faults as the run's own choices~~
      (`SimulatedCluster.StartChaos` and `CalmAsync`), which apps/stock's simulated test uses;
-   - shrinking to show the failure as the few events that matter, rather than the shrunk run's whole timeline;
+   - shrinking to show the failure as the few events that matter, rather than the shrunk run's whole timeline:
+     designed below, [a failed simulation, shown as what caused it](#a-failed-simulation-shown-as-what-caused-it-a-design);
    - the messaging plugin's transport and the data plugin's stores in simulation (an in-memory store already is).
 7. **Deploying without hand-written files.** Each app had a Dockerfile copying the repository to build the compiler,
    and Kubernetes YAML with the same `POD_IP` plumbing. ~~`piper build --publish`~~ writes the program and its
@@ -1639,6 +1640,74 @@ let low = await views.Levels.Where(l => l.onHand < 10).ToListAsync();
 
 **Later, if wanted:** a projection of several actors' events (`from Product, Order`); an event's saved time given to
 handlers; waking a node's runner as its own actors save, so a read after a write usually sees it at once.
+
+### A failed simulation, shown as what caused it: a design
+
+**Status:** a design; nothing built yet.
+
+**The problem.** A simulated test that fails is shrunk to the fewest choices that still fail it, and says how many
+("shrunk 14 times, to 3 choices from the calmest run"), but not which. What it shows is the shrunk run's last 60
+timeline lines, and most of those are routine: every message delivered between the nodes, each node starting. The
+three things that went differently, a message lost, a node crashing, a reply slower than usual, are somewhere in
+there, unmarked, or before the 60 lines start, or not in the timeline at all (a latency chosen, a step run out of
+order). The reader has to find them by reading the run, which is the work shrinking was meant to save.
+
+**The proposal: lead with what the run did differently, then the lines around it.**
+
+```
+FAIL no product is oversold, whatever the network and the nodes do (seed 1234)
+  oversold: 101 reserved of 100
+  What made it fail: 3 choices away from the calmest run, each needed (without any one, it doesn't fail this way):
+       1.212s  sim:2 crashed
+       1.215s  lost: sim:1 -> sim:3: Ask Product/gear {"Reserve":{"quantity":1}}
+       1.230s  slow: sim:3 -> sim:1: Reply 180 ms, not 1 ms
+  Leading up to it:
+       0.000s  sim:1, sim:2, sim:3 started
+               … 212 messages
+     ↯ 1.212s  sim:2 crashed
+       1.213s  sim:1 -> sim:3: Ask Product/gear {"Reserve":{"quantity":1}}
+     ↯ 1.215s  sim:1 -> sim:3: Ask Product/gear {"Reserve":{"quantity":1}}  LOST
+       1.216s  reserving gear again on sim:3
+       …
+  The whole run: piper test --seed 1234 --timeline
+```
+
+- **Choices say what they decided.** Each choice the run makes is drawn where something is decided, so it's labelled
+  there: `simulation.Chance(Faults.Drop, () => $"lost: {from} -> {to}: {message}")`. The label is a function, made
+  only for a choice that wasn't the calmest (a departure), so a passing run pays nothing for it. Piper's own draws are
+  labelled (the network's losses, copies and latencies; a cluster's crashes, stops and splits; a feature flag's answer;
+  a lock lost); a draw with no label is named by its kind ("the order two ready steps ran in", "a random number the
+  program drew"), and a property test's generated values aren't departures: they're shown as its inputs, as now.
+- **"Each needed" is checked, not assumed.** Shrinking already tries every remaining departure at the calmest
+  value; if it finished within its budget, none can go without the failure changing or going, and the report says so. If the budget ran out first, it says
+  they "may not all be needed".
+- **Routine and notable lines.** A timeline line is notable (what the program logs, a crash, a split, a flag's
+  answer, a lock lost) or routine (a message delivered): `Log(line)` and `Trace(line)`. "Leading up to it" shows the
+  notable lines, each departure marked `↯`, and the last ten lines of any kind before the failure; runs of routine
+  lines between are counted ("… 212 messages"). Nothing is dropped from the run's timeline itself:
+  `SimulationFailedException.Timeline` keeps all of it, and `piper test --seed 1234 --timeline` prints it.
+- **What a departure changed (later).** For each needed departure, the run without it (which passes, or fails otherwise) and the run with
+  it are compared, and the first line where their timelines differ is shown: "without it, sim:3 got the Reserve at
+  1.216s and answered". One more run per departure, of which there are few, gives the "why" a causal trace would,
+  without tracing what happens before what through every message.
+
+**Decided:**
+
+1. **Labels where choices are drawn,** not worked out afterwards from the timeline: the code drawing a choice knows
+   what it means, and a label made only for departures costs nothing in the runs that pass.
+2. **No causal tracing.** Following which message led to which (vector clocks through every frame) would be costly
+   in every run and intrusive in the transports; comparing a departure's run with its neighbour's gives most of its
+   value, only when a test fails.
+3. **The full timeline stays one flag away,** as the short report can leave out the line someone needs.
+
+**Steps:**
+
+1. Labelled choices and notable lines: `PiperChoices` keeps, for each draw, its time and its label (made for a
+   departure); `Chance` and `Between` take labels; `Log` and `Trace`; the remote actors' simulation, feature flags and
+   locks label theirs.
+2. The report: `SimulationFailedException` leads with the departures and the lines leading up to the failure, and
+   `piper test --timeline` prints the whole run.
+3. What each departure changed: the first difference between the failing run and the run without it.
 
 ## One versioning system: a design
 

@@ -17,8 +17,10 @@ public class SamplesTests
         var data = new TheoryData<string>();
         foreach (var file in Directory.GetFiles(SamplesDirectory(), "*.piper").Order())
             data.Add(Path.GetFileName(file));
+        // A folder is a sample if it has a program in it: not an editor's or a CI's (.vscode, .github).
         foreach (var folder in Directory.GetDirectories(SamplesDirectory()).Order())
-            data.Add(Path.GetFileName(folder));
+            if (Directory.EnumerateFiles(folder, "*.piper", SearchOption.AllDirectories).Any())
+                data.Add(Path.GetFileName(folder));
         return data;
     }
 

@@ -345,6 +345,30 @@ public class ProjectionTests
         Assert.Equal("tea 7\n", output);
     }
 
+    /// <summary>A handler taking a lock (here through a function it calls) would hold up the events after it, for nothing.</summary>
+    [Fact]
+    public void A_projection_handler_taking_a_lock_is_an_error()
+    {
+        var program = Declared + """
+            async fn Guard(sku: Sku) => Task<bool> {
+                let locks: IDistributedLocks = MemoryDistributedLocks();
+                await locks.TryLock($"{sku}", 30s) is Some(_)
+            }
+
+            projection StockLevels from Product into Views(Levels) {
+                on Received(quantity) { if await Guard(key) { await Change(db, key, quantity); } }
+                ignore Sold, Counted;
+            }
+
+            fn Main() {}
+            """;
+        var result = Compilation.Compile([new SourceText(program, "main.piper")],
+            new CompilationOptions { Plugins = Plugins.Value.Plugins, References = Plugins.Value.References });
+        var error = Assert.Single(result.Diagnostics, d => d.Code == "PIP0513");
+        Assert.StartsWith("locks.TryLock(", program[error.Span.Start..]);
+        Assert.Contains("taking a lock waits on other processes", error.Message);
+    }
+
     [Fact]
     public void A_projection_is_checked_against_its_actor_and_database()
     {

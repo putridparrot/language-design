@@ -1488,6 +1488,10 @@ await using let held = await locks.Lock("migrate", 30s, within: 1min);  // or th
   data plugin, `sqlite`, `postgres` and `sqlserver` keep them in a `PiperLocks` table (made if it isn't there), a row
   for each name, timed by the database's clock as cluster membership's leases are. A provider of its own implements
   `AcquireAsync`, `RenewAsync` and `ReleaseAsync`; taking, waiting and renewing are the interface's own.
+- **Not in a workflow or projection:** taking a lock in a workflow's code is an error (PIP0513), as who gets it can
+  differ on a replay, which wouldn't hold it again; take it in an activity, around the work it guards. In a
+  projection's handler it's an error too: it would hold up every event after it, and a projection is already
+  applied by one node at a time.
 
 ### `telemetry` (OpenTelemetry)
 
@@ -2141,7 +2145,7 @@ let low = await views.Levels.Where(l => l.onHand < 10).ToListAsync();   // read 
     event added to the actor is an error in every projection of it until it says what it does with it;
   - a handler uses only the projection's tables (`db.Notes`, another table of the database, is an error): a rebuild
     empties those and makes them again, and any other would keep what was done to it;
-  - a handler can't read the clock, random numbers, new ids or flags, wait, start other work, or do I/O beyond its
+  - a handler can't read the clock, random numbers, new ids or flags, take a lock, wait, start other work, or do I/O beyond its
     database (PIP0513, followed through what it calls): a rebuild applies every event again, and must do the same.
 - **Running:** a server's or host's `projections A, B from store into views [every <duration>];` runs each
   projection while it runs, `store` an `IEventStore` and `views` a function making the database (as the `provider`

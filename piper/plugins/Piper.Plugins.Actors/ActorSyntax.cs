@@ -82,7 +82,8 @@ internal static class ActorSyntax
     {
         ["on"] = "A handler for a message. `on Name(…) { … }` is a *tell*: the sender carries on at once. " +
                  "`on Name(…) => T { … }` is an *ask*: the sender awaits its result. The actor handles one message at a time. " +
-                 "`on failure …;` says what the actor does when a handler throws.",
+                 "`on failure …;` says what the actor does when a handler throws. An ask takes failure policies, applied wherever it's asked: " +
+                 "`[Retry(3, 200ms)] [Timeout(2s)] [CircuitBreaker(5, 30s)] [Bulkhead(10)] on Show() => Level { … }`.",
         ["failure"] = "What the actor does when a handler throws (the sender of an ask gets the error either way): `resume` (the default), `rollback`, `restart` or `stop`.",
         ["resume"] = "Carry on with the state as the failed handler left it: the default.",
         ["rollback"] = "Put the state back as it was before the failed message, so a handler either finishes or changes nothing. The state must be immutable values.",
