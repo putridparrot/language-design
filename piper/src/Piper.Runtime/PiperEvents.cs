@@ -340,3 +340,27 @@ public sealed class PiperEventFormat<TEvent>
         return versioned.ToJsonString();
     }
 }
+
+/// <summary>
+/// An actor's identity, read back from its stream's name (<c>Product/tea</c>'s <c>tea</c>), as the actor wrote it
+/// (in the invariant culture): for a projection's <c>key</c>, typed as the actor's <c>persisted by</c> field.
+/// </summary>
+public static class PiperKeys
+{
+    /// <summary>
+    /// <paramref name="text"/> as a <typeparamref name="T"/>: a string as it is; otherwise through the type's
+    /// <c>TryParse</c> (a number, a Guid, a newtype, which has one). A FormatException if it isn't one.
+    /// </summary>
+    public static T Parse<T>(string text)
+    {
+        if (typeof(T) == typeof(string))
+            return (T)(object)text;
+        var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static;
+        var withCulture = typeof(T).GetMethod("TryParse", flags, [typeof(string), typeof(IFormatProvider), typeof(T).MakeByRefType()]);
+        var plain = typeof(T).GetMethod("TryParse", flags, [typeof(string), typeof(T).MakeByRefType()]);
+        object?[] arguments = withCulture is not null ? [text, System.Globalization.CultureInfo.InvariantCulture, null] : [text, null];
+        if ((withCulture ?? plain) is { } tryParse && tryParse.Invoke(null, arguments) is true)
+            return (T)arguments[^1]!;
+        throw new FormatException($"'{text}', an actor's identity in its stream's name, isn't a {typeof(T).Name}.");
+    }
+}

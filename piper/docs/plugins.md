@@ -2033,8 +2033,7 @@ let tea = Shelf.Spawn(store, "tea");          // Spawn(system, name, store, …)
 
 An actor answers questions about itself; one across every actor of a kind ("every product low on stock") is answered
 by a projection, which reads the actors' events as they're saved and keeps tables that answer it (CQRS's read side).
-The `projection` declaration is still to come (see [the design](future.md#projections-the-read-side-a-design)); its
-runtime, Piper.Data's `PiperProjection`, is here, made by hand:
+The data plugin's `projection` declares one (the design: [projections](future.md#projections-the-read-side-a-design)):
 
 ```piper
 record Level(sku: string, onHand: int);
@@ -2044,14 +2043,32 @@ database Views {
     projections;                                  // PiperProjections and PiperProjectionStreams
 }
 
-let levels = PiperProjection<ShelfEvent, Views>("StockLevels", 1, "Shelf", ShelfEvent.Format(),
-    async (db: Views, sku: string, e: ShelfEvent) => { match e { … } },     // apply one event to the view
-    async (db: Views) => { await db.Levels.ExecuteDeleteAsync(); });       // empty the view, for a new version
+projection StockLevels from Shelf into Views(Levels) version 1 {
+    on Received(quantity) { await Change(db, key, quantity); }       // `key`: the shelf's sku; `db`: the view
+    on Reserved(quantity) { await Change(db, key, -quantity); }
+    ignore Counted;
+}
 
-await levels.CatchUpAsync(store, () => Views(options));      // everything saved so far: for a test
-await levels.RunAsync(store, () => Views(options), stop);    // every second, until stopped
+await StockLevels.CatchUp(store, () => Views(options));       // everything saved so far: for a test
+await StockLevels.Run(store, () => Views(options), stop);     // every second, until stopped
+let ready = await StockLevels.IsCaughtUp(views);              // since it was made, or last rebuilt
+
+let low = await views.Levels.Where(l => l.onHand < 10).ToListAsync();   // read like any table
 ```
 
+- **Handlers:** `on Received(quantity) { … }` names the event's fields by position (`on Counted { … }` names none),
+  with `key`, the actor's identity typed as its `persisted by` field is (read back from its stream's name, through
+  `ShelfEvent.KeyOf`), and `db`, the view's database. Handlers needn't save: each event's changes are saved for them.
+- **Checked:**
+  - the actor is persisted, and the database has `projections;` and the tables in `into`;
+  - each of the actor's events is handled or named in `ignore`, and none is named that the actor doesn't have: an
+    event added to the actor is an error in every projection of it until it says what it does with it;
+  - a handler uses only the projection's tables (`db.Notes`, another table of the database, is an error): a rebuild
+    empties those and makes them again, and any other would keep what was done to it;
+  - a handler can't read the clock, random numbers, new ids or flags, wait, start other work, or do I/O beyond its
+    database (PIP0513, followed through what it calls): a rebuild applies every event again, and must do the same.
+- **Made of:** a class with `CatchUp`, `IsCaughtUp`, `Run` and `Projection()`, Piper.Data's `PiperProjection`
+  (`ProjectionOptions` for how often and how far back it looks, and its lease). The rest of this is the runtime's.
 - **Exactly once, in order for each actor:** a batch's changes to the view and how many of each stream's events are
   applied are saved in one transaction. Each event's changes are saved (not committed) before the next is applied,
   so a handler's queries see the earlier ones'. No order across actors is promised.
@@ -2060,8 +2077,8 @@ await levels.RunAsync(store, () => Views(options), stop);    // every second, un
   `LookBack`) for an event whose save committed late; one older still is found through its stream when a later event
   of the stream is read.
 - **Versions:** a later version than the database's empties the view and reads every event again; until it has caught
-  up, `IsCaughtUpAsync(db)` is false. An earlier version (a release being replaced) applies nothing.
-- **Several nodes:** `RunAsync` holds a lease in `PiperProjections` (30 seconds, renewed as it runs), so one node
+  up, `IsCaughtUp` is false. An earlier version (a release being replaced) applies nothing.
+- **Several nodes:** `Run` holds a lease in `PiperProjections` (30 seconds, renewed as it runs), so one node
   applies the events at a time. If two overlap, the per-stream counts make the second's batch fail and try again.
   A failure is logged and counted (`piper.projection.failures`), and tried again.
 

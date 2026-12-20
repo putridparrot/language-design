@@ -193,8 +193,8 @@ public sealed class DiagnosticBag : IEnumerable<Diagnostic>
     public void ReportNotSimulated(TextSpan span, string test, string path, string why) =>
         Warning("PIP0512", span, $"The simulated test '{test}' reaches this{(path.Length == 0 ? "" : $" (through {path})")}, which its simulation can't run: {why}.");
 
-    public void ReportNotDeterministic(TextSpan span, string function, string path, string why) =>
-        Error("PIP0513", span, $"{function} must do the same every time it's replayed{(path.Length == 0 ? "" : $" (this is reached through {path})")}, but {why}.");
+    public void ReportNotDeterministic(TextSpan span, string function, string path, string why, string when = "it's replayed") =>
+        Error("PIP0513", span, $"{function} must do the same every time {when}{(path.Length == 0 ? "" : $" (this is reached through {path})")}, but {why}.");
 
     public void ReportNotMarkup(TextSpan span, TypeSymbol type, bool attribute)
     {

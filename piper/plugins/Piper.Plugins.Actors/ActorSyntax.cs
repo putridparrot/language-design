@@ -627,9 +627,16 @@ internal static class ActorSyntax
             (actor.SnapshotEvery is null ? "" : SnapshotCode(actor));
         // `ProductEvent.Format()`: how the events are read and written, with their versions and upgrades, for the actor
         // and for projections of its events.
+        // `ProductEvent.KeyOf(text)`: an actor's identity, read back from its stream's name, typed as its `persisted by`
+        // field is (a string, if it's an expression rather than a field).
+        var keyType = identity is NameExpressionSyntax { Identifier.Text: var field } &&
+                      actor.Parameters.FirstOrDefault(p => p.Name.Text == field) is { Type: { } declared }
+            ? hole[declared] : "string";
         var formatter = $"extend {type} {{\n" +
                         $"    /// How {actor.Name.Text}'s events are saved and read: with their versions, older ones upgraded.\n" +
-                        $"    static fn Format() => Piper.Runtime.PiperEventFormat<{type}> {{\n{Indent(format, "        ")}\n    }}\n}}\n";
+                        $"    static fn Format() => Piper.Runtime.PiperEventFormat<{type}> {{\n{Indent(format, "        ")}\n    }}\n" +
+                        $"    /// A {actor.Name.Text}'s identity, from its stream's name.\n" +
+                        $"    static fn KeyOf(text: string) => {keyType} = Piper.Runtime.PiperKeys.Parse<{keyType}>(text);\n}}\n";
         // Indented: a `fn` that starts a line is read as the next top-level declaration, not a local function.
         return ($"enum {type} {{\n{string.Join(",\n", variants)}\n}}\n" + pastEnum + formatter, Indent(setup, "    "));
     }

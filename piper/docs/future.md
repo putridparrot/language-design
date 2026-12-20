@@ -1538,9 +1538,11 @@ an option to read and write it.
 
 ### Projections, the read side: a design
 
-**Status:** step 1 is built: the runtime (Piper.Data's `PiperProjection`, see
-[plugins](plugins.md#projections-the-read-side)), with a database's `projections;` for its tables. Steps 2 and 3 are
-to come. Still to come from step 1: an index on the event table's `Saved` column, which reading a kind's events by
+**Status:** steps 1 and 2 are built (see [plugins](plugins.md#projections-the-read-side)): the runtime (Piper.Data's
+`PiperProjection`, with a database's `projections;` for its tables), and the `projection` declaration with its
+checks. Two changes from the design: a handler uses only its tables, reading as well as changing (one it read could
+hold something else by the time the view is rebuilt), and `CatchUp` and `Run` take a function making the database,
+as they open one for each batch. Step 3 is to come. Still to come from step 1: an index on the event table's `Saved` column, which reading a kind's events by
 time would use (a table made before has none, and Piper's own tables are made by `EnsureCreated`, so it needs a
 version of the event table, as the [versioning](#one-versioning-system-a-design) design leaves for later).
 
@@ -1577,7 +1579,7 @@ let low = await views.Levels.Where(l => l.onHand < 10).ToListAsync();
   - the actor is `persisted`, and the database has `projections;`;
   - each of the actor's events is handled or named in `ignore`, so an event added to the actor fails the build until
     every projection of it says what it does with it, and handling an event the actor doesn't have is an error;
-  - a handler changes only the tables in its `into` (`db.Levels`), so a rebuild can empty them and nothing is left
+  - a handler uses only the tables in its `into` (`db.Levels`), so a rebuild can empty them and nothing is left
     behind;
   - a handler can't read the clock, random numbers or new ids (as in a workflow, PIP0513): a rebuild would give
     other rows.
@@ -1601,7 +1603,7 @@ let low = await views.Levels.Where(l => l.onHand < 10).ToListAsync();
 - **Rebuilding:** a projection's `version`. When the running version is later than the one recorded, its runner
   empties its tables and reads every event from the start. Until it has caught up, `StockLevels.IsCaughtUp(views)`
   is false, which a `ready` check can wait on.
-- **Tests:** `await StockLevels.CatchUp(store, views)` applies everything saved so far, so a test sends the actor its
+- **Tests:** `await StockLevels.CatchUp(store, () => Views(options))` applies everything saved so far, so a test sends the actor its
   messages and checks the view straight after.
 - **Compatibility:** the actor's events' recorded shapes already cover a projection, and its tables are in the
   database's shape, so migrations cover them. A change to a table that needs its rows made again is a new `version`.
@@ -1624,7 +1626,7 @@ let low = await views.Levels.Where(l => l.onHand < 10).ToListAsync();
 1. ~~The runtime~~, done: `IEventStore`'s read since a time (the memory and database stores), `ProductEvent.Format`, and
    Piper.Data's projection runner (per-stream counts and the lease in `PiperProjections`, each batch one
    transaction, `CatchUp`, `IsCaughtUp`, rebuilding on a new version).
-2. The `projection` declaration, with its checks.
+2. ~~The `projection` declaration, with its checks~~, done.
 3. The `projections` clause in a server or host, and apps/stock using it: a page of products low on stock, read from
    the view rather than asking every actor.
 

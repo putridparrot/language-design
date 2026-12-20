@@ -10,6 +10,14 @@ namespace Piper.Runtime;
 public sealed class PiperDeterministicAttribute : Attribute;
 
 /// <summary>
+/// On a projection's handler (the data plugin's <c>projection</c> puts it there): run again on every event when its
+/// view is rebuilt, so it must apply each the same way. The compiler reports (PIP0513) what could differ: the clock,
+/// random numbers, new ids, flags, threads, and I/O other than its database, which it's there to change.
+/// </summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class PiperProjectedAttribute : Attribute;
+
+/// <summary>
 /// On a delegate parameter: the function given may have effects (read the clock, do I/O), as it's run once and its result
 /// recorded, not replayed: a workflow's activity. Code a <see cref="PiperDeterministicAttribute"/> function passes here
 /// isn't checked.

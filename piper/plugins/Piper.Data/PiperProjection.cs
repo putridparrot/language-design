@@ -58,6 +58,9 @@ public static class PiperProjections
         // Two runners applying a stream's events at once: the second's save fails, having applied nothing.
         streams.Property(s => s.Applied).IsConcurrencyToken();
     }
+
+    /// <summary>Deletes every row of a projection's table, for a rebuild: what a <c>projection</c>'s generated <c>Clear</c> calls for each of its tables.</summary>
+    public static Task<int> ClearAsync<T>(IQueryable<T> rows) => rows.ExecuteDeleteAsync();
 }
 
 /// <summary>

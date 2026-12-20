@@ -46,6 +46,13 @@ public sealed class DataPlugin : IPiperPlugin
                 ["idempotency"] = "A table of idempotent requests' keys and responses (`PiperIdempotency`), shared by every pod: register it for a server's `idempotent` endpoints with `singleton IIdempotencyStore = DatabaseIdempotency.Store(() => Db(options));`.",
             },
         },
+        new DeclarationKeyword("projection", ProjectionSyntax.Parse)
+        {
+            Description = "Applies a persisted actor's events to tables of a database (a view answering questions across every actor), each " +
+                          "once, in order for each actor, rebuilt for a new version: `StockLevels.CatchUp(store, open)`, `StockLevels.Run(store, open, stop)`.",
+            Snippet = "projection ${1:Levels} from ${2:Product} into ${3:Views}(${4:Table}) {\n\ton ${5:Event}(${6:field}) {\n\t\t$0\n\t}\n}",
+            Words = ProjectionSyntax.Words,
+        },
     ];
 
     /// <summary>
@@ -262,6 +269,7 @@ public sealed class DataPlugin : IPiperPlugin
     /// </summary>
     public void Analyze(PluginAnalysis analysis)
     {
+        ProjectionSyntax.Analyze(analysis);
         var shapes = new List<(DatabaseData, System.Text.Json.Nodes.JsonObject)>();
         foreach (var expansion in analysis.Expansions)
         {

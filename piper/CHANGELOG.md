@@ -7,7 +7,10 @@ What an existing program may notice:
 - New (data plugin): projections' runtime, Piper.Data's `PiperProjection` (a persisted actor's events applied to a
   view's tables, once each, rebuilt for a new version, one node at a time), and a database's `projections;` for its
   tables. `IEventStore` gains `ReadAfterAsync` (a kind's events in the order they were saved; a store of your own
-  that doesn't implement it can't be projected). The `projection` declaration is to come.
+  that doesn't implement it can't be projected). The `projection` declaration (`projection StockLevels from Product
+  into Views(Levels) { on Received(quantity) { … } ignore Released; }`) makes one, checked: every event handled or
+  ignored, only its own tables used, and nothing a rebuild would do differently (PIP0513, now also for a function
+  marked `[PiperProjected]`). A persisted actor's event type gains `KeyOf(text)`, its identity from a stream's name.
 - Changed (actor plugins): a persisted actor's event format is `{Actor}Event.Format()` (Piper.Runtime's
   `PiperEventFormat`), so an `upgrade` is written outside `Spawn` and can no longer use the actor's parameters.
   `DatabaseEventStore` stamps events with the runtime's clock (simulated in a simulation).

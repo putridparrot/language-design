@@ -113,12 +113,12 @@ public class ProjectionTests
         }
         """;
 
-    private static string Run(string main)
+    private static string Run(string main, string program = Stock)
     {
         var path = Path.Combine(Path.GetTempPath(), $"piper-projection-{Guid.NewGuid():N}.db");
         try
         {
-            var result = Compilation.Compile([new SourceText(Stock + main.Replace("$PATH", path.Replace("\\", "/")), "main.piper")],
+            var result = Compilation.Compile([new SourceText(program + main.Replace("$PATH", path.Replace("\\", "/")), "main.piper")],
                 new CompilationOptions { Plugins = Plugins.Value.Plugins, References = Plugins.Value.References });
             Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
             var run = Runner.Run(result.Files, references: result.References);
@@ -194,6 +194,122 @@ public class ProjectionTests
             }
             """);
         Assert.Equal("1 tea 1\n3 late 3, tea 1\n", output);
+    }
+
+    /// <summary>The declaration: its handlers by event, `key` typed as the actor's identity, an event ignored.</summary>
+    private const string Declared = """
+        using System;
+        using System.Linq;
+        using System.Threading.Tasks;
+        using Microsoft.EntityFrameworkCore;
+        using Piper.Runtime;
+
+        newtype Sku = string;
+
+        actor Product(sku: Sku) persisted by sku {
+            mut onHand = 0;
+            mut counted = 0;
+            event Received(quantity: int) { onHand += quantity; }
+            event Sold(quantity: int, price: decimal) { onHand -= quantity; }
+            event Counted() { counted += 1; }
+            on Receive(quantity: int) => int { emit Received(quantity); onHand }
+            on Sell(quantity: int) => int { emit Sold(quantity, 2.5m); onHand }
+            on Count() => int { emit Counted(); counted }
+        }
+
+        record Level(sku: Sku, onHand: int);
+        record Sale(id: int, sku: Sku, total: decimal);
+        record Note(id: int, text: string);
+
+        database Views {
+            table Levels: Level key sku;
+            table Sales: Sale key id;
+            table Notes: Note key id;
+            projections;
+        }
+
+        async fn Change(db: Views, sku: Sku, by: int) {
+            let found = await db.Levels.Where(l => l.sku == sku).FirstOrDefaultAsync();
+            if found is Some(level) {
+                db.Entry(level).CurrentValues.SetValues(Level(sku, level.onHand + by));
+            } else {
+                db.Levels.Add(Level(sku, by));
+            }
+        }
+
+        fn Levels(open: () => Views) => string {
+            using let db = open();
+            string.Join(", ", db.Levels.OrderBy(l => l.sku).ToList().Select(l => $"{l.sku} {l.onHand}"))
+        }
+
+        """;
+
+    [Fact]
+    public void A_projection_declaration_keeps_its_view()
+    {
+        var output = Run("""
+            projection StockLevels from Product into Views(Levels, Sales) {
+                on Received(quantity) { await Change(db, key, quantity); }
+                on Sold(quantity, price) {
+                    await Change(db, key, -quantity);
+                    db.Sales.Add(Sale(0, key, price * quantity));
+                }
+                ignore Counted;
+            }
+
+            async fn Main() {
+                let options = DbContextOptionsBuilder<Views>().UseSqlite("Data Source=$PATH;Pooling=False").Options;
+                fn Open() => Views = Views(options);
+                using let db = Open();
+                db.Database.EnsureCreated();
+                let store = MemoryEventStore();
+                let tea = Product.Spawn(store, Sku("tea"));
+                await tea.Receive(10);
+                await tea.Sell(4);
+                await tea.Count();
+                await Product.Spawn(store, Sku("coffee")).Receive(3);
+                PrintLine($"{await StockLevels.IsCaughtUp(db)} {await StockLevels.CatchUp(store, Open)} {await StockLevels.IsCaughtUp(db)}");
+                PrintLine(Levels(Open));
+                PrintLine(string.Join(", ", db.Sales.ToList().Select(s => $"{s.sku} {s.total}")));
+            }
+            """, Declared);
+        Assert.Equal("False 4 True\ncoffee 3, tea 6\ntea 10.0\n", output);
+    }
+
+    [Fact]
+    public void A_projection_is_checked_against_its_actor_and_database()
+    {
+        var program = Declared.Replace("projections;", "") + """
+            actor Clock(id: string) { on Tick() { } }
+
+            projection Careless from Product into Views(Levels, Missing) {
+                on Received(quantity) {
+                    await Change(db, key, quantity);
+                    db.Notes.Add(Note(0, $"{DateTime.UtcNow}"));
+                }
+                on Returned(quantity) { }
+                ignore Gone;
+            }
+
+            projection Timeless from Clock into Views(Notes) {
+                ignore Tick;
+            }
+
+            fn Main() {}
+            """;
+        var result = Compilation.Compile([new SourceText(program, "main.piper")],
+            new CompilationOptions { Plugins = Plugins.Value.Plugins, References = Plugins.Value.References });
+        var messages = result.Diagnostics.Select(d => $"{d.Code} {d.Message}").ToList();
+        string Find(string text) => Assert.Single(messages, m => m.Contains(text));
+
+        Find("Careless doesn't say what it does with Product's events Sold and Counted: handle each (`on Sold(…) { … }`), or name it in `ignore Sold;`");
+        Find("Product has no event Returned: its events are Received, Sold, Counted.");
+        Find("Product has no event Gone");
+        Find("Views has no table Missing.");
+        Find("Careless keeps how far it has read in Views, which needs Piper's tables for it: add `projections;` to `database Views`.");
+        Find("Careless uses only its own tables (Levels, Missing): a rebuild empties and makes those again, but Notes would keep");
+        Assert.StartsWith("PIP0513 Careless must do the same every time its view is rebuilt, but it reads the clock", Find("reads the clock"));
+        Find("Timeless reads Clock's events, but Clock isn't a persisted actor");
     }
 
     [Fact]

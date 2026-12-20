@@ -46,7 +46,52 @@ public sealed partial class Binder
                     _diagnostics.ReportNotDeterministic(span, name, path, why);
             });
         }
+        // A projection's handler: run again on every event when its view is rebuilt.
+        foreach (var root in all.Where(f => f.Symbol.Attributes.Any(a => a.Type is ClrTypeSymbol { Type: var attribute } && attribute == typeof(Piper.Runtime.PiperProjectedAttribute))))
+        {
+            var name = root.Symbol is MethodSymbol { ContainingType: var type } ? type.Name : root.Symbol.Name;
+            Reach(root, bodies, effectsAllowed: false, Unrepeatable, (span, path, why) =>
+            {
+                if (reported.Add((_diagnostics.CurrentSource, span.Start)))
+                    _diagnostics.ReportNotDeterministic(span, name, path, why, "its view is rebuilt");
+            });
+        }
     }
+
+    /// <summary>
+    /// Why a projection's handler could apply an event differently when its view is rebuilt, and what to do instead;
+    /// null if it can't. Its database is what it changes, so that's allowed; other I/O isn't.
+    /// </summary>
+    private static string? Unrepeatable(BoundNode node) => Member(node) switch
+    {
+        null => null,
+        (_, "System.DateTime" or "System.DateTimeOffset", "Now" or "UtcNow" or "Today") or
+        (_, "System.Diagnostics.Stopwatch", _) or (_, "System.Environment", "TickCount" or "TickCount64") or (_, "System.TimeProvider", _) =>
+            "it reads the clock, which is later when the view is rebuilt; put the time in the event, and use that",
+        (_, "System.Random", _) =>
+            "random numbers differ when the view is rebuilt; put what was chosen in the event",
+        (_, "System.Guid", "NewGuid" or "CreateVersion7") =>
+            "a new id differs when the view is rebuilt; put the id in the event, or make the row's key from the event's",
+        ({ DeclaringType: { } type }, _, "IsOn" or "Variant") when IsFeatureFlags(type) =>
+            "a feature flag can change before the view is rebuilt; put what it decided in the event",
+        (_, "System.Threading.Tasks.Task", "Delay") or (_, "System.Threading.Thread", "Sleep") =>
+            "it waits, which holds up every event after it; a projection applies events as they come",
+        (_, "System.Threading.Tasks.Task", "Run" or "WaitAll" or "WaitAny" or "Wait") or (_, "System.Threading.Thread", _) or
+        (_, "System.Threading.ThreadPool", _) or (_, "System.Threading.Tasks.Parallel", _) or (_, "System.Threading.Tasks.TaskFactory", _) or
+        (_, "System.Threading.Timer" or "System.Timers.Timer", _) =>
+            "it runs work outside the projection's transaction, which its batch can't take back if it fails",
+        (_, "System.Threading.Tasks.Task`1", "Result") or (_, "System.Runtime.CompilerServices.TaskAwaiter" or "System.Runtime.CompilerServices.TaskAwaiter`1", "GetResult") =>
+            "it blocks, rather than awaiting; `await` it",
+        (_, "System.Environment", "GetEnvironmentVariable" or "GetEnvironmentVariables") =>
+            "the environment can change before the view is rebuilt; put what's needed in the event",
+        (_, var type, _) when IsInputOutput(type) && !IsDatabase(type) =>
+            "it does I/O beyond its database, whose result can differ when the view is rebuilt, and which its transaction can't take back",
+        _ => null,
+    };
+
+    /// <summary>EF Core and ADO.NET: a projection's own database.</summary>
+    private static bool IsDatabase(string type) =>
+        type.StartsWith("Microsoft.EntityFrameworkCore.", StringComparison.Ordinal) || type.StartsWith("Microsoft.Data.", StringComparison.Ordinal);
 
     private static Dictionary<object, BoundFunction> Bodies(IEnumerable<BoundFunction> functions)
     {
