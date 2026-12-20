@@ -67,6 +67,49 @@ public class TelemetryPluginTests
         Assert.Equal(2, run.Results.Length);
     }
 
+    /// <summary>Kubernetes asks for health and readiness every few seconds: those requests aren't traced, others are.</summary>
+    [Fact]
+    public void Health_probes_are_left_out_of_traces()
+    {
+        var result = Compile("""
+            using System.Collections.Concurrent;
+            using System.Threading.Tasks;
+            using System.Diagnostics;
+            using OpenTelemetry;
+            using OpenTelemetry.Trace;
+            using Piper.Web;
+
+            class Seen: BaseProcessor<Activity> {
+                public let paths = ConcurrentQueue<string>();
+                override fn OnEnd(data: Activity) {
+                    if data.Recorded { paths.Enqueue(data.DisplayName); }
+                }
+            }
+
+            endpoints Api { get "/orders" () => "orders"; }
+            server Shop { logging off; health "/healthz" ready "/ready"; endpoints Api; }
+
+            fn Main() {}
+
+            async test "a probe isn't traced, a request is" {
+                let seen = Seen();
+                using let tracing = Sdk.CreateTracerProviderBuilder().AddAspNetCoreInstrumentation().AddProcessor(seen).Build();
+                using let site = await TestClient.Start(() => Shop());
+                await site.GetStringAsync("/healthz");
+                await site.GetStringAsync("/ready");
+                AssertEqual("orders", await site.GetStringAsync("/orders"));
+                // A request's span ends just after its response is sent.
+                for _ in 0..<50 { if seen.paths.Count > 0 { break; } await Task.Delay(20); }
+                AssertEqual("GET /orders", string.Join(", ", seen.paths));
+            }
+            """, tests: true);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        var run = Runner.RunTests(result.Files, references: result.References);
+        Assert.Empty(run.Errors);
+        Assert.True(run.Results.All(r => r.Passed), string.Join("\n", run.Results.Select(r => $"{r.Name}: {r.Failure}")));
+        Assert.Single(run.Results);
+    }
+
     [Fact]
     public void A_host_can_export_telemetry_too()
     {

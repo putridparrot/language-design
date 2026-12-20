@@ -148,11 +148,35 @@ public static class PiperHealth
         if (ready is null)
         {
             // One path serves as both probes, so it mustn't fail while starting or draining: liveness would restart it.
-            app.MapHealthChecks(health, new HealthCheckOptions { Predicate = registration => !registration.Tags.Contains(LifecycleTag) });
+            Quiet(app.MapHealthChecks(health, new HealthCheckOptions { Predicate = registration => !registration.Tags.Contains(LifecycleTag) }));
             return;
         }
-        app.MapHealthChecks(health, new HealthCheckOptions { Predicate = _ => false });
-        app.MapHealthChecks(ready, new HealthCheckOptions { Predicate = registration => registration.Tags.Contains(ReadyTag) });
+        Quiet(app.MapHealthChecks(health, new HealthCheckOptions { Predicate = _ => false }));
+        Quiet(app.MapHealthChecks(ready, new HealthCheckOptions { Predicate = registration => registration.Tags.Contains(ReadyTag) }));
+    }
+
+    /// <summary>
+    /// Leaves a probe out of traces and ASP.NET Core's request metrics: Kubernetes asks every few seconds, which would
+    /// bury the requests that matter and skew their times. Its request's span is marked not recorded, as a sampler that
+    /// dropped it would, so OpenTelemetry (the telemetry plugin's, or any) exports neither it nor anything under it,
+    /// such as a check's own calls.
+    /// </summary>
+    private static void Quiet(IEndpointConventionBuilder endpoint)
+    {
+        endpoint.DisableHttpMetrics();
+        endpoint.Add(builder =>
+        {
+            var inner = builder.RequestDelegate!;
+            builder.RequestDelegate = context =>
+            {
+                if (context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpActivityFeature>()?.Activity is { } activity)
+                {
+                    activity.IsAllDataRequested = false;
+                    activity.ActivityTraceFlags &= ~System.Diagnostics.ActivityTraceFlags.Recorded;
+                }
+                return inner(context);
+            };
+        });
     }
 
     private sealed class LifecycleCheck(IServiceProvider services) : IHealthCheck

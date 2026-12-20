@@ -4,6 +4,9 @@
 
 What an existing program may notice:
 
+- Changed (web plugin): a server's `health` and `ready` probes are no longer traced, or counted in ASP.NET Core's
+  request metrics (`http.server.request.duration`), with `telemetry;` or any OpenTelemetry setup. Kubernetes calls
+  them every few seconds, which buried the requests that matter.
 - New: error sets across several types. A function whose body fails in several ways (`Err(StockError.…)` and a `?` on
   a payment) now gets the set `StockError | PaymentError.Declined` for its `_`, where it was an error; a set can be
   written out too (`Result<int, ParseError | string>`). A `match` handles each member: its variants, bare where only

@@ -1202,7 +1202,9 @@ finishing it), container publishing, and hosted workers; and of actor clustering
    - mailbox depth, and spans for sends too (Producer and Client), so a tell that's
      lost still shows;
    - a grid chunk as a trace of its own, from the coordinator lending it to the worker's result, with links between them;
-   - leaving health probes (`/healthz`, `/ready`) out of the traces, which Kubernetes calls every few seconds;
+   - ~~leaving health probes (`/healthz`, `/ready`) out of the traces~~, done: a server's `health` and `ready`
+     endpoints mark their requests' spans not recorded, and leave ASP.NET Core's request metrics, so it works with any
+     OpenTelemetry setup, not only `telemetry;`'s;
    - ~~`log.Info($"…")` as structured logs with named fields~~, done (see structured logging, below).
 3. **Actors that keep their state** (event sourcing). Both apps lose their state when a pod restarts: stock's counts,
    grid's jobs. Actors' handlers already take commands, so an actor could declare its events, save each as it's handled,

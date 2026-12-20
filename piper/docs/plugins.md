@@ -1036,7 +1036,9 @@ async fn Main() => Task = await TrackerServer(Load(), SystemClock()).RunAsync();
   liveness, healthy while the app runs (so Kubernetes doesn't restart it because a database is down), and `ready`
   runs the checks (so it's sent no requests until they pass). A check is a handler whose parameters are services,
   resolved from a scope of their own: healthy when it gives `true` (or a `HealthCheckResult` saying so), unhealthy
-  when it gives `false` or throws. They answer 200 `Healthy` or 503 `Unhealthy`.
+  when it gives `false` or throws. They answer 200 `Healthy` or 503 `Unhealthy`. Probes are left out of traces and
+  of ASP.NET Core's request metrics, as Kubernetes asks every few seconds: their requests' spans aren't recorded, so
+  no OpenTelemetry setup exports them, or a check's own calls.
 - **`starting`:** a handler whose parameters are services (a `CancellationToken` is cancelled if it's asked to stop
   meanwhile), run once the app is listening, in the order written: migrating a database, warming a cache. Until they've
   all finished, `ready` answers 503 and workers wait, while liveness passes, so Kubernetes neither restarts the pod nor
@@ -1381,7 +1383,8 @@ server StockServer(shards: Shards, url: string) {
 - **What's in it:**
   - Traces: ASP.NET Core's requests (`POST /stock/{sku}/receive`, with the route and status), HttpClient's calls, and
     Piper's own sources (`Piper.*`): [remote actors' handlers](#actor-across-processes-and-machines), each continuing
-    the trace that sent it. So one request is one trace, through HTTP, node A, and the actor on node B.
+    the trace that sent it. So one request is one trace, through HTTP, node A, and the actor on node B. Not the
+    `health` and `ready` probes, which Kubernetes calls every few seconds.
   - Metrics: ASP.NET Core's, Kestrel's, HttpClient's, .NET's runtime (memory, GC, threads) and Piper's
     (`piper.actor.handler.duration`).
   - Logs: whatever is written through `ILogger`, each line with its trace.
