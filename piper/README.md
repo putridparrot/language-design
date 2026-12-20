@@ -46,6 +46,7 @@ piper build api/ --publish    # compile for a container: bin/publish, with a Doc
 piper test src/               # run the program's test blocks (--filter picks some by name)
 piper build src/ --accept-breaking   # record an api's shape over a deliberate breaking change (see docs/plugins.md)
 piper check app --since v1.4  # what this release changes in its apis, messages, workflows and databases; fails on a break
+piper doc app                 # write the program's public API as Markdown pages in app/docs/api (--all for everything)
 piper emit hello.piper        # print the C#
 piper fmt src/                # lay out .piper files as Piper is written (--check lists them, failing if any would change)
 piper package add Dapper      # add a NuGet package's newest stable version to piper.json (--version, --prerelease, a folder)

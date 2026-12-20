@@ -206,7 +206,7 @@ generic call `a<b, c>(d)`, as in C#.
 - **Identifiers:** ASCII letters, digits and `_`, not starting with a digit.
 - **Reserved words:** `requires` is a keyword only after a signature, but can't be a name anywhere. `const operator test where type newtype impl module import self base public internal protected sealed abstract override virtual class struct interface` aren't keywords yet but may become ones, so they can't be used as names (of variables, parameters, fields, functions or types). `class`, `abstract`, `sealed`, `virtual`, `override`, `protected` and `base` are used by [classes](#classes), `type` by [type aliases](#type-aliases), `newtype` by [newtypes](#newtypes), `const` by [constants](#constants), and `struct` by [record structs](#types), and still can't be names. `lock`, `event`, `params`, `typeof` and `nameof` are keywords only where they start their constructs, so they can be names elsewhere. `prop`, `get`, `set`, `init` and `value` are keywords only where properties use them, and `not` and `and` only in [patterns](#pattern-matching) (`not` before a pattern, `and` after one), so they can be names elsewhere. They can still follow a dot, to reach a .NET member of that name.
 - **Keywords:** `fn let mut if else while for in return break continue record enum match trait extend static this null is namespace using private try catch finally defer throw out true false`; `async`, `await`, `yield` and `ref`, which are contextual as in C# (still usable as names); and the builtin type names `int long double bool string char object byte sbyte short ushort uint ulong float decimal unit`.
-- **Comments:** `// line` and `/* block */`. Block comments nest. `///` lines directly above a declaration, method, parameter, field or enum variant are its documentation: the editor shows it, and the generated C# carries it as XML documentation (`piper build --exe` and `--library` also write the `.xml` file).
+- **Comments:** `// line` and `/* block */`. Block comments nest. `///` lines directly above a declaration, method, parameter, field or enum variant are its documentation: the editor shows it, and the generated C# carries it as XML documentation (`piper build --exe` and `--library` also write the `.xml` file), and `piper doc` writes it into the program's API pages (see [API documentation](#api-documentation-piper-doc)).
 - **Integers:** `42`, `1_000_000`, `0xFF`, `0b1010`. Suffixes as in C#: `L` long (`3_000_000_000L`), `U` uint (or ulong if it doesn't fit), `UL` ulong. An unsuffixed literal must fit in int (C# would make a larger one a uint or long; Piper asks for the suffix); as in C#, `-2147483648` and `-9223372036854775808L` are allowed too.
 - **Doubles:** `1.5`, `2e3`, `2.5E-1`. A digit is required after the `.`, so `0..10` is a range. Suffixes `F` (float), `D` (double) and `M` (decimal) work on any decimal number: `1.5f`, `19.99m`, `2m`.
 - **Durations:** `500ms`, `30s`, `1.5s`, `5min`, `2h`, `1day`, `7days` are `TimeSpan`s (see [Durations](#durations)).
@@ -2524,6 +2524,32 @@ FAIL no update is lost
   (500), and `nearParting` how near the run without a choice must be to show its next notable line (1s). A setting it
   doesn't know is an error (PIP0520), as is one given twice (PIP0521), and `runs` beside `for` (PIP0522): there the
   property's own `runs` says how many.
+
+### API documentation: `piper doc`
+
+`piper doc <folder>` writes the program's API as Markdown pages, in Piper's terms: types as Piper spells them
+(`string?`, `Result<Order, OrderError>`), with their `///` comments. It writes them to `<folder>/docs/api` (`-o` picks
+another folder):
+
+```text
+piper doc samples/library --all
+Wrote 3 pages to samples/library/docs/api, documenting 14 declarations.
+```
+
+- **Pages:** `index.md` lists the namespaces and holds the global namespace's declarations. Every other namespace has a
+  page of its own, `Library.Catalogue.md`, with sections for its types, functions, constants and extensions.
+- **Each declaration** has a heading, its signature, then its `///` comment. Records list their fields, enums their
+  variants and traits their methods, each with its comment. A record's, function's and class's `requires` are part of
+  its signature. A type lists the traits it implements and the methods its `extend` blocks add.
+- **Classes** show what code outside them can use: their constructors, public fields and properties, indexers, events
+  and methods (protected ones marked).
+- **Extensions:** what a `public extend` adds to a builtin, .NET or runtime type (`extend string`), under that type.
+- **Links:** a signature that names a documented type links to it, on its own page or another.
+- **Examples:** a code fence in a `///` comment that names no language is Piper (and a [doc test](#doc-tests)).
+- **What's included:** only `public` declarations, the API code using the library sees. `--all` documents everything
+  else too, for a program's own team, and marks what's private to its file. Tests, `Main`, what plugins generate, and
+  a shared project's declarations are never included.
+- **Errors:** a program with errors isn't documented; `piper doc` lists them and fails.
 
 ### Builtins
 

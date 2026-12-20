@@ -4,6 +4,10 @@
 
 What an existing program may notice:
 
+- New: `piper doc <folder> [-o <dir>] [--all]` writes the program's API as Markdown, in Piper's terms: `index.md` and a
+  page per namespace, with each type's, function's, constant's and extension's signature and `///` comment. Records'
+  fields, enums' variants and traits' methods are listed with theirs, and a signature that names a documented type
+  links to it. Only `public` declarations by default; `--all` documents the rest too, marking what's private.
 - New: distributed locks, Piper.Runtime's `IDistributedLocks` (`await using let held = await locks.Lock("nightly-report",
   30s);`, `TryLock`), chosen by `Locks:Provider`: `memory` locally, and with the data plugin `sqlite`, `postgres` and
   `sqlserver` (a `PiperLocks` table). A `HeldLock` is renewed while held, and has a fencing `Token` and a `Lost`
