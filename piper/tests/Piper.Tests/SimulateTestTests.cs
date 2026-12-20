@@ -41,7 +41,9 @@ public class SimulateTestTests
                 AssertEqual(TimeSpan.FromMinutes(5), PiperSimulation.Running.Elapsed);
             }
 
-            fn Choices() => string = $"{Guid.NewGuid()} {Random().Next(1000)} {Random.Shared.Next(1000)}";
+            newtype Ref = Guid;
+
+            fn Choices() => string = $"{Guid.NewGuid()} {Random().Next(1000)} {Random.Shared.Next(1000)} {Ref.New()} {Guid.CreateVersion7()}";
 
             test "a seed's choices repeat" {
                 let first = PiperSimulation.Run(5, (s: PiperSimulation) => Task.FromResult(Choices()));

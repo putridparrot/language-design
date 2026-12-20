@@ -117,6 +117,36 @@ public class GenericNewtypeTests
     }
 
     [Fact]
+    public void A_newtype_of_a_guid_makes_new_time_ordered_ids()
+    {
+        var output = Run("""
+            using System;
+            using System.Threading;
+
+            record Order(total: decimal);
+            newtype OrderRef = Guid;
+            newtype Id<T> = Guid;
+            newtype Fixed = Guid;
+
+            extend Fixed {
+                static fn New() => Fixed = Fixed(Guid.Empty);
+            }
+
+            fn Main() {
+                let first = OrderRef.New();
+                Thread.Sleep(2);
+                let second = OrderRef.New();
+                PrintLine($"{first != second} {first.value.Version} {first < second}");
+                PrintLine(OrderRef.Parse($"{first}") == Some(first));
+                let order = Id<Order>.New();
+                PrintLine($"{order.value.Version} {order.value != Guid.Empty}");
+                PrintLine(Fixed.New());
+            }
+            """);
+        Assert.Equal("True 7 True\nTrue\n7 True\n00000000-0000-0000-0000-000000000000\n", output);
+    }
+
+    [Fact]
     public void Ids_of_different_types_cant_be_mixed_up()
     {
         var result = Compilation.Compile("""

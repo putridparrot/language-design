@@ -92,6 +92,17 @@ public sealed partial class Binder
                 };
                 if (callee is not null && Body(callee) is { } body)
                 {
+                    // One the compiler made (a newtype's `New`) has no code of its own to point at: what's in it is at the call.
+                    if (MadeByTheCompiler(callee) && node.SourceSpan is { } at)
+                    {
+                        if (BoundTreeWalker.DescendantsAndSelf(body.Body).Select(problem).FirstOrDefault(w => w is not null) is { } inside)
+                        {
+                            if (function.Symbol.DeclaringFile is not null)
+                                InFile(FileOf(function.Symbol));
+                            report(at, path, inside);
+                        }
+                        continue;
+                    }
                     pending.Enqueue((body, path.Length == 0 ? callee.Name : $"{path} → {callee.Name}"));
                     continue;
                 }
@@ -103,6 +114,11 @@ public sealed partial class Binder
             }
         }
     }
+
+    /// <summary>A member the compiler wrote for a type, placed at the type's name: a newtype's <c>Parse</c> or <c>New</c>.</summary>
+    private static bool MadeByTheCompiler(FunctionSymbol function) =>
+        function is MethodSymbol { ContainingType: RecordSymbol { IsNewtype: true } record } &&
+        function.Declaration is { } declaration && declaration.Span.Start == record.Declaration.Name.Span.Start;
 
     /// <summary>The nodes inside arguments given to <c>[PiperEffects]</c> parameters (activities): free to have effects.</summary>
     private static HashSet<BoundNode> Effects(List<BoundNode> nodes)

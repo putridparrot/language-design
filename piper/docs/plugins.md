@@ -1880,8 +1880,8 @@ await cluster.CalmAsync();               // no more; heal, restart every node th
   between each two nodes unless `NetworkFaults` says they may overtake, and may duplicate frames for protocols that
   must cope with networks that do. `SimulatedCluster` is `PiperCluster` in a simulation; a single node is
   `PiperNode.StartAsync(SimulatedNetwork(sim).Transport())`.
-- **The program's own code:** the compiler routes its `DateTime.Now`, `Task.Delay`, `Task.Run`, `Random()` and
-  `Guid.NewGuid()` through the runtime too, so they're simulated (see [simulated tests](language.md#simulated-tests)).
+- **The program's own code:** the compiler routes its `DateTime.Now`, `Task.Delay`, `Task.Run`, `Random()`,
+  `Guid.NewGuid()` and `Guid.CreateVersion7()` through the runtime too, so they're simulated (see [simulated tests](language.md#simulated-tests)).
   What isn't (`Thread.Sleep`, blocking waits, real threads and timers) is a warning, PIP0512, where a simulated test
   reaches it; real I/O and a library's own threads still run, but outside the simulation's choices, so runs may
   differ, and the timeline says when work came from outside.

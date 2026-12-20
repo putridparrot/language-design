@@ -7,7 +7,7 @@ namespace Piper.Binding;
 /// <summary>
 /// Newtypes, <c>newtype IssueId = int;</c>: a record struct with one field, <c>value</c>, that can't be mixed up with
 /// another over the same type. The parser makes the record; here it's given <c>Parse</c>, as an enum is, so it can be
-/// read from text as its value can. (The emitter adds the rest: printing, sorting, formatting and JSON as its value,
+/// read from text as its value can, and, over a <c>Guid</c>, <c>New</c>, making a new one. (The emitter adds the rest: printing, sorting, formatting and JSON as its value,
 /// and the <c>TryParse</c> ASP.NET Core binds route and query values with, which calls <c>Parse</c>.)
 /// </summary>
 public sealed partial class Binder
@@ -36,6 +36,31 @@ public sealed partial class Binder
             // Placed at the newtype's name, so an error in it points there.
             var syntax = (ExtendDeclarationSyntax)new SyntaxTemplate(record.Declaration.Name.Span)
                 .Declarations($"extend {record.Name} {{\nstatic fn Parse(text: string) => {name}? {{\n{parse}\n{make}\n}}\n}}")
+                .Single();
+            methods.AddRange(BindExtendMethods(new ExtendInfo(syntax, file, record, TypeParameterScope(record, file), [])));
+        }
+        return methods;
+    }
+
+    /// <summary>
+    /// <c>static fn New() => OrderId</c> for each newtype of a <c>Guid</c>, unless it declares its own: a new id, made
+    /// where it's needed (a client, an actor, a test) rather than by the database. It's time-ordered (a version 7 UUID,
+    /// <c>Guid.CreateVersion7()</c>), so ids made later sort later and a database's index over them stays in order. In a
+    /// simulation it's the run's own, repeating by seed; in a workflow it's an error outside an activity, as a new GUID
+    /// is (record one with <c>flow.NewGuid()</c>).
+    /// </summary>
+    private IEnumerable<FunctionInfo> BindNewtypeMakers(IEnumerable<TypeSymbol> types)
+    {
+        var methods = new List<FunctionInfo>();
+        foreach (var record in types.OfType<RecordSymbol>().Where(r => r.IsNewtype && r.Fields.Length == 1))
+        {
+            if (record.Methods.Any(m => m.Name == "New") || record.Fields[0].Type is not ClrTypeSymbol { IsArray: false, Type.FullName: "System.Guid" })
+                continue;
+            var name = record.TypeParameters.IsEmpty ? record.Name : $"{record.Name}<{string.Join(", ", record.TypeParameters.Select(p => p.Name))}>";
+            var file = FileOf(record);
+            InFile(file);
+            var syntax = (ExtendDeclarationSyntax)new SyntaxTemplate(record.Declaration.Name.Span)
+                .Declarations($"extend {record.Name} {{\nstatic fn New() => {name} {{\nreturn {name}(System.Guid.CreateVersion7());\n}}\n}}")
                 .Single();
             methods.AddRange(BindExtendMethods(new ExtendInfo(syntax, file, record, TypeParameterScope(record, file), [])));
         }

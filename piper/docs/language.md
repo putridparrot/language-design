@@ -1602,6 +1602,20 @@ let n: int = IssueId(5);      // error: write IssueId(5).value
     can take `(id: IssueId)` from `/issues/{id:int}`.
   - **Databases:** the [data plugin](plugins.md) stores it as its value (an `IssueId` column is an int column, an
     optional one nullable), and numbers new rows for a key that's a newtype of `int` or `long`, as for an `int` key.
+    A key that's a newtype of a `Guid` is stored as the program made it (see below).
+- **New ids:** a newtype of a `Guid` has `New()`, making a new one: `OrderId.New()`. It's time-ordered (a version 7
+  UUID, `Guid.CreateVersion7()`), so ids made later sort later and an index over them stays in order, and it can be
+  made anywhere (a client, an actor, another node) before anything is saved, as an event sent through an outbox needs.
+  A newtype can declare its own `New` instead. In a [simulated test](#simulated-tests) the id is the run's own, repeating by
+  seed; in a workflow it's an error outside an `activity`, as any new id is (`OrderId(await flow.NewGuid())` records
+  one).
+
+  ```piper
+  newtype OrderId = Guid;
+  record Order(id: OrderId, customer: string);
+
+  let order = Order(OrderId.New(), "ada");     // its id before it's stored
+  ```
 - **Defaults:** like any record struct, an array of newtypes can be made empty (`IssueId[3]`) only when the value's
   default is a value: so `Email[3]` is an error, as its strings would be null.
 - **Type parameters:** `newtype Id<T> = Guid;` is a phantom-typed id: `T` isn't in the value, only in the type, so
@@ -2458,8 +2472,8 @@ FAIL no update is lost
   message shows that message, `LOST`, in its timeline. Shrinking is part of the run, so `--seed` repeats it too.
 
 - **What's simulated:** the compiler routes a program's own `DateTime.Now`, `UtcNow` and `Today`,
-  `DateTimeOffset.Now` and `UtcNow`, `Task.Delay`, `Task.Run`, `Random()`, `Random.Shared`, `Guid.NewGuid()` and
-  `Stopwatch.GetTimestamp` / `GetElapsedTime` through Piper.Runtime (`PiperRouting`). In every build, so code is
+  `DateTimeOffset.Now` and `UtcNow`, `Task.Delay`, `Task.Run`, `Random()`, `Random.Shared`, `Guid.NewGuid()`,
+  `Guid.CreateVersion7()` (and so a newtype's `New()`, simulated at the simulated time) and `Stopwatch.GetTimestamp` / `GetElapsedTime` through Piper.Runtime (`PiperRouting`). In every build, so code is
   simulated as written; outside a simulation each does just what .NET's does. Piper's runtime libraries are simulated
   too: actors, clusters and their network (see the [remote actors plugin](plugins.md#simulating-a-cluster-every-run-repeatable-many-runs-in-seconds)),
   and the failure policies.

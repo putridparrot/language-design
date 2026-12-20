@@ -1408,10 +1408,12 @@ More, around the services themselves:
     headers;
   - `"projects"` in a Piper.Build project (MSBuild), which compiles only its own folder's files today;
   - between services: a client for another team's API from its OpenAPI document, checked the same way.
-- **Ids made anywhere** (`newtype OrderId = Guid`, as UUIDv7). The tracker's ids are numbered by the database, so an
-  issue has none until it's saved; with messaging and an outbox, an event needs one first. Time-ordered GUIDs
-  (`Guid.CreateVersion7()`, in .NET) index well and are made on any node. With newtypes this is small: a standard way
-  to declare such an id and make a new one, which the data plugin stores.
+- ~~**Ids made anywhere**~~, done (see [Newtypes](language.md#newtypes)): every newtype of a `Guid` has
+  `New()`, a time-ordered id (UUIDv7, `Guid.CreateVersion7()`), so `newtype OrderId = Guid;` and
+  `OrderId.New()` make one on any node, before it's saved; the data plugin stores it as made. In a simulation it
+  repeats by seed (`Guid.CreateVersion7` is routed as `Guid.NewGuid` is), and in a workflow it's PIP0513 at the call,
+  outside an activity (`OrderId(await flow.NewGuid())` records one). The tracker's ids stay numbered by the database;
+  moving them is a data migration, not a language change.
 - ~~**Secrets that can't leak**~~, done (see [Secrets](language.md#secrets)): `Secret<T>` prints and serializes as
   `***`, the compiler refuses one in a string's hole (PIP0407), `.Reveal()` is the one way to its value, and a
   `config` field can be `secret`; apps/tracker's webhook URL is one. Where secrets come from is any configuration

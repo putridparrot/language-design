@@ -66,6 +66,22 @@ public static class PiperRouting
         bytes[8] = (byte)((bytes[8] & 0x3F) | 0x80);
         return new Guid(bytes);
     }
+    public static Guid CreateVersion7() =>
+        PiperRuntime.Current.IsSimulated ? CreateVersion7(PiperRuntime.Current.Time.GetUtcNow()) : Guid.CreateVersion7();
+    // The time given, and the rest, in a simulation, the run's random numbers.
+    public static Guid CreateVersion7(DateTimeOffset timestamp)
+    {
+        if (!PiperRuntime.Current.IsSimulated)
+            return Guid.CreateVersion7(timestamp);
+        Span<byte> bytes = stackalloc byte[16];
+        PiperRuntime.Current.Random.NextBytes(bytes);
+        var milliseconds = timestamp.ToUnixTimeMilliseconds();
+        for (var i = 0; i < 6; i++)
+            bytes[i] = (byte)(milliseconds >> (8 * (5 - i)));   // 48 bits of Unix milliseconds, big-endian
+        bytes[6] = (byte)((bytes[6] & 0x0F) | 0x70);           // version 7
+        bytes[8] = (byte)((bytes[8] & 0x3F) | 0x80);
+        return new Guid(bytes, bigEndian: true);
+    }
 
     // Stopwatch's timestamps
     public static long GetTimestamp() => PiperRuntime.Current.Time.GetTimestamp();
@@ -86,6 +102,7 @@ public static class PiperRouting
         [(typeof(Random), nameof(Random.Shared))] = nameof(RandomShared),
         [(typeof(Random), ".ctor")] = nameof(NewRandom),
         [(typeof(Guid), nameof(Guid.NewGuid))] = nameof(NewGuid),
+        [(typeof(Guid), nameof(Guid.CreateVersion7))] = nameof(CreateVersion7),
         [(typeof(Stopwatch), nameof(Stopwatch.GetTimestamp))] = nameof(GetTimestamp),
         [(typeof(Stopwatch), nameof(Stopwatch.GetElapsedTime))] = nameof(GetElapsedTime),
     };

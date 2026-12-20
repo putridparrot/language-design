@@ -4,6 +4,9 @@
 
 What an existing program may notice:
 
+- New: a newtype of a `Guid` has `New()`, a new time-ordered id (`OrderId.New()`, a version 7 UUID), unless it
+  declares its own `New`; the data plugin stores a key of one as it was made. `Guid.CreateVersion7()` is routed
+  through Piper.Runtime as `Guid.NewGuid()` is, so in a simulation it's at the simulated time and repeats by seed.
 - Changed (remote actors plugin): a tell to an actor in a cluster isn't lost as the actor moves. One reaching a node
   that isn't the owner is passed on (with a `piper-hops` header); one whose actor can't start yet is held, for up to
   `ClusterOptions.HoldTells` (30 seconds, a new optional parameter); and those in a moving actor's mailbox go with it.

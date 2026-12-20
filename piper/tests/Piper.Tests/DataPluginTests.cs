@@ -260,6 +260,46 @@ public class DataPluginTests
     }
 
     [Fact]
+    public void Ids_made_by_the_program_are_stored_as_they_were_made()
+    {
+        var output = Run("""
+            using System;
+            using System.Linq;
+            using System.Threading.Tasks;
+            using Microsoft.EntityFrameworkCore;
+
+            newtype Id<T> = Guid;
+            newtype LineRef = Guid;
+
+            record Order(id: Id<Order>, customer: string);
+            record Line(id: LineRef, order: Id<Order>, item: string);
+
+            database Shop {
+                table Orders: Order key id;
+                table Lines: Line key id index order;
+            }
+
+            async fn Main() {
+                using let shop = Shop(DbContextOptionsBuilder<Shop>().UseSqlite("Data Source=:memory:").Options);
+                await shop.Database.OpenConnectionAsync();
+                await shop.Database.EnsureCreatedAsync();
+                let order = Order(Id<Order>.New(), "ada");      // made here, before it's stored
+                let line = Line(LineRef.New(), order.id, "lamp");
+                shop.Orders.Add(order);
+                shop.Lines.Add(line);
+                await shop.SaveChangesAsync();
+                shop.ChangeTracker.Clear();
+
+                let found = await shop.Orders.SingleAsync();
+                let lines = await shop.Lines.Where(l => l.order == order.id).ToListAsync();
+                PrintLine($"{found.id == order.id} {lines.Single().id == line.id}");
+                PrintLine(shop.Model.FindEntityType(typeof(Order))?.FindPrimaryKey()?.Properties.Single().ValueGenerated);
+            }
+            """);
+        Assert.Equal("True True\nSome(Never)\n", output);
+    }
+
+    [Fact]
     public void Comparing_an_option_column_with_an_option_variable_says_how_to_write_it()
     {
         var result = Compile(Shop + """

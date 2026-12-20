@@ -358,6 +358,7 @@ public sealed partial class Binder
         foreach (var extend in extends.Where(e => e.Target is not TraitSymbol))
             methods.AddRange(BindExtendMethods(extend));
         methods.AddRange(BindNewtypeParsers(types));
+        methods.AddRange(BindNewtypeMakers(types));
         CheckConformances(extends);
 
         var functions = new List<FunctionInfo>();

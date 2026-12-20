@@ -422,6 +422,28 @@ public class WorkflowSyntaxTests
         Assert.Contains(errors, e => e.Message.Contains("(this is reached through Stamp)") && e.Message.Contains("it does I/O"));
     }
 
+    [Fact]
+    public void A_new_id_made_in_a_workflow_is_an_error_and_one_recorded_isnt()
+    {
+        var program = Shop + """
+            newtype Ref = Guid;
+
+            workflow Tagging(shop: Shop) {
+                start (order: Order) => string {
+                    let fresh = Ref.New();
+                    let recorded = Ref(await flow.NewGuid());
+                    $"{fresh} {recorded}"
+                }
+            }
+
+            fn Main() {}
+            """;
+        var errors = Compile(program).Diagnostics.Where(d => d.Code == "PIP0513").ToList();
+        var error = Assert.Single(errors);
+        Assert.StartsWith("Ref.New()", program[error.Span.Start..]);
+        Assert.Contains("a new id differs", error.Message);
+    }
+
     [Theory]
     [InlineData("async fn Main() { activity x = Charge(); }", "Charge()", "An activity is a step of a workflow")]
     [InlineData("async fn Main() { timer TimeSpan.FromDays(1); }", "TimeSpan.FromDays(1)", "A timer is a step of a workflow")]

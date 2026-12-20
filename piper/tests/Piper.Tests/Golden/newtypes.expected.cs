@@ -317,6 +317,11 @@ internal readonly record struct Ticket(global::System.Guid @value) : global::Sys
         }
         return Option<Ticket>.Some(new Ticket(parsed));
     }
+
+    public static Ticket New()
+    {
+        return new Ticket(global::Piper.Runtime.PiperRouting.CreateVersion7());
+    }
 }
 
 /// <summary>
