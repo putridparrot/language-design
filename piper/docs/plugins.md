@@ -1972,7 +1972,8 @@ PiperSimulation.Explore(200, async sim => {
 });
 // A failure: "The simulation with seed 1234 failed (shrunk 40 times): …", how to repeat it
 // (PiperSimulation.Run(1234, …)), what made it fail (each choice the calmest run wouldn't make: a frame lost, a
-// crash), and what led up to it: each crash, split and restart, each of those choices in its place, the last few
+// crash), what each of those changed (the run again without it: whether it then passes, and where the two runs
+// part), and what led up to it: each crash, split and restart, each of those choices in its place, the last few
 // frames, and how many frames between (e.Report(whole: true) for every line).
 ```
 
@@ -1999,17 +2000,38 @@ await cluster.CalmAsync();               // no more; heal, restart every node th
   What isn't (`Thread.Sleep`, blocking waits, real threads and timers) is a warning, PIP0512, where a simulated test
   reaches it; real I/O and a library's own threads still run, but outside the simulation's choices, so runs may
   differ, and the timeline says when work came from outside.
-- **As a test:** `async test "…" simulate runs 50 { … }` runs the body over that many seeds, with `--seed` repeating
-  one; inside, `SimulatedCluster.StartAsync(3, setup, NetworkFaults.None)` starts nodes in the running simulation, and
-  `PiperSimulation.Running` is the simulation. apps/stock's "no product is oversold, whatever the network and the
-  nodes do" is one: reservations from every node over a lossy network while the run crashes, restarts and cuts off
-  nodes as it chooses (`StartChaos`). Given a product that oversells by one, it fails at once, shrunk to the calmest
-  run: the bug needs no fault at all.
+- **As a test:** `async test "…" simulate(runs: 50) { … }` runs the body over that many seeds, with `--seed`
+  repeating one (`simulate runs 50` says the same); inside, `SimulatedCluster.StartAsync(3, setup, NetworkFaults.None)`
+  starts nodes in the running simulation, and `PiperSimulation.Running` is the simulation. The test sets its
+  simulation's other options by name too, as `SimulationOptions` has them: `maxTime`, `maxSteps`, `timelineLimit`,
+  `shrinkAttempts`, and `nearParting`, how near the run without a choice must be for the report to show its next
+  notable line. A cluster's reactions take seconds (pings, failure detection, timeouts), so a wider `nearParting`
+  than the second it defaults to suits it:
+
+  ```piper
+  async test "no answered visit is forgotten" simulate(runs: 50, nearParting: 5s) {
+      let cluster = await SimulatedCluster.StartAsync(3, node => {
+          Visits.HostInCluster(node.Cluster, (n, name, key) => Visits.Spawn(n, name, key));
+      }, NetworkFaults.None);
+      cluster.StartChaos();
+      …                                      // visit, counting the visits answered
+      Assert(await cluster.CalmAsync(), "the cluster settled");
+      …                                      // no answered visit is missing from the count
+  }
+  ```
+
+  A `Visits` actor that isn't persisted fails it: the report shrinks the run to one choice, "chaos: sim:1 crashed",
+  and says that without it the run passes, and that with it the next visit is "LOST in flight". Persisted, with the
+  nodes sharing its events, it passes every seed. [samples/simulation](../samples/simulation) has both. apps/stock's
+  "no product is oversold, whatever the network and the nodes do" is another: reservations from every node over a
+  lossy network while the run crashes, restarts and cuts off nodes as it chooses. Given a product that oversells by
+  one, it fails at once, shrunk to the calmest run: the bug needs no fault at all.
 - **A node found down:** asks waiting on it fail at once with a `NodeDownException` (a `TimeoutException`), rather
   than at their timeout. They aren't retried, as the node may have handled the message before it went; the caller
   can ask again where that's safe.
 - **Failures:** the body throwing; the run stuck (waiting with nothing left to do, such as an ask with no timeout
-  whose message was lost); seven days of simulated time passing; or ten million steps (`SimulationOptions`).
+  whose message was lost); seven days of simulated time passing; or ten million steps (`SimulationOptions`, or a
+  test's `simulate(maxTime: 1h, maxSteps: …)`).
 
 #### Keeping state: persisted actors
 
