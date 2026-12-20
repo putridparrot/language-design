@@ -1,5 +1,8 @@
 # Extending Piper without changing the compiler
 
+> **Alpha: plugins are experiments.** They're here to try out what the language could do, not yet to build on. Their
+> keywords, options and generated code may change, or a plugin may be removed, from one release to the next.
+
 Piper's core is meant to stay small. Features such as concurrency blocks, parallel loops, dependency-injection wiring
 and web endpoints shouldn't each need a compiler change. There are two ways to add them, and neither touches the
 compiler:
