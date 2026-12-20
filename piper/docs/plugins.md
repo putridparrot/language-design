@@ -1969,9 +1969,10 @@ PiperSimulation.Explore(200, async sim => {
     sim.Log("checking");                           // into the run's timeline
     …                                              // throw if something isn't true
 });
-// A failure: "The simulation with seed 1234 failed (shrunk 40 times, to 2 choices from the calmest run): …", how to
-// repeat it (PiperSimulation.Run(1234, …)), and the last of its timeline: each frame between nodes (lost ones
-// marked), each crash, split and restart, at its time.
+// A failure: "The simulation with seed 1234 failed (shrunk 40 times): …", how to repeat it
+// (PiperSimulation.Run(1234, …)), what made it fail (each choice the calmest run wouldn't make: a frame lost, a
+// crash), and what led up to it: each crash, split and restart, each of those choices in its place, the last few
+// frames, and how many frames between (e.Report(whole: true) for every line).
 ```
 
 Or the run chooses the faults, rather than the test, so seeds explore crashes and splits at times nobody thought to

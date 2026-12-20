@@ -87,6 +87,62 @@ public class SimulationChoiceTests
         Assert.Equal("flag new-checkout for ann: on, not off as configured", Assert.Single(failed.Choices).Label);
     }
 
+    /// <summary>
+    /// The report leads with what the run did differently, then what led up to the failure: the notable lines, each choice
+    /// in its place (marked), and the last ten lines, with the routine lines between counted. The whole run shows all.
+    /// </summary>
+    [Fact]
+    public void The_report_leads_with_the_choices_and_counts_the_routine_lines()
+    {
+        var failed = Failed(async simulation =>
+        {
+            simulation.Log("started");
+            for (var i = 0; i < 30; i++)
+                simulation.Trace($"message {i}");
+            await simulation.Delay(TimeSpan.FromSeconds(1));
+            if (simulation.Chance(0.9, () => "lost: the reply"))
+            {
+                simulation.Log("no reply");
+                for (var i = 0; i < 12; i++)
+                    simulation.Trace($"retry {i}");
+                throw new TimeoutException("no reply");
+            }
+        });
+        var expected = """
+            What made it fail: 1 choice away from the calmest run, needed (shrinking couldn't do without it):
+                   1.000s  lost: the reply
+            Leading up to it (simulated time):
+                   0.000s  started
+                           ... 30 routine lines
+            >      1.000s  lost: the reply
+                   1.000s  no reply
+                           ... 2 routine lines
+                   1.000s  retry 2
+                   1.000s  retry 3
+                   1.000s  retry 4
+                   1.000s  retry 5
+                   1.000s  retry 6
+                   1.000s  retry 7
+                   1.000s  retry 8
+                   1.000s  retry 9
+                   1.000s  retry 10
+                   1.000s  retry 11
+            """;
+        Assert.Equal(expected.ReplaceLineEndings("\n"), failed.Report());
+        var whole = failed.Report(whole: true).Split('\n');
+        Assert.Equal("The whole run (simulated time):", whole[2]);
+        Assert.Equal(2 + 1 + 1 + 30 + 1 + 1 + 12, whole.Length);
+        Assert.StartsWith("The simulation with seed ", failed.Message);
+        Assert.Contains("\nWhat made it fail: 1 choice away", failed.Message);
+    }
+
+    [Fact]
+    public void A_run_failing_with_no_departure_says_so()
+    {
+        var failed = Failed(_ => throw new InvalidOperationException("always"));
+        Assert.StartsWith("What made it fail: nothing out of the ordinary.", failed.Report());
+    }
+
     /// <summary>Each choice is placed after the timeline line before it, and lines are notable or routine.</summary>
     [Fact]
     public void Choices_are_placed_in_the_timeline_whose_lines_are_notable_or_routine()

@@ -2456,20 +2456,35 @@ async test "no update is lost" simulate runs 200 {
 
 ```
 FAIL no update is lost
-     Simulation failed (seed 1849; piper test --seed 1849 repeats it, shrunk 1 time to 0 choices from the calmest run):
-     Expected 2 but got 1
-          Timeline (simulated time):
-          ...
+     Simulation failed (seed 1849; piper test --seed 1849 repeats it, shrunk 1 time): Expected 2 but got 1
         at sim.piper:line 16
+     What made it fail: nothing out of the ordinary. It fails in the calmest run:
+       work runs in the order it became ready, nothing is lost, and every latency is the shortest.
 ```
 
 - **Shrinking:** a failing run is made as simple as it can be while it still fails the same way, as a property test's
   values are, and that's the run reported. Every choice a run makes (what runs next, a message lost, a latency, a
   fault the run chose) is one of a list, in which 0 is always the calmest: the work ready longest runs next, nothing is
   lost, the shortest latency, no fault. The list is shortened and lowered, so what's left is what the failure needs.
-  "0 choices from the calmest run" says it fails with no unusual order or fault at all, as here, where both bumps read
-  before either writes; a race needing one particular order shows that one choice, and a failure needing one lost
-  message shows that message, `LOST`, in its timeline. Shrinking is part of the run, so `--seed` repeats it too.
+  "Nothing out of the ordinary" says it fails with no unusual order or fault at all, as here, where both bumps read
+  before either writes. Shrinking is part of the run, so `--seed` repeats it too.
+- **What made it fail:** otherwise the report lists the choices the shrunk run made that the calmest run wouldn't, each
+  with its time and what it decided, and says whether each is needed (shrinking couldn't do without any of them) or
+  may not all be (it ran out of runs first). Then what led up to the failure: the lines the program and Piper logged
+  as notable (a node crashing, a flag's answer), each choice in its place, marked `>`, and the last ten lines, with
+  the routine lines between (messages delivered) counted. `piper test --seed 1849 --timeline` shows the whole run.
+
+  ```
+  What made it fail: 1 choice away from the calmest run, needed (shrinking couldn't do without it):
+         0.003s  lost: sim:1 -> sim:2: Tell counter "Add"
+  Leading up to it (simulated time):
+         0.000s  sim:1: started
+                 ... 4 routine lines
+  >      0.003s  lost: sim:1 -> sim:2: Tell counter "Add"
+         0.003s  sim:1 -> sim:2: Tell counter "Add"  LOST
+                 ... 31 routine lines
+         …
+  ```
 
 - **What's simulated:** the compiler routes a program's own `DateTime.Now`, `UtcNow` and `Today`,
   `DateTimeOffset.Now` and `UtcNow`, `Task.Delay`, `Task.Run`, `Random()`, `Random.Shared`, `Guid.NewGuid()`,

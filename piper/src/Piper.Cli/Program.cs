@@ -23,9 +23,11 @@ const string Usage = """
                                            left out when the first starts with '-': piper run app --port 8001.
                                            --watch runs it again whenever a .piper file or piper.json changes,
                                            and reloads a web program's open pages
-      piper test  <inputs...> [--filter <text>] [--seed <n>] [--prune]
+      piper test  <inputs...> [--filter <text>] [--seed <n>] [--timeline] [--prune]
                                            Run the program's test blocks (those whose name contains <text>);
                                            --seed repeats a property test's failure, from the seed it showed.
+                                           --timeline shows a failed simulated run's whole timeline, not just
+                                           what led up to the failure.
                                            Property and simulated tests' failures are saved in piper.failures.json
                                            (beside piper.json, or <file>.failures.json), and tried first every run;
                                            commit it. --prune removes the cases no test can replay any more
@@ -107,7 +109,7 @@ string? outputDirectory = null;
 string? assemblyName = null;
 string? filter = null;
 int? seed = null;
-bool prune = false;
+bool prune = false, timeline = false;
 bool executable = false, library = false, watch = false, publish = false, acceptBreaking = false;
 string? runtime = null;
 string? referencesFile = null;
@@ -134,6 +136,8 @@ for (int i = 1; i < args.Length; i++)
     }
     else if (args[i] == "--prune" && command == "test")
         prune = true;
+    else if (args[i] == "--timeline" && command == "test")
+        timeline = true;
     else if (args[i] == "--exe" && command == "build")
         executable = true;
     else if (args[i] == "--publish" && command == "build")
@@ -311,7 +315,7 @@ switch (command)
             Console.Error.WriteLine("--prune can't be used with --seed, which repeats one run without saved failures.");
             return 2;
         }
-        var tests = Runner.RunTests(result.Files, filter, result.References, seed, failures);
+        var tests = Runner.RunTests(result.Files, filter, result.References, seed, failures, timeline);
         foreach (var error in tests.Errors)
             Console.Error.WriteLine(error);
         foreach (var test in tests.Results)

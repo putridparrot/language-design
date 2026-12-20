@@ -7,11 +7,11 @@ namespace Piper.Tests;
 /// </summary>
 public class SimulateTestTests
 {
-    private static TestRunResult Run(string program, int? seed = 1)
+    private static TestRunResult Run(string program, int? seed = 1, bool timeline = false)
     {
         var result = Compilation.Compile(program, "sim.piper", new CompilationOptions(LineDirectives: true, IncludeTests: true));
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
-        return Runner.RunTests(result.Files, references: result.References, seed: seed);
+        return Runner.RunTests(result.Files, references: result.References, seed: seed, timeline: timeline);
     }
 
     /// <summary>
@@ -130,14 +130,21 @@ public class SimulateTestTests
         Assert.NotNull(failure);
         // It fails in the calmest run too (both read before either writes): shrinking says so.
         var match = System.Text.RegularExpressions.Regex.Match(failure,
-            @"^Simulation failed \(seed (\d+); piper test --seed \1 repeats it(, shrunk \d+ times? to 0 choices from the calmest run)?\): Expected 2 but got 1");
+            @"^Simulation failed \(seed (\d+); piper test --seed \1 repeats it(, shrunk \d+ times?)?\): Expected 2 but got 1");
         Assert.True(match.Success, failure);
+        Assert.Contains("\nWhat made it fail: nothing out of the ordinary.", failure);
         Assert.Contains("bumping twice", failure);
         Assert.Contains("sim.piper:line", failure);
+        Assert.EndsWith($"\nThe whole run: piper test --seed {match.Groups[1].Value} --timeline", failure);
 
         var seed = int.Parse(match.Groups[1].Value);
         var again = Assert.Single(Run(LostUpdate, seed).Results).Failure;
         Assert.Equal(failure, again);
+
+        // --timeline: the whole run, and no hint to ask for it.
+        var whole = Assert.Single(Run(LostUpdate, seed, timeline: true).Results).Failure!;
+        Assert.Contains("\nThe whole run (simulated time):\n", whole);
+        Assert.DoesNotContain("--timeline", whole);
     }
 
     /// <summary>
@@ -183,13 +190,20 @@ public class SimulateTestTests
                     PrintLine(e.Shrinks > 0);
                     PrintLine(e.Timeline.Count(line => line.Contains("LOST")));
                     PrintLine(e.InnerException?.Message ?? "");
+                    // The report names the lost message first, and marks it where it was lost.
+                    let report = e.Report().Split('\n');
+                    PrintLine(report[0]);
+                    PrintLine(report[1].Contains("  lost: sim:1 -> sim:2: "));
+                    PrintLine(report.Count(line => line.StartsWith("> ") && line.Contains("lost: sim:1 -> sim:2: ")));
                 }
             }
             """, "shrink.piper", new CompilationOptions(LineDirectives: true) with { Plugins = RemoteActors.Value.Plugins, References = RemoteActors.Value.References });
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
         var run = Runner.Run(result.Files, references: result.References);
         Assert.True(run.Success, string.Join("\n", run.Errors));
-        Assert.Equal("1\nTrue\n1\nExpected 20 but got 19\n", run.Output.Replace("\r\n", "\n"));
+        Assert.Equal("1\nTrue\n1\nExpected 20 but got 19\n" +
+            "What made it fail: 1 choice away from the calmest run, needed (shrinking couldn't do without it):\nTrue\n1\n",
+            run.Output.Replace("\r\n", "\n"));
     }
 
     private static readonly Lazy<LoadedProject> RemoteActors = new(() =>

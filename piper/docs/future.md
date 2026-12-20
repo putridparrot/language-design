@@ -1643,7 +1643,8 @@ handlers; waking a node's runner as its own actors save, so a read after a write
 
 ### A failed simulation, shown as what caused it: a design
 
-**Status:** step 1 is done: labelled choices, and notable and routine lines. The report itself (step 2) is next.
+**Status:** steps 1 and 2 are done: labelled choices, notable and routine lines, and the report, with
+`piper test --timeline`. Step 3, what each departure changed, is next.
 
 **The problem.** A simulated test that fails is shrunk to the fewest choices that still fail it, and says how many
 ("shrunk 14 times, to 3 choices from the calmest run"), but not which. What it shows is the shrunk run's last 60
@@ -1655,22 +1656,25 @@ order). The reader has to find them by reading the run, which is the work shrink
 **The proposal: lead with what the run did differently, then the lines around it.**
 
 ```
-FAIL no product is oversold, whatever the network and the nodes do (seed 1234)
-  oversold: 101 reserved of 100
-  What made it fail: 3 choices away from the calmest run, each needed (without any one, it doesn't fail this way):
-       1.212s  sim:2 crashed
-       1.215s  lost: sim:1 -> sim:3: Ask Product/gear {"Reserve":{"quantity":1}}
-       1.230s  slow: sim:3 -> sim:1: Reply 180 ms, not 1 ms
-  Leading up to it:
-       0.000s  sim:1, sim:2, sim:3 started
-               … 212 messages
-     ↯ 1.212s  sim:2 crashed
-       1.213s  sim:1 -> sim:3: Ask Product/gear {"Reserve":{"quantity":1}}
-     ↯ 1.215s  sim:1 -> sim:3: Ask Product/gear {"Reserve":{"quantity":1}}  LOST
-       1.216s  reserving gear again on sim:3
-       …
-  The whole run: piper test --seed 1234 --timeline
+FAIL no product is oversold, whatever the network and the nodes do
+     Simulation failed (seed 1234; piper test --seed 1234 repeats it, shrunk 40 times): oversold: 101 reserved of 100
+     What made it fail: 3 choices away from the calmest run, each needed (shrinking couldn't do without any of them):
+            1.212s  chaos: sim:2 crashed
+            1.215s  lost: sim:1 -> sim:3: Ask Product/gear {"Reserve":{"quantity":1}}
+            1.230s  slow: sim:3 -> sim:1: Reply 1: 180 ms, not 1 ms
+     Leading up to it (simulated time):
+            0.000s  sim:1: started
+                    ... 212 routine lines
+     >      1.212s  chaos: sim:2 crashed
+            1.212s  sim:2: crashed
+     >      1.215s  lost: sim:1 -> sim:3: Ask Product/gear {"Reserve":{"quantity":1}}
+            1.215s  sim:1 -> sim:3: Ask Product/gear {"Reserve":{"quantity":1}}  LOST
+            1.216s  reserving gear again on sim:3
+            ...
+     The whole run: piper test --seed 1234 --timeline
 ```
+
+(As built, the markers are ASCII, `>` and `...`: `piper test` writes to consoles that may not be UTF-8.)
 
 - **Choices say what they decided.** Each choice the run makes is drawn where something is decided, so it's labelled
   there: `simulation.Chance(Faults.Drop, () => $"lost: {from} -> {to}: {message}")`. The label is a function, made
@@ -1681,13 +1685,14 @@ FAIL no product is oversold, whatever the network and the nodes do (seed 1234)
   by its kind ("a random number the program drew"), and a property test's generated values aren't departures: they're
   shown as its inputs, as now.
 - **"Each needed" is checked, not assumed.** Shrinking already tries every remaining departure at the calmest
-  value; if it finished within its budget, none can go without the failure changing or going, and the report says so. If the budget ran out first, it says
-  they "may not all be needed".
+  value; if it finished within its budget, none can go without the failure changing or going, and the report says
+  so. If the budget ran out first, it says they "may not all be needed".
 - **Routine and notable lines.** A timeline line is notable (what the program logs, a crash, a split, a flag's
   answer, a lock lost) or routine (a message delivered): `Log(line)` and `Trace(line)`. "Leading up to it" shows the
-  notable lines, each departure marked `↯`, and the last ten lines of any kind before the failure; runs of routine
-  lines between are counted ("… 212 messages"). Nothing is dropped from the run's timeline itself:
-  `SimulationFailedException.Timeline` keeps all of it, and `piper test --seed 1234 --timeline` prints it.
+  notable lines, each departure marked `>`, and the last ten lines of any kind before the failure; runs of routine
+  lines between are counted ("... 212 routine lines"), and past 60 entries only the last 60 are shown. Nothing is
+  dropped from the run's timeline itself: `SimulationFailedException.Timeline` keeps all of it (up to
+  `SimulationOptions.TimelineLimit`), `Report(whole: true)` shows it, and `piper test --seed 1234 --timeline` prints it.
 - **What a departure changed (later).** For each needed departure, the run without it (which passes, or fails otherwise) and the run with
   it are compared, and the first line where their timelines differ is shown: "without it, sim:3 got the Reserve at
   1.216s and answered". One more run per departure, of which there are few, gives the "why" a causal trace would,
@@ -1709,9 +1714,15 @@ FAIL no product is oversold, whatever the network and the nodes do (seed 1234)
    and `Between` take labels, and `Choosing` makes one labelled decision of several draws (a fault and its node);
    `Log` and `Trace` (`Lines`); the simulated network, its chaos, the scheduler and feature flags label theirs. A lock
    lost isn't a choice but follows from one, so it's a notable line.
-2. The report: `SimulationFailedException` leads with the departures and the lines leading up to the failure, and
-   `piper test --timeline` prints the whole run.
+2. ~~The report~~, done: `SimulationFailedException.Report`, which its `Message`, `piper test` and simulated property
+   tests show, leads with the departures and whether each is needed (`AllNeeded`), then the lines leading up to the
+   failure; `piper test --timeline` shows the whole run.
 3. What each departure changed: the first difference between the failing run and the run without it.
+
+**Seen once it was built:** on a cluster with chaos, shrinking often uses its whole budget (500 runs) before it's
+settled, and the report then lists, besides the fault that matters, slower pings and work run out of order that
+probably don't. Shrinking could try each remaining departure at the calmest first, now that there are few, before the
+passes over runs of choices; or spend more of its budget when a run is short.
 
 ## One versioning system: a design
 

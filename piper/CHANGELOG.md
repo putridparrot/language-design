@@ -16,7 +16,13 @@ What an existing program may notice:
   `Lines` gives the timeline with each line marked notable or routine. `PiperSimulation.Chance` and `Between` take a
   label, `Choosing` makes one labelled decision of several draws, and `Trace` adds a routine line beside `Log`'s
   notable ones; the simulated network's deliveries are now routine. The choices are recorded by replaying the shrunk
-  run once, so a run that passes pays nothing for them. The failure's message is unchanged for now.
+  run once, so a run that passes pays nothing for them.
+- Changed: a failed simulation's report (its `Message`, `piper test`'s output, and a simulated property test's) leads
+  with "What made it fail": those choices, and whether each is needed (`AllNeeded`: shrinking couldn't do without any,
+  or it ran out of runs first). Then "Leading up to it": the notable lines, each choice in its place marked `>`, and
+  the last ten lines, with the routine lines between counted, rather than the last 30 or 60 lines. The heading says
+  "shrunk N times" without the count of choices, which the report now gives. `piper test --timeline` shows the whole
+  run instead; `SimulationFailedException.Report(whole)` gives either.
 - New (actor plugins): an ask's handler takes failure policies, `[Retry(3, 200ms)] [Timeout(2s)]
   [CircuitBreaker(5, 30s)] [Bulkhead(10)] on Show() => Level { … }`, applied where it's asked (Retry outermost,
   then CircuitBreaker, Bulkhead and Timeout, whatever order they're written in), with Piper.Runtime's new

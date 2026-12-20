@@ -251,12 +251,13 @@ public sealed class PiperSimulation : PiperRuntime
         var run = Attempt(seed, new PiperChoices([], new Random(seed), 100) { Limit = MaxChoices }, body, options);
         if (run.Failure is null)
             return run.Result!;
-        var (shrunk, shrinks) = Shrink(run, choices => Attempt(seed, new PiperChoices(choices, null, 100) { Limit = MaxChoices }, body, options),
+        var (shrunk, shrinks, settled) = Shrink(run, choices => Attempt(seed, new PiperChoices(choices, null, 100) { Limit = MaxChoices }, body, options),
             options.ShrinkAttempts);
-        var shown = Recorded(shrunk, choices => Attempt(seed, new PiperChoices(choices, null, 100) { Limit = MaxChoices }, body, options, record: true));
+        var (shown, recorded) = Recorded(shrunk, choices => Attempt(seed, new PiperChoices(choices, null, 100) { Limit = MaxChoices }, body, options, record: true));
         throw new SimulationFailedException(seed, shown.Failure!, shown.Timeline)
         {
             Shrinks = shrinks, Departures = CountDepartures(shrunk.Choices), Lines = shown.Lines, Choices = shown.Departures,
+            Recorded = recorded, AllNeeded = settled, ShrinkAttempts = options.ShrinkAttempts,
         };
     }
 
@@ -264,10 +265,10 @@ public sealed class PiperSimulation : PiperRuntime
     /// A failed run again, recording what it did differently (<see cref="Departures"/>): the same choices make the same
     /// run, but if it now differs (work from outside the simulation), the run as it was, without them.
     /// </summary>
-    private static Outcome<T> Recorded<T>(Outcome<T> failed, Func<List<ulong>, Outcome<T>> replay)
+    private static (Outcome<T> Outcome, bool Recorded) Recorded<T>(Outcome<T> failed, Func<List<ulong>, Outcome<T>> replay)
     {
         var again = replay(failed.Choices);
-        return again.Failure is { } failure && Same(failure, failed.Failure!) ? again : failed;
+        return again.Failure is { } failure && Same(failure, failed.Failure!) ? (again, true) : (failed, false);
     }
 
     /// <summary>
@@ -284,9 +285,13 @@ public sealed class PiperSimulation : PiperRuntime
         var outcome = Attempt(0, choices, run, options);
         if (outcome.Failure is null)
             return;
-        var shown = Recorded(outcome with { Choices = [.. outcome.Choices.Skip(values)] },
+        var (shown, recorded) = Recorded(outcome with { Choices = [.. outcome.Choices.Skip(values)] },
             own => Attempt(0, new PiperChoices(own, null, choices.Size) { Limit = MaxChoices }, run, options, record: true));
-        throw new SimulationFailedException(null, shown.Failure!, shown.Timeline) { Lines = shown.Lines, Choices = shown.Departures };
+        // Shrunk with the values, by the property test, which knows how far.
+        throw new SimulationFailedException(null, shown.Failure!, shown.Timeline)
+        {
+            Departures = CountDepartures(shown.Choices), Lines = shown.Lines, Choices = shown.Departures, Recorded = recorded,
+        };
     }
 
     /// <summary>
@@ -330,9 +335,10 @@ public sealed class PiperSimulation : PiperRuntime
     /// Makes a failing run's choices simpler while it still fails the same way (the same type of exception, with the
     /// same message but for its numbers), in at most <paramref name="budget"/> runs: calming its tail (every choice
     /// after a point made 0), then calming runs of choices, longest first, then single ones. Each run kept is fewer
-    /// choices away from the calmest run, so shrinking ends, and it's the same every time for a seed.
+    /// choices away from the calmest run, so shrinking ends, and it's the same every time for a seed. Settled if it ended
+    /// by a whole pass finding nothing simpler, within the budget: then no choice left could be made calmest.
     /// </summary>
-    private static (Outcome<T> Best, int Shrinks) Shrink<T>(Outcome<T> best, Func<List<ulong>, Outcome<T>> run, int budget)
+    private static (Outcome<T> Best, int Shrinks, bool Settled) Shrink<T>(Outcome<T> best, Func<List<ulong>, Outcome<T>> run, int budget)
     {
         var failure = best.Failure!;
         int attempts = 0, shrinks = 0;
@@ -379,7 +385,7 @@ public sealed class PiperSimulation : PiperRuntime
                     improved = true;
             }
         }
-        return (best, shrinks);
+        return (best, shrinks, !improved && attempts < budget);
     }
 
     /// <summary>The same failure: the same type, and the same message once its numbers are set aside.</summary>
@@ -665,17 +671,123 @@ public sealed class SimulationFailedException(int? seed, Exception error, IReadO
     /// <summary>What the run did differently from the calmest run, each choice with when and what it decided.</summary>
     public IReadOnlyList<SimulationChoice> Choices { get; init; } = [];
 
+    /// <summary>Whether <see cref="Choices"/> were recorded: the failed run was replayed, and failed the same way again.</summary>
+    public bool Recorded { get; init; }
+
+    /// <summary>
+    /// Whether every choice left is needed: true if shrinking settled within its budget (it couldn't make any of them the
+    /// calmest), false if it ran out first, and null if it isn't known (a property test shrinks its simulated runs).
+    /// </summary>
+    public bool? AllNeeded { get; init; }
+
+    /// <summary>How many runs shrinking may take (<see cref="SimulationOptions.ShrinkAttempts"/>).</summary>
+    public int ShrinkAttempts { get; init; }
+
+    /// <summary>The routine lines always shown before the failure, with the notable ones.</summary>
+    private const int LastLines = 10;
+
+    /// <summary>The most choices or timeline entries a report lists without <c>whole</c>.</summary>
+    private const int MostShown = 60;
+
     public override string Message
     {
         get
         {
-            var shown = timeline.Count > 60 ? ["...", .. timeline.Skip(timeline.Count - 60)] : timeline;
-            var shrunk = Shrinks == 0 ? "" : $" (shrunk {Shrinks} {(Shrinks == 1 ? "time" : "times")}, to {Departures} {(Departures == 1 ? "choice" : "choices")} from the calmest run)";
+            var shrunk = Shrinks == 0 ? "" : $" (shrunk {Shrinks} {(Shrinks == 1 ? "time" : "times")})";
             return (HasSeed ? $"The simulation with seed {Seed} failed{shrunk}: " : $"The simulation failed{shrunk}: ") +
                 InnerException!.Message + "\n" +
                 (HasSeed ? $"Repeat it with PiperSimulation.Run({Seed}, ...).\n" : "") +
-                (shown.Count == 0 ? "" : "Its timeline (simulated time):\n" + string.Join("\n", shown));
+                Report();
         }
+    }
+
+    /// <summary>
+    /// What made the run fail, and what happened: the choices it made that weren't the calmest, then the lines leading up
+    /// to the failure (the notable ones, the last few of any kind, and each choice, marked <c>&gt;</c>, with runs of routine
+    /// lines counted), or with <paramref name="whole"/> every line kept. Its lines end with no newline.
+    /// </summary>
+    public string Report(bool whole = false)
+    {
+        var report = new List<string> { Cause() };
+        var choices = Recorded ? Choices : [];
+        report.AddRange(choices.Take(whole ? int.MaxValue : MostShown).Select(c => "  " + c));
+        if (!whole && choices.Count > MostShown)
+            report.Add($"  ... and {choices.Count - MostShown} more");
+
+        if (Lines.Count > 0)
+        {
+            report.Add(whole ? "The whole run (simulated time):" : "Leading up to it (simulated time):");
+            report.AddRange(LeadingUp(whole));
+        }
+        return string.Join("\n", report);
+    }
+
+    /// <summary>The report's first line: how far the run is from the calmest, and whether each choice is needed.</summary>
+    private string Cause()
+    {
+        var count = Recorded ? Choices.Count : Departures;
+        if (count == 0)
+            return "What made it fail: nothing out of the ordinary. It fails in the calmest run:\n" +
+                "  work runs in the order it became ready, nothing is lost, and every latency is the shortest.";
+        var away = $"{count} {(count == 1 ? "choice" : "choices")} away from the calmest run";
+        var needed = AllNeeded switch
+        {
+            true when count == 1 => ", needed (shrinking couldn't do without it)",
+            true => ", each needed (shrinking couldn't do without any of them)",
+            false => $", which may not all be needed (shrinking stopped at its {ShrinkAttempts} runs)",
+            null => "",
+        };
+        var unknown = Recorded ? "" : " (which, it can't say: replayed, the run didn't fail the same way, so something outside the simulation changed it)";
+        return $"What made it fail: {away}{needed}{unknown}" + (Recorded ? ":" : ".");
+    }
+
+    /// <summary>
+    /// The timeline with each choice in its place, marked: every line with <paramref name="whole"/>, or else the notable
+    /// ones and the last few, with what's left out counted.
+    /// </summary>
+    private List<string> LeadingUp(bool whole)
+    {
+        const string Gutter = "  ", Marker = "> ";
+        const string Indent = "               ";   // under the text, past a line's time
+        var choices = Recorded ? Choices : [];
+        var entries = new List<(string Text, bool Shown)>();
+        var next = 0;
+        void ChoicesUpTo(long line)
+        {
+            for (; next < choices.Count && choices[next].AfterLine <= line; next++)
+                entries.Add((Marker + choices[next], true));
+        }
+
+        var last = Lines.Count - LastLines;
+        if (Lines[0].Number > 1)
+            entries.Add(($"{Indent}... {Lines[0].Number - 1} earlier {(Lines[0].Number == 2 ? "line" : "lines")} not kept (SimulationOptions.TimelineLimit)", true));
+        // Choices made before the first line kept.
+        ChoicesUpTo(Lines[0].Number - 1);
+        for (var i = 0; i < Lines.Count; i++)
+        {
+            var line = Lines[i];
+            entries.Add((Gutter + line, whole || line.Notable || i >= last));
+            ChoicesUpTo(line.Number);
+        }
+        ChoicesUpTo(long.MaxValue);
+
+        var shown = new List<string>();
+        for (var i = 0; i < entries.Count;)
+        {
+            if (entries[i].Shown)
+            {
+                shown.Add(entries[i++].Text);
+                continue;
+            }
+            var start = i;
+            while (i < entries.Count && !entries[i].Shown)
+                i++;
+            var left = i - start;
+            shown.Add($"{Indent}... {left} routine {(left == 1 ? "line" : "lines")}");
+        }
+        if (whole || shown.Count <= MostShown)
+            return shown;
+        return [$"{Indent}... {shown.Count - MostShown} more before", .. shown.Skip(shown.Count - MostShown)];
     }
 }
 

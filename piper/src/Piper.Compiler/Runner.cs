@@ -267,15 +267,18 @@ public static class Runner
     /// The cases earlier runs' failures saved, which property and simulated tests try first, and where this run's new
     /// failures are saved. Not used with a <paramref name="seed"/>, which repeats one run exactly.
     /// </param>
+    /// <param name="timeline">Whether a simulated test's failure shows its run's whole timeline, not what led up to it.</param>
     public static TestRunResult RunTests(
-        IEnumerable<GeneratedFile> files, string? filter = null, ProgramReferences? references = null, int? seed = null, PiperFailures? failures = null)
+        IEnumerable<GeneratedFile> files, string? filter = null, ProgramReferences? references = null, int? seed = null, PiperFailures? failures = null,
+        bool timeline = false)
     {
         if (seed is not null)
             failures = null;
         var (assembly, context, name, errors) = Load(files, "PiperTests", references);
         var culture = Thread.CurrentThread.CurrentCulture;
-        var outerSeed = Piper.Runtime.PiperProperty.Seed;
+        var (outerSeed, outerTimeline) = (Piper.Runtime.PiperProperty.Seed, Piper.Runtime.PiperProperty.WholeTimeline);
         Piper.Runtime.PiperProperty.Seed = seed;
+        Piper.Runtime.PiperProperty.WholeTimeline = timeline;
         try
         {
             if (assembly is null)
@@ -300,6 +303,7 @@ public static class Runner
         finally
         {
             Piper.Runtime.PiperProperty.Seed = outerSeed;
+            Piper.Runtime.PiperProperty.WholeTimeline = outerTimeline;
             Thread.CurrentThread.CurrentCulture = culture;
             Unload(context, name);
         }
@@ -458,17 +462,16 @@ public static class Runner
 
         static string Failure(Exception exception)
         {
-            // A simulated run: its seed, which repeats it, why it failed, and the end of what happened, in simulated time.
+            // A simulated run: its seed, which repeats it, why it failed, what made it, and what led up to it.
             if (exception is Piper.Runtime.SimulationFailedException simulation)
             {
-                var timeline = simulation.Timeline.Count > 30 ? ["...", .. simulation.Timeline.TakeLast(30)] : simulation.Timeline;
                 var why = simulation.InnerException ?? simulation;
                 var reason = why is Piper.Runtime.PiperAssertionException ? why.Message : $"{why.GetType().FullName}: {why.Message}";
-                var shrunk = simulation.Shrinks == 0 ? ""
-                    : $", shrunk {simulation.Shrinks} {(simulation.Shrinks == 1 ? "time" : "times")} to {simulation.Departures} {(simulation.Departures == 1 ? "choice" : "choices")} from the calmest run";
+                var shrunk = simulation.Shrinks == 0 ? "" : $", shrunk {simulation.Shrinks} {(simulation.Shrinks == 1 ? "time" : "times")}";
+                var whole = Piper.Runtime.PiperProperty.WholeTimeline;
                 return $"Simulation failed (seed {simulation.Seed}; piper test --seed {simulation.Seed} repeats it{shrunk}): {reason}" +
-                    (timeline.Count == 0 ? "" : "\n     Timeline (simulated time):\n" + string.Join("\n", timeline.Select(line => "     " + line))) +
-                    Frames(why);
+                    Frames(why) + "\n" + simulation.Report(whole) +
+                    (whole || simulation.Lines.Count == 0 ? "" : $"\nThe whole run: piper test --seed {simulation.Seed} --timeline");
             }
 
             // A property test's message names the values; the stack is the smallest failing case's.

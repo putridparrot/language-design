@@ -603,6 +603,18 @@ public static class PiperProperty
         set => CurrentSeed.Value = value;
     }
 
+    private static readonly AsyncLocal<bool> CurrentWholeTimeline = new();
+
+    /// <summary>
+    /// Whether a simulated test's failure shows its run's whole timeline, as <c>piper test --timeline</c> asks, rather
+    /// than what led up to it. The run's own, as <see cref="Seed"/> is.
+    /// </summary>
+    public static bool WholeTimeline
+    {
+        get => CurrentWholeTimeline.Value;
+        set => CurrentWholeTimeline.Value = value;
+    }
+
     /// <summary>How many cases must pass.</summary>
     public static int Runs { get; set; } = 100;
 
@@ -689,10 +701,9 @@ public static class PiperProperty
 
     private static string Describe(Exception failure) => failure switch
     {
-        // A simulated case: why its run failed, and the end of its timeline.
+        // A simulated case: why its run failed, what made it, and what led up to it.
         SimulationFailedException { InnerException: { } why } simulation =>
-            Describe(why) + (simulation.Timeline.Count == 0 ? "" : "\nIts timeline (simulated time):\n" +
-                string.Join("\n", simulation.Timeline.Count > 30 ? ["...", .. simulation.Timeline.TakeLast(30)] : simulation.Timeline)),
+            Describe(why) + "\n" + simulation.Report(WholeTimeline),
         PiperAssertionException => failure.Message,
         _ => $"Unhandled exception: {failure.GetType().FullName}: {failure.Message}",
     };

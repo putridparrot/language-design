@@ -258,7 +258,7 @@ piper fmt src/ --check   # list files that would change, and fail if any would (
   <tr><th>Command</th><th>What it does</th></tr>
   <tr><td><code>piper new &lt;folder&gt;</code></td><td>Make a program folder. <code>--template web</code> makes a web API.</td></tr>
   <tr><td><code>piper run &lt;path&gt;</code></td><td>Compile and run a folder's program or a file. <code>--watch</code> re-runs on change; arguments after <code>--</code> go to the program.</td></tr>
-  <tr><td><code>piper test &lt;path&gt;</code></td><td>Run the program's <code>test</code> blocks. <code>--filter</code> picks by name, <code>--seed</code> repeats a property test run.</td></tr>
+  <tr><td><code>piper test &lt;path&gt;</code></td><td>Run the program's <code>test</code> blocks. <code>--filter</code> picks by name, <code>--seed</code> repeats a property test run, and <code>--timeline</code> shows a failed simulated run's whole timeline.</td></tr>
   <tr><td><code>piper build &lt;path&gt;</code></td><td>Compile: <code>--exe</code>, <code>--library</code>, <code>--publish</code>, or C# source with <code>-o</code>.</td></tr>
   <tr><td><code>piper emit &lt;file&gt;</code></td><td>Print the generated C#.</td></tr>
   <tr><td><code>piper fmt &lt;path&gt;</code></td><td>Format <code>.piper</code> files; <code>--check</code> only reports.</td></tr>
