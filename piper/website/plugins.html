@@ -190,6 +190,35 @@ fn Main() {
 }
 </code></pre>
 
+<h3>Running in a cluster</h3>
+
+<p>With the <code>web</code> (or <code>hosting</code>) and <code>deploy</code> plugins, a <code>server</code> says how it
+starts and stops, and a deploy role that <code>runs</code> it takes its probes and grace period from that, so a
+rolling update doesn't fail requests on their way to a pod that's stopping. The clauses don't mention Kubernetes:
+any platform that stops a container with SIGTERM and a grace period works the same way.</p>
+
+<pre><code class="lang-piper">
+server Shop {
+    endpoints Api;
+    health "/healthz" ready "/ready";
+    starting (db: ShopDb) => db.Migrate();     // listening, but not ready, until it's done
+    drain 5 seconds;                           // asked to stop: unready at once, still serving for 5 seconds
+    stopping (jobs: Jobs) => jobs.Finish();    // then this
+    shutdown 20 seconds;                       // and this long for it, workers and requests in flight
+    worker (jobs: Jobs, shutdown: Shutdown) => jobs.Run(shutdown.Requested, shutdown.Ending);
+}
+
+deploy Shop {
+    role api runs Shop {                       // probes from its health; 30 seconds to stop (5 + 20 + 5 to exit)
+        replicas 3;
+        port http 8080 public 80;
+    }
+}
+</code></pre>
+
+<p>A worker's <code>Shutdown</code> tells it when to take no more work (<code>Requested</code>) and when to give back
+what it can't finish (<code>Ending</code>, shortly before the time is up).</p>
+
 <h3>Actors</h3>
 
 <p>With <code>"plugins": ["actors"]</code>. Each actor handles one message at a time, so its state needs no locks.</p>

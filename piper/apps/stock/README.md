@@ -200,7 +200,9 @@ Or in PowerShell:
 
 [k8s/stock.yaml](k8s/stock.yaml), written by each build from [deploy.piper](deploy.piper) (the deploy plugin), makes:
 - **A Deployment of three pods.** Each is given `--host <its pod IP>`, which is how the others reach it, and 30
-  seconds to hand its products over when it's stopped. No pod is told about the others.
+  seconds to stop: 5 to drain, 10 for requests in flight (its server's `drain` and `shutdown`, which the probes and
+  grace period are worked out from, through `runs StockServer`), and the rest to hand its products over. No pod is
+  told about the others.
 - **`stock-db`,** PostgreSQL on a volume of its own, where every node keeps its products' events and its lease in the
   cluster (the `PiperMembers` table), with its password and connection in the `stock-db` Secret (change them; or
   point the Secret at your cloud's database instead).
@@ -223,6 +225,14 @@ product.
 their counts, on the other two. The Deployment starts a new pod (under a new IP), which takes a lease, joins, and
 takes its share. A pod that crashes rather than stopping is found down within five seconds; until then, requests for
 its products get a 503 naming it. Its lease runs out within thirty seconds, and the others soon forget it.
+
+**Updating it:** `kubectl set image deployment/stock stock=stockdemoacr.azurecr.io/stock:2` (or `kubectl rollout
+restart deployment/stock`) replaces the pods one at a time, with the load running if you like. Each new pod gets no
+requests until it has joined the cluster (its `/ready`). Each old one, asked to stop, answers 503 on `/ready` at once,
+but goes on serving for 5 seconds while the LoadBalancer stops sending it requests; then it finishes those in flight,
+and leaves the cluster, handing its products to the others. So no request fails because it reached a pod that had
+already stopped listening. A request for a product that's moving still waits while it starts on its new pod (see
+below).
 
 **Scaling:** `kubectl scale deployment stock --replicas 5`. The new pods find the others through the database, and
 each takes its share of the products, which move with their counts.

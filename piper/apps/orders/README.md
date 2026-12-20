@@ -39,7 +39,11 @@ curl http://localhost:5090/api/orders/o-1    # its status, outcome and steps
 
 [deploy.piper](deploy.piper) says how it runs (the deploy plugin), and each build writes
 [k8s/orders.yaml](k8s/orders.yaml) from it: one pod (`recreate`), its SQLite database on a 1Gi volume so an order
-waiting for its payment survives the pod being replaced, a LoadBalancer on port 80, and a health probe.
+waiting for its payment survives the pod being replaced, a LoadBalancer on port 80, and liveness and readiness
+probes. The probes and the pod's 30 seconds to stop come from its server (`role orders runs OrdersServer`): stopped,
+it answers 503 on `/ready` at once but serves for 5 seconds more, so requests already on their way are answered, then
+has 20 for those in flight. With one pod and `recreate`, an update still has a gap between the old pod stopping and
+the new one being ready; two pods would need a database they could share, not a file on a volume.
 
 ```
 piper build apps/orders --publish                 # the program and its Dockerfile, in apps/orders/bin/publish

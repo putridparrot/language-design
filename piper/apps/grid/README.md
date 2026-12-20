@@ -29,10 +29,10 @@ pieces have no state of their own, so any worker can do any one, and what matter
   Whichever copy comes back first is kept, and any later one ignored.
 - **A worker that's stopping gives its chunk back** ([main.piper](main.piper)). When Kubernetes stops a worker pod
   (`kubectl scale` down, a rolling update, a node drained), the worker takes no more chunks and finishes the one in
-  hand. If it can't finish in time, it gives the chunk back 2 seconds before the pod is killed, and the next worker
-  to ask gets it straight away, without waiting for the lease to run out. Its host's `shutdown 4 seconds hand back
-  2 seconds;` fits inside the pod's 5-second grace period ([deploy.piper](deploy.piper)), and its worker takes a
-  `Shutdown` to tell the two moments apart.
+  hand. If it can't finish in time, it gives the chunk back 2 seconds before its time to stop is up, and the next worker
+  to ask gets it straight away, without waiting for the lease to run out. Its host says `shutdown 4 seconds hand back
+  2 seconds;`, the pod's grace period is worked out from that ([deploy.piper](deploy.piper)'s `runs WorkerNode`), and
+  its worker takes a `Shutdown` to tell the two moments apart.
 - **Same job, same answer** ([risk/risk.piper](risk/risk.piper)). A chunk's random numbers come from its own seed,
   and the samples are added up in chunk order, so a job gives exactly the same figures however the chunks were shared
   out, and however many were done twice. The dashboard's history shows this: rerun a job and it says "same as job N".
@@ -110,9 +110,14 @@ Open http://localhost:8090, start a job, and while it runs:
 
 ```
 kubectl --context docker-desktop -n grid scale deployment grid-worker --replicas=6    # more workers join in
-kubectl --context docker-desktop -n grid delete pod <a grid-worker pod>               # its chunk is redone
+kubectl --context docker-desktop -n grid delete pod <a grid-worker pod>               # its chunk is finished, or given back
+kubectl --context docker-desktop -n grid rollout restart deployment/grid-worker       # every worker replaced, one at a time
 kubectl --context docker-desktop delete namespace grid                                # clearing up
 ```
+
+A deleted or replaced worker finishes the chunk it has if it can within 2 seconds, or gives it back, and the next
+worker to ask takes it straight away: the dashboard's "retried" (chunks waited out for their lease) stays at 0. Only a
+pod that's killed outright, or whose node fails, leaves its chunk to wait out the lease.
 
 In PowerShell, the `sed` line is
 `(Get-Content apps/grid/k8s/grid.yaml) -replace 'REGISTRY/grid:1', 'grid:local' | kubectl --context docker-desktop -n grid apply -f -`.
@@ -122,9 +127,13 @@ removes the image too.
 
 [k8s/grid.yaml](k8s/grid.yaml), written by each build from [deploy.piper](deploy.piper) (the deploy plugin), makes:
 - **`grid-coordinator`,** one pod, and a service of the same name that the workers ask for work. The coordinator
-  tells the workers that name to reply to.
+  tells the workers that name to reply to. Stopped, it drains for 5 seconds (`/ready` failing, still serving) before
+  it stops taking requests.
 - **`grid-worker`,** a Deployment of three pods, each with one CPU and working on one chunk at a time. Each tells the
-  coordinator its pod's IP address to reply to, so unlike the stock app's pods they need no stable names.
+  coordinator its pod's IP address to reply to, so unlike the stock app's pods they need no stable names. Each has
+  9 seconds to stop: its host's 4, and 5 to exit.
+- Each role's probes and grace period come from the server or host it `runs` (`GridServer`, `WorkerNode`), so they're
+  written once, in the program.
 - **`grid`,** a LoadBalancer for the dashboard.
 
 On AKS, it's as for [the stock app](../stock/README.md#on-aks), with `grid` for `stock`. Then
