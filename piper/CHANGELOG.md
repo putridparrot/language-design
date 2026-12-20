@@ -4,6 +4,10 @@
 
 What an existing program may notice:
 
+- New: recorded shapes (an api's, a remote actor's, a workflow's, events') hold each type's `requires` and a generic
+  type's type parameters, and `"format": 2`; the next build rewrites a checked-in shape with them. A `requires` added
+  to a type callers send is now a breaking change, unless one it had implies it, as is one dropped from a type they
+  read; swapping a generic type's type parameters is breaking, and renaming one no longer is.
 - New (remote actors plugin): each tell is sent in a span of its own (`Back.Note send`, kind Producer) and each ask
   in one (`Back.Where ask`, kind Client, failed if the ask fails), which the handler's span now continues: a trace has
   one more span per message, and a handler's parent is that span rather than the sender's. `piper.actor.mailbox.depth`

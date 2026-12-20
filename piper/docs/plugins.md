@@ -1219,8 +1219,17 @@ api TrackerApi "/api" {
     - a value, or an answer, of another type;
     - a field callers send that's new and needed, or a field they read that's gone (unless it was optional);
     - a field of another type;
-    - a variant removed from an enum callers send, or added to one they read.
-  - **Compatible, recorded:** a new call; a new optional value or a field with a default; a new field in an answer.
+    - a variant removed from an enum callers send, or added to one they read;
+    - a `requires` added to a type callers send (their values may now be refused), unless a condition it had already
+      implies it (`stars > 0` for `stars >= 1`: a comparison of the same thing with a number), or one dropped from a
+      type they read (their constructor still checks it as they read one);
+    - a generic type's type parameters swapped (`Pair<A, B>` made `Pair<B, A>`): fields are compared by each type
+      parameter's place, so renaming one isn't a change.
+  - **Compatible, recorded:** a new call; a new optional value or a field with a default; a new field in an answer; a
+    `requires` loosened on what callers send, or tightened on what they read.
+
+  A shape records its `format`: a shape recorded before conditions and type parameters were has none, so its
+  conditions aren't compared, and it's rewritten with them on the next build.
 
   `--accept-breaking` records a deliberate break. The editor and `piper emit` only check, and a program with errors
   is neither checked nor recorded. [apps/tracker-core/TrackerApi.shape.json](../apps/tracker-core/TrackerApi.shape.json)

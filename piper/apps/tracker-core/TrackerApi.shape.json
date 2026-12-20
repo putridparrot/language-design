@@ -1,5 +1,6 @@
 {
   "name": "TrackerApi",
+  "format": 2,
   "calls": {
     "GET /api/health": {
       "name": "Health",
@@ -76,7 +77,10 @@
         "author": "string",
         "text": "string",
         "created": "DateTime"
-      }
+      },
+      "requires": [
+        "text.Trim().Length > 0"
+      ]
     },
     "CommentId": {
       "sent": "response",
@@ -129,7 +133,10 @@
       "kind": "record",
       "fields": {
         "text": "string"
-      }
+      },
+      "requires": [
+        "text.Trim().Length > 0"
+      ]
     },
     "NewIssue": {
       "sent": "request",
@@ -138,7 +145,11 @@
         "title": "string",
         "description": "string",
         "priority": "Priority"
-      }
+      },
+      "requires": [
+        "title.Trim().Length > 0 && title.Length <= 200",
+        "description.Length <= 10000"
+      ]
     },
     "NewProject": {
       "sent": "request",
@@ -146,7 +157,11 @@
       "fields": {
         "code": "string",
         "name": "string"
-      }
+      },
+      "requires": [
+        "code.Length >= 2 && code.Length <= 10 && code.All(c => char.IsAsciiLetterUpper(c))",
+        "name.Trim().Length > 0"
+      ]
     },
     "Priority": {
       "sent": "both",

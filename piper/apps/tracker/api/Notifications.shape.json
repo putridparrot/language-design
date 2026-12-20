@@ -1,5 +1,6 @@
 {
   "name": "Notifications",
+  "format": 2,
   "calls": {
     "issue-changes: IssueChanged": {
       "name": "event IssueChanged",

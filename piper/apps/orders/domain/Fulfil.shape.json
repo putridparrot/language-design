@@ -1,5 +1,6 @@
 {
   "name": "Fulfil",
+  "format": 2,
   "calls": {
     "1: activity inventory.Reserve": {
       "name": "activity inventory.Reserve",
@@ -43,7 +44,12 @@
         "sku": "string",
         "quantity": "int",
         "total": "decimal"
-      }
+      },
+      "requires": [
+        "id.Trim().Length > 0",
+        "quantity > 0",
+        "total >= 0m"
+      ]
     }
   }
 }

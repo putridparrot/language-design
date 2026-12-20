@@ -1,5 +1,6 @@
 {
   "name": "Node",
+  "format": 2,
   "calls": {
     "Node.Workers": {
       "name": "Node.Workers",

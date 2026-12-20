@@ -1,5 +1,6 @@
 {
   "name": "Warehouse",
+  "format": 2,
   "calls": {
     "Warehouse.Products": {
       "name": "Warehouse.Products",

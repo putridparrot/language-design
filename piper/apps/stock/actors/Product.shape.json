@@ -1,5 +1,6 @@
 {
   "name": "Product",
+  "format": 2,
   "calls": {
     "Product.Receive": {
       "name": "Product.Receive",

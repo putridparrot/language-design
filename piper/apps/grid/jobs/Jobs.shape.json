@@ -1,5 +1,6 @@
 {
   "name": "Jobs",
+  "format": 2,
   "calls": {
     "Jobs.Cancel": {
       "name": "Jobs.Cancel",

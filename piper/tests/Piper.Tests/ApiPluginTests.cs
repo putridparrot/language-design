@@ -232,12 +232,16 @@ public class ApiPluginTests
         record Book(id: BookId, title: string, format: Format, subtitle: string?);
         record NewBook(title: string, format: Format);
         enum ShelfError { Missing(id: BookId) }
+        record Rating(stars: int) requires stars >= 1, stars <= 5;
+        record Summary(count: int) requires count >= 0;
+        record Pair<A, B>(first: A, second: B);
 
         api Shelf "/api" {
             fn Books(q: string?) => List<Book> = get "/books";
             fn Book(id: BookId) => Book? = get "/books/{id:int}";
             fn Add(book: NewBook) => Result<Book, ShelfError> = post "/books";
             fn Find(by: Lookup) => List<Book> = post "/find";
+            fn Rate(rating: Rating) => Pair<Summary, string> = post "/rate";
         }
 
         fn Main() {}
@@ -368,6 +372,11 @@ public class ApiPluginTests
     [InlineData("enum Lookup { Title(text: string), Author(name: string) }", "enum Lookup { Title(text: string) }", "Lookup.Author is gone, but callers built before may still send it")]
     [InlineData("newtype BookId = int;", "newtype BookId = string;", "BookId is now a string, not a int")]
     [InlineData("record NewBook(title: string, format: Format);", "enum NewBook { Draft(title: string, format: Format) }", "NewBook is now an enum, not a record")]
+    [InlineData("requires stars >= 1,", "requires stars >= 2,", "Rating now requires stars >= 2, which values callers built before send may not meet")]
+    [InlineData("stars <= 5;", "stars <= 5, stars != 3;", "Rating now requires stars != 3")]
+    [InlineData("record Summary(count: int) requires count >= 0;", "record Summary(count: int);", "Summary no longer requires count >= 0, but callers built before still check it")]
+    [InlineData("record Pair<A, B>(first: A, second: B);", "record Pair<B, A>(first: A, second: B);", "Pair's field 'first' is now A of Pair<B, A>, not of Pair<A, B>")]
+    [InlineData("record Pair<A, B>(first: A, second: B);", "record Pair<A, B>(first: List<A>, second: B);", "Pair's field 'first' is now List<A>, not A")]
     public void A_breaking_change_to_an_api_is_an_error(string before, string after, string expected)
     {
         var folder = Directory.CreateTempSubdirectory("piper-shape").FullName;
@@ -394,6 +403,76 @@ public class ApiPluginTests
             Directory.Delete(folder, recursive: true);
         }
     }
+
+    /// <summary>
+    /// What isn't breaking: a type parameter renamed (fields are compared by its place), a `requires` callers send
+    /// loosened or one no stricter (<c>stars &gt; 0</c> for <c>stars &gt;= 1</c>), and one tightened on what they read.
+    /// </summary>
+    [Fact]
+    public void Renaming_a_type_parameter_or_loosening_what_callers_send_isnt_breaking()
+    {
+        var folder = Directory.CreateTempSubdirectory("piper-shape").FullName;
+        try
+        {
+            var path = Path.Combine(folder, "Shelf.shape.json");
+            Assert.True(CompileIn(folder, Catalogue, WireShapeMode.Record).Success);
+            var recorded = File.ReadAllText(path);
+            Assert.Contains("\"typeParameters\": [", recorded);
+            Assert.Contains("\"stars >= 1\"", recorded);
+
+            var changed = Catalogue
+                .Replace("record Pair<A, B>(first: A, second: B);", "record Pair<First, Second>(first: First, second: Second);")
+                .Replace("requires stars >= 1, stars <= 5;", "requires stars > 0;")
+                .Replace("requires count >= 0;", "requires count >= 1,  count < 1000;");
+            var result = CompileIn(folder, changed, WireShapeMode.Record);
+            Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+            Assert.Contains("\"count < 1000\"", File.ReadAllText(path));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    /// <summary>A shape recorded before conditions and type parameters were (no format) doesn't make them all look new.</summary>
+    [Fact]
+    public void A_shape_recorded_before_conditions_were_isnt_broken_by_them()
+    {
+        var folder = Directory.CreateTempSubdirectory("piper-shape").FullName;
+        try
+        {
+            var path = Path.Combine(folder, "Shelf.shape.json");
+            Assert.True(CompileIn(folder, Catalogue, WireShapeMode.Record).Success);
+            var old = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+            old.Remove("format");
+            foreach (var (_, type) in old["types"]!.AsObject())
+            {
+                type!.AsObject().Remove("requires");
+                type.AsObject().Remove("typeParameters");
+            }
+            File.WriteAllText(path, WireShapes.Write(old));
+
+            var result = CompileIn(folder, Catalogue, WireShapeMode.Record);
+            Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+            Assert.Contains("\"format\": 2", File.ReadAllText(path));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("count >= 1", "count > 0", true)]
+    [InlineData("count > 0", "count >= 1", false)]       // not known to be an int
+    [InlineData("0 < count", "count >= 0", true)]
+    [InlineData("count == 3", "count <= 5", true)]
+    [InlineData("count <= 5", "count < 5", false)]
+    [InlineData("title.Length > 0", "title.Length > 1", false)]
+    [InlineData("a > 0", "b > 0", false)]
+    [InlineData("count != 0", "count > 0", false)]
+    public void A_condition_implies_another_on_the_same_thing(string condition, string other, bool implies) =>
+        Assert.Equal(implies, Piper.Plugins.WireShapes.Implies(condition, other));
 
     [Fact]
     public void A_shape_file_that_cant_be_read_is_an_error()

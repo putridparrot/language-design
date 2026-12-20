@@ -1189,9 +1189,14 @@ finishing it), container publishing, and hosted workers; and of actor clustering
    `PluginAnalysis.CheckWireShape` gives any plugin. Still to come:
    - ~~the remote actors plugin's messages and replies~~, done: each actor's in `Name.shape.json` (apps/stock and
      apps/grid record theirs);
-   - `requires` tightened on a record callers send (old clients' values may now be refused);
-   - generic records, whose fields are recorded in terms of their type parameters;
-   - a server answering clients of more than one shape (versioned routes).
+   - ~~`requires` tightened on a record callers send~~, done: each type's conditions are recorded, and one added to a
+     type callers send is breaking unless one it had implies it (`stars > 0` for `stars >= 1`), as is one dropped from
+     a type they read (their constructor still checks it);
+   - ~~generic records~~, done: a generic type's type parameters are recorded, and its fields compared by each one's
+     place, so renaming `T` isn't a break and swapping `Pair<A, B>` to `Pair<B, A>` is. A shape records its `format`
+     (2): one recorded before has neither, so its conditions aren't compared;
+   - a server answering clients of more than one shape (versioned routes): designed, see
+     [an api's versions](#an-apis-versions-a-design).
 2. **Tracing through actors** (OpenTelemetry). The stock and grid apps needed hand-built dashboards and `servedBy`
    fields to see which node did what. The plugin generates each remote message's envelope, so it can carry the trace
    context: one request becomes one trace through HTTP, node A and the product actor on node B, with handler times and
@@ -1684,6 +1689,64 @@ break what's running, and the output doubles as the release's notes on what chan
 **In order:** ~~the database's shape and its checks; `piper db migrate` with SQLite and the baseline (apps/tracker's
 `tracker.db` is the first user); PostgreSQL and SQL Server, and the lock; `migrate` in the server clause~~, done, and tested against PostgreSQL and SQL Server in containers (the tests skip
 without Docker); then ~~`piper check --since`~~, done.
+
+### An api's versions: a design
+
+**Status:** designed, not built.
+
+**The problem.** A breaking change to an `api` is an error, and `--accept-breaking` is the only way past it, which
+strands every client built before: a desktop already installed, a partner's integration, old pods mid-rollout. The
+way out that services take is to answer both shapes for a while, the old for the clients that have it and the new for
+the rest, and drop the old once nothing calls it. Piper can't express that today: an api is one shape, recorded in one
+file, so a second one needs a second api by another name, and nothing ties the two together or checks that the old
+one is kept as it was.
+
+**The proposal: versions, as workflows have them.** The same words, `version` and `as`, so it reads as workflows do:
+
+```piper
+api TrackerApi "/api/v2" version 2 {
+    fn Issue(id: IssueId) => IssueView? = get "/issues/{id:int}";
+    fn AddIssue(projectId: ProjectId, issue: NewIssue) => Result<IssueView, IssueError> = post "/projects/{projectId:int}/issues";
+}
+
+// What clients built before call, kept unchanged until none are left.
+api TrackerApiV1 as TrackerApi "/api" version 1 {
+    fn Issue(id: IssueId) => IssueViewV1? = get "/issues/{id:int}";
+    fn AddIssue(projectId: ProjectId, issue: NewIssueV1) => Result<IssueViewV1, IssueError> = post "/projects/{projectId:int}/issues";
+}
+```
+
+- **On the wire, a version is its route,** written out (`"/api/v2"`), not a header or a prefix Piper adds. It's
+  explicit, shows in logs, caches and OpenAPI, needs no package (as Asp.Versioning would be), and asks nothing of a
+  client already built: version 1 keeps the route it had, so adding a version changes nothing for the clients that
+  have it. Two versions answering the same method and route is an error, as nothing could tell them apart.
+- **A shape per version:** `TrackerApi.shape.json` is version 1 (an api without `version` is 1, so the file already
+  checked in is it, unchanged) and `TrackerApi.v2.shape.json` version 2. Each is checked against its own, so the old
+  version kept as it was keeps passing, and a change to it that would break its clients is still an error.
+- **Renaming a type isn't breaking** (needed first): JSON carries fields, not type names, so the old version's
+  `IssueViewV1` is the `IssueView` its clients read, if its fields are. Today the shape compares a call's types by
+  name, so moving the old version to a renamed copy would look like a break. Instead a call's types are matched
+  through the call: what it answered before and answers now are compared by their fields, whatever they're named.
+- **The server** answers each version with its own endpoints, checked against that version as today:
+  `endpoints Api: TrackerApi { … }` and `endpoints ApiV1: TrackerApiV1 { … }`. An old version's handler usually calls
+  the new one and converts, so the logic is written once:
+  `get "/issues/{id:int}" (id: IssueId, store: Store) => Issues.Find(store, id).Map(IssueViewV1.From)`.
+- **Clients:** each version is its own class (`TrackerApi`, `TrackerApiV1`), so a client is built for the one it
+  calls. A shared project keeps every version a server answers; a client uses the latest.
+- **OpenAPI:** one document, each version's operations tagged with it (`v1`, `v2`); their routes differ, so they fit.
+- **Dropping a version** is deleting it and its shape file, as for a workflow's: deliberate, and `piper check --since`
+  lists it as a removed shape, so a release's notes say so.
+
+**Steps:**
+
+1. A renamed type that a call still sends or answers, with the same fields, isn't a break.
+2. `version` and `as` on an api: a shape file per version, a client class per version, and two versions on one
+   method and route an error.
+3. The web plugin: endpoints per version, each checked against its version, and OpenAPI's tags. A test app answering
+   two versions, a client of each calling it.
+
+**Later, if wanted:** `version 1 deprecated` sending the `Deprecation` header (RFC 9745), and a `Sunset` date; versions
+told apart by a header, for an api that can't change its routes.
 
 ## UI
 

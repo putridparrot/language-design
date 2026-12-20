@@ -1,5 +1,6 @@
 {
   "name": "Jobs",
+  "format": 2,
   "calls": {
     "Cancelled version 1": {
       "name": "Cancelled version 1",

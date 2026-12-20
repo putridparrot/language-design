@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Piper.Binding;
 
 namespace Piper.Plugins;
@@ -42,6 +43,13 @@ public sealed record WireOperation(
 public static class WireShapes
 {
     private const string Request = "request", Response = "response";
+
+    /// <summary>
+    /// What a recorded shape holds: 2 adds each type's `requires` and a generic type's type parameters. A shape recorded
+    /// before (no <c>format</c>) didn't record them, so its conditions aren't compared (they'd all look new), and its
+    /// type parameters are taken to be the ones the program has now.
+    /// </summary>
+    private const int Format = 2;
 
     /// <summary>The shape of <paramref name="operations"/>, as the JSON that's recorded.</summary>
     public static JsonObject Describe(string name, IEnumerable<WireOperation> operations)
@@ -85,22 +93,37 @@ public static class WireShapes
                 case RecordSymbol { IsNewtype: true } newtype:
                     shape["kind"] = "newtype";
                     shape["value"] = newtype.Fields.IsEmpty ? "?" : Binding.TypeSubstitution.FieldType(newtype.Fields[0], type).ToString();
+                    if (Conditions(newtype.Invariants) is { } newtypeRequires)
+                        shape["requires"] = newtypeRequires;
                     break;
                 case RecordSymbol record:
                     shape["kind"] = "record";
+                    if (TypeParameters(record) is { } recordParameters)
+                        shape["typeParameters"] = recordParameters;
                     shape["fields"] = Fields(record.Fields);
+                    if (Conditions(record.Invariants) is { } recordRequires)
+                        shape["requires"] = recordRequires;
                     break;
                 case EnumSymbol @enum:
                     shape["kind"] = "enum";
+                    if (TypeParameters(@enum) is { } enumParameters)
+                        shape["typeParameters"] = enumParameters;
                     var variants = new JsonObject();
+                    var variantRequires = new JsonObject();
                     foreach (var variant in @enum.Variants)
+                    {
                         variants[variant.Name] = Fields(variant.Fields);
+                        if (Conditions(variant.Invariants) is { } conditions)
+                            variantRequires[variant.Name] = conditions;
+                    }
                     shape["variants"] = variants;
+                    if (variantRequires.Count > 0)
+                        shape["requires"] = variantRequires;
                     break;
             }
             described[key] = shape;
         }
-        return new JsonObject { ["name"] = name, ["calls"] = calls, ["types"] = described };
+        return new JsonObject { ["name"] = name, ["format"] = Format, ["calls"] = calls, ["types"] = described };
     }
 
     private static IEnumerable<FieldSymbol> FieldsOf(TypeSymbol definition) => definition switch
@@ -118,6 +141,20 @@ public static class WireShapes
             shape[field.Name] = field.Default is null ? field.Type.ToString() : $"{field.Type} = default";
         return shape;
     }
+
+    /// <summary>
+    /// A generic type's type parameters, in order, so its fields (written in their terms, <c>List&lt;T&gt;</c>) are compared
+    /// by position: renaming one changes nothing on the wire, but swapping two does. Nothing for a type that isn't generic,
+    /// so its recorded shape is as it was.
+    /// </summary>
+    private static JsonArray? TypeParameters(NamedTypeDefinition type) =>
+        type.IsGeneric ? new JsonArray([.. type.TypeParameters.Select(p => (JsonNode)p.Name)]) : null;
+
+    /// <summary>Its `requires` conditions as written (each run of whitespace one space), or nothing if there are none.</summary>
+    private static JsonArray? Conditions(ImmutableArray<BoundContract> contracts) =>
+        contracts.IsEmpty ? null : new JsonArray([.. contracts.Select(c => (JsonNode)Normalize(c.Text))]);
+
+    private static string Normalize(string condition) => Regex.Replace(condition.Trim(), @"\s+", " ");
 
     /// <summary>The recorded text: indented, its keys in a stable order, ending with a newline.</summary>
     public static string Write(JsonObject shape) =>
@@ -177,6 +214,7 @@ public static class WireShapes
     public static ImmutableArray<string> BreakingTypes(JsonObject before, JsonObject now, string callers)
     {
         var breaks = new List<string>();
+        var recorded = before["format"] is JsonValue format && format.TryGetValue<int>(out var version) && version >= Format;
         var newTypes = now["types"] as JsonObject ?? new JsonObject();
         foreach (var (typeName, oldNode) in before["types"] as JsonObject ?? new JsonObject())
         {
@@ -191,13 +229,19 @@ public static class WireShapes
                 breaks.Add($"{typeName} is now a{(kind is "enum" ? "n" : "")} {kind}, not a{(Text(oldType["kind"]) is "enum" ? "n" : "")} {Text(oldType["kind"])}");
                 continue;
             }
+            // A shape recorded before type parameters were has none: take them to be today's.
+            var typeParameters = Names(newType["typeParameters"]);
+            var parameters = new Parameters(typeName, recorded ? Names(oldType["typeParameters"]) : typeParameters, typeParameters);
             switch (kind)
             {
-                case "newtype" when Text(oldType["value"]) != Text(newType["value"]):
-                    breaks.Add($"{typeName} is now a {Text(newType["value"])}, not a {Text(oldType["value"])}");
+                case "newtype":
+                    if (Text(oldType["value"]) != Text(newType["value"]))
+                        breaks.Add($"{typeName} is now a {Text(newType["value"])}, not a {Text(oldType["value"])}");
+                    if (recorded) CompareRequires(typeName, oldType["requires"] as JsonArray, newType["requires"] as JsonArray, request, response, breaks, callers);
                     break;
                 case "record":
-                    CompareFields(typeName, oldType["fields"] as JsonObject ?? new JsonObject(), newType["fields"] as JsonObject ?? new JsonObject(), request, response, breaks, callers);
+                    CompareFields(typeName, oldType["fields"] as JsonObject ?? new JsonObject(), newType["fields"] as JsonObject ?? new JsonObject(), request, response, breaks, callers, parameters);
+                    if (recorded) CompareRequires(typeName, oldType["requires"] as JsonArray, newType["requires"] as JsonArray, request, response, breaks, callers);
                     break;
                 case "enum":
                     var oldVariants = oldType["variants"] as JsonObject ?? new JsonObject();
@@ -205,7 +249,10 @@ public static class WireShapes
                     foreach (var (variant, fields) in oldVariants)
                     {
                         if (newVariants[variant] is JsonObject newFields)
-                            CompareFields($"{typeName}.{variant}", fields as JsonObject ?? new JsonObject(), newFields, request, response, breaks, callers);
+                        {
+                            CompareFields($"{typeName}.{variant}", fields as JsonObject ?? new JsonObject(), newFields, request, response, breaks, callers, parameters);
+                            if (recorded) CompareRequires($"{typeName}.{variant}", oldType["requires"]?[variant] as JsonArray, newType["requires"]?[variant] as JsonArray, request, response, breaks, callers);
+                        }
                         else if (request)
                             breaks.Add($"{typeName}.{variant} is gone, but {callers} may still send it");
                     }
@@ -224,7 +271,7 @@ public static class WireShapes
     /// A field callers send (<paramref name="request"/>) can't become needed unless it may be left out; one they read
     /// (<paramref name="response"/>) can't go unless it could already be missing; and no field can change its type.
     /// </summary>
-    private static void CompareFields(string owner, JsonObject before, JsonObject now, bool request, bool response, List<string> breaks, string callers)
+    private static void CompareFields(string owner, JsonObject before, JsonObject now, bool request, bool response, List<string> breaks, string callers, Parameters parameters)
     {
         foreach (var (field, oldNode) in before)
         {
@@ -236,8 +283,11 @@ public static class WireShapes
                 continue;
             }
             var newText = Text(newNode) ?? "";
-            if (TypeOf(oldText) != TypeOf(newText))
-                breaks.Add($"{owner}'s field '{field}' is now {TypeOf(newText)}, not {TypeOf(oldText)}");
+            if (Positional(TypeOf(oldText), parameters.Before) != Positional(TypeOf(newText), parameters.Now))
+                breaks.Add(TypeOf(oldText) == TypeOf(newText)
+                    // The same text, but a type parameter that has moved: `Pair<A, B>` made `Pair<B, A>`.
+                    ? $"{owner}'s field '{field}' is now {TypeOf(newText)} of {parameters.Type}<{string.Join(", ", parameters.Now)}>, not of {parameters.Type}<{string.Join(", ", parameters.Before)}>"
+                    : $"{owner}'s field '{field}' is now {TypeOf(newText)}, not {TypeOf(oldText)}");
             else if (request && IsOptional(oldText) && !IsOptional(newText))
                 breaks.Add($"{owner}'s field '{field}' no longer has a default, but {callers} may leave it out");
         }
@@ -246,6 +296,87 @@ public static class WireShapes
             if (request && before[field] is null && !IsOptional(Text(newNode) ?? ""))
                 breaks.Add($"{owner} has a new field, '{field}', which {callers} don't send; give it a default, or make it optional");
         }
+    }
+
+    /// <summary>A generic type's type parameters before and now, by name in order (none for a type that isn't generic).</summary>
+    private sealed record Parameters(string Type, ImmutableArray<string> Before, ImmutableArray<string> Now);
+
+    private static ImmutableArray<string> Names(JsonNode? node) =>
+        node is JsonArray array ? [.. array.Select(Text).OfType<string>()] : [];
+
+    /// <summary>A field's type with each type parameter written as its place (<c>List&lt;#0&gt;</c>), so a rename isn't a change.</summary>
+    private static string Positional(string type, ImmutableArray<string> parameters)
+    {
+        if (parameters.IsEmpty)
+            return type;
+        return Regex.Replace(type, @"(?<![\w.])[A-Za-z_]\w*\b", m => parameters.IndexOf(m.Value) is >= 0 and var at ? $"#{at}" : m.Value);
+    }
+
+    /// <summary>
+    /// A value callers send must still be accepted: a `requires` added (or changed) on a type sent to the program can
+    /// refuse what they send, unless a condition it already had implies it (<c>count &gt; 0</c> before, <c>count &gt;= 0</c>
+    /// now). And one callers read must still be accepted by them, as reading it runs their old constructor's
+    /// conditions: one dropped (or loosened) on a type the program sends can give them what they refuse.
+    /// </summary>
+    private static void CompareRequires(string owner, JsonArray? before, JsonArray? now, bool request, bool response, List<string> breaks, string callers)
+    {
+        var old = before is null ? [] : before.Select(Text).OfType<string>().ToList();
+        var current = now is null ? [] : now.Select(Text).OfType<string>().ToList();
+        if (request)
+        {
+            foreach (var condition in current.Where(c => !old.Any(o => Implies(o, c))))
+                breaks.Add($"{owner} now requires {condition}, which values {callers} send may not meet; loosen it, or check it where they're used");
+        }
+        if (response)
+        {
+            foreach (var condition in old.Where(o => !current.Any(c => Implies(c, o))))
+                breaks.Add($"{owner} no longer requires {condition}, but {callers} still check it when they read one");
+        }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="condition"/> holding means <paramref name="other"/> does: the same condition, or both a
+    /// comparison of the same thing with a number (<c>count &gt;= 1</c> implies <c>count &gt; 0</c>). Anything else isn't
+    /// known to, so a change to it is taken as breaking.
+    /// </summary>
+    public static bool Implies(string condition, string other)
+    {
+        if (condition == other)
+            return true;
+        if (Range(condition) is not { } a || Range(other) is not { } b || a.Of != b.Of)
+            return false;
+        bool lower = b.Low is null || a.Low is { } al && (al > b.Low || al == b.Low && (a.LowOpen || !b.LowOpen));
+        bool upper = b.High is null || a.High is { } ah && (ah < b.High || ah == b.High && (a.HighOpen || !b.HighOpen));
+        return lower && upper;
+    }
+
+    private sealed record Interval(string Of, decimal? Low, bool LowOpen, decimal? High, bool HighOpen);
+
+    /// <summary><c>count &gt; 0</c> (or <c>0 &lt; count</c>) as the values it lets through; nothing for any other condition.</summary>
+    private static Interval? Range(string condition)
+    {
+        var match = Regex.Match(condition, @"^(?<left>[^<>=!]+?)\s*(?<op><=|>=|==|<|>)\s*(?<right>[^<>=!]+)$");
+        if (!match.Success)
+            return null;
+        var (left, op, right) = (match.Groups["left"].Value.Trim(), match.Groups["op"].Value, match.Groups["right"].Value.Trim());
+        if (!Number(right, out var value))
+        {
+            if (!Number(left, out value))
+                return null;
+            (left, op) = (right, op switch { "<" => ">", ">" => "<", "<=" => ">=", ">=" => "<=", _ => op });
+        }
+        return op switch
+        {
+            ">" => new Interval(left, value, true, null, false),
+            ">=" => new Interval(left, value, false, null, false),
+            "<" => new Interval(left, null, false, value, true),
+            "<=" => new Interval(left, null, false, value, false),
+            _ => new Interval(left, value, false, value, false),
+        };
+
+        static bool Number(string text, out decimal value) =>
+            decimal.TryParse(text.TrimEnd('m', 'M', 'L', 'l', 'd', 'D', 'f', 'F').Replace("_", ""),
+                System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value);
     }
 
     private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;

@@ -1,5 +1,6 @@
 {
   "name": "Account",
+  "format": 2,
   "calls": {
     "Account.Deposit": {
       "name": "Account.Deposit",

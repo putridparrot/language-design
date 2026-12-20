@@ -1,5 +1,6 @@
 {
   "name": "Payments",
+  "format": 2,
   "calls": {
     "payments: PaymentReceived": {
       "name": "event PaymentReceived",

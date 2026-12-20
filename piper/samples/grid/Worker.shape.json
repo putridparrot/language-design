@@ -1,5 +1,6 @@
 {
   "name": "Worker",
+  "format": 2,
   "calls": {
     "Worker.Count": {
       "name": "Worker.Count",

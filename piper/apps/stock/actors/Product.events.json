@@ -1,5 +1,6 @@
 {
   "name": "Product",
+  "format": 2,
   "calls": {
     "Received version 1": {
       "name": "Received version 1",
