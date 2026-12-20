@@ -34,22 +34,36 @@ public sealed class PiperSimulation : PiperRuntime
     private readonly Clock _clock;
     private readonly List<(SendOrPostCallback Callback, object? State)> _ready = [];
     private readonly PriorityQueue<Timer, (long Due, long Order)> _timers = new();
-    private readonly Queue<string> _timeline = new();
+    private readonly Queue<SimulationLine> _timeline = new();
     private readonly List<Func<Task>> _atEnd = [];
     private readonly Lock _gate = new();
     private Thread? _thread;
     private long _now;          // ticks since the epoch
     private long _timerOrder;
     private long _steps;
+    private long _lines;
     private bool _outside;
 
-    private PiperSimulation(int seed, SimulationOptions options, PiperChoices choices)
+    /// <summary>The choices this run made that weren't the calmest, when it's recording them (a failure's replay); else null.</summary>
+    private readonly List<SimulationChoice>? _departures;
+
+    /// <summary>What a choice made now is, if what draws it doesn't say.</summary>
+    private string _kind = ProgramDraw;
+
+    private const string ProgramDraw = "a random number the program drew";
+
+    private PiperSimulation(int seed, SimulationOptions options, PiperChoices choices, bool record)
     {
         Seed = seed;
         Options = options;
         _choices = choices;
         _random = new ChoiceRandom(choices);
         _clock = new Clock(this);
+        if (record)
+        {
+            _departures = [];
+            choices.Drew = Drew;
+        }
     }
 
     /// <summary>The simulation the running code is in (a <c>simulate</c> test's): an InvalidOperationException outside one.</summary>
@@ -73,30 +87,108 @@ public sealed class PiperSimulation : PiperRuntime
     /// <summary>Simulated time since the run started.</summary>
     public TimeSpan Elapsed => TimeSpan.FromTicks(_now);
 
-    /// <summary>What happened, in order, each line stamped with its simulated time: what <see cref="Log"/> was told, and the
-    /// simulation's own notes (a fault injected, a node crashing).</summary>
-    public IReadOnlyList<string> Timeline => [.. _timeline];
+    /// <summary>What happened, in order, each line stamped with its simulated time: what <see cref="Log"/> and
+    /// <see cref="Trace"/> were told, and the simulation's own notes (a fault injected, a node crashing).</summary>
+    public IReadOnlyList<string> Timeline => [.. _timeline.Select(l => l.ToString())];
+
+    /// <summary>The same lines, each with its number in the run and whether it's notable.</summary>
+    public IReadOnlyList<SimulationLine> Lines => [.. _timeline];
+
+    /// <summary>
+    /// The choices this run made that weren't the calmest, each with when and what it decided, if it's recording them: a
+    /// failure's run is replayed to record them (after shrinking), so a run that passes pays nothing for them.
+    /// </summary>
+    public IReadOnlyList<SimulationChoice> Departures => _departures is null ? [] : [.. _departures];
 
     /// <summary>How many things the simulation has run: continuations, timers and started work.</summary>
     public long Steps => _steps;
 
-    /// <summary>Adds a line to the timeline, stamped with the simulated time.</summary>
-    public void Log(string line)
+    /// <summary>Adds a notable line to the timeline, stamped with the simulated time: what a failure's report shows
+    /// leading up to it (what the program logs, a node crashing, a flag's answer).</summary>
+    public void Log(string line) => Add(line, notable: true);
+
+    /// <summary>Adds a routine line (a message delivered): kept in the timeline, but counted rather than shown in a
+    /// failure's report, unless it's just before the failure.</summary>
+    public void Trace(string line) => Add(line, notable: false);
+
+    private void Add(string line, bool notable)
     {
-        if (_timeline.Count >= Options.TimelineLimit)
-            _timeline.Dequeue();
-        _timeline.Enqueue($"{Elapsed.TotalSeconds,10:0.000}s  {line}");
+        lock (_timeline)
+        {
+            if (_timeline.Count >= Options.TimelineLimit)
+                _timeline.Dequeue();
+            _timeline.Enqueue(new SimulationLine(++_lines, Elapsed, line, notable));
+        }
     }
 
     /// <summary>
     /// True with probability <paramref name="probability"/>: one of the run's choices, false when the choice is 0, so
-    /// shrinking a failing run takes away the faults it doesn't need.
+    /// shrinking a failing run takes away the faults it doesn't need. <paramref name="label"/> says what it means when
+    /// it's true (<c>() =&gt; $"lost: {from} -&gt; {to}"</c>), made only when a failure's run is replayed.
     /// </summary>
-    public bool Chance(double probability) => probability > 0 && (probability >= 1 || _random.NextDouble() >= 1 - probability);
+    public bool Chance(double probability, Func<string>? label = null) =>
+        probability > 0 && (probability >= 1 || Choosing(
+            () => _random.NextDouble() >= 1 - probability,
+            taken => taken ? label?.Invoke() ?? $"a chance of {probability:0.###}, taken" : null,
+            "a chance, not taken"));
 
-    /// <summary>A time between <paramref name="least"/> and <paramref name="most"/>, chosen by the run (the least for choice 0).</summary>
-    public TimeSpan Between(TimeSpan least, TimeSpan most) =>
-        most <= least ? least : least + TimeSpan.FromTicks((long)(_random.NextDouble() * (most - least).Ticks));
+    /// <summary>
+    /// A time between <paramref name="least"/> and <paramref name="most"/>, chosen by the run (the least for choice 0).
+    /// <paramref name="label"/> says what it's the time of, when it's more than the least (<c>() =&gt; "slow: …"</c>).
+    /// </summary>
+    public TimeSpan Between(TimeSpan least, TimeSpan most, Func<string>? label = null) =>
+        most <= least ? least : Choosing(
+            () => least + TimeSpan.FromTicks((long)(_random.NextDouble() * (most - least).Ticks)),
+            time => $"{label?.Invoke() ?? "a time"}: {Duration(time)}, not {Duration(least)}",
+            "a time");
+
+    /// <summary>
+    /// Makes one decision from the run's choices (<paramref name="draw"/>, which may draw several), and if any wasn't
+    /// the calmest, records them as one, labelled by <paramref name="label"/> given what was decided, or by
+    /// <paramref name="kind"/> if it answers null. Without a recording (a run that's exploring or shrinking), it only draws.
+    /// </summary>
+    public T Choosing<T>(Func<T> draw, Func<T, string?> label, string kind = "a choice the simulation made")
+    {
+        if (_departures is null)
+            return draw();
+        int from;
+        lock (_departures)
+            from = _departures.Count;
+        var saved = _kind;
+        _kind = kind;
+        T result;
+        try
+        {
+            result = draw();
+        }
+        finally
+        {
+            _kind = saved;
+        }
+        lock (_departures)
+        {
+            if (_departures.Count > from)
+            {
+                var first = _departures[from];
+                _departures.RemoveRange(from, _departures.Count - from);
+                _departures.Add(first with { Label = label(result) ?? first.Label });
+            }
+        }
+        return result;
+    }
+
+    /// <summary>Records a choice that wasn't the calmest, as what's drawing it says it is.</summary>
+    private void Drew(int index, ulong value)
+    {
+        if (value == 0)
+            return;
+        lock (_departures!)
+            _departures.Add(new SimulationChoice(Elapsed, _lines, _kind));
+    }
+
+    /// <summary>A time as a failure's report shows it: in milliseconds below a second.</summary>
+    internal static string Duration(TimeSpan time) =>
+        time < TimeSpan.FromSeconds(1) ? $"{time.TotalMilliseconds:0.###} ms" : $"{time.TotalSeconds:0.###} s";
 
     /// <summary>Waits <paramref name="time"/> of simulated time (which passes at once, unless something's to be done).</summary>
     public override Task Delay(TimeSpan delay, CancellationToken cancellation)
@@ -161,7 +253,21 @@ public sealed class PiperSimulation : PiperRuntime
             return run.Result!;
         var (shrunk, shrinks) = Shrink(run, choices => Attempt(seed, new PiperChoices(choices, null, 100) { Limit = MaxChoices }, body, options),
             options.ShrinkAttempts);
-        throw new SimulationFailedException(seed, shrunk.Failure!, shrunk.Timeline) { Shrinks = shrinks, Departures = Departures(shrunk.Choices) };
+        var shown = Recorded(shrunk, choices => Attempt(seed, new PiperChoices(choices, null, 100) { Limit = MaxChoices }, body, options, record: true));
+        throw new SimulationFailedException(seed, shown.Failure!, shown.Timeline)
+        {
+            Shrinks = shrinks, Departures = CountDepartures(shrunk.Choices), Lines = shown.Lines, Choices = shown.Departures,
+        };
+    }
+
+    /// <summary>
+    /// A failed run again, recording what it did differently (<see cref="Departures"/>): the same choices make the same
+    /// run, but if it now differs (work from outside the simulation), the run as it was, without them.
+    /// </summary>
+    private static Outcome<T> Recorded<T>(Outcome<T> failed, Func<List<ulong>, Outcome<T>> replay)
+    {
+        var again = replay(failed.Choices);
+        return again.Failure is { } failure && Same(failure, failed.Failure!) ? again : failed;
     }
 
     /// <summary>
@@ -171,9 +277,16 @@ public sealed class PiperSimulation : PiperRuntime
     public static void Run(PiperChoices choices, Func<PiperSimulation, Task> body, SimulationOptions? options = null)
     {
         choices.Limit = MaxChoices;
-        var run = Attempt<bool>(0, choices, async sim => { await body(sim); return true; }, options ?? SimulationOptions.Default);
-        if (run.Failure is not null)
-            throw new SimulationFailedException(null, run.Failure, run.Timeline);
+        options ??= SimulationOptions.Default;
+        Func<PiperSimulation, Task<bool>> run = async sim => { await body(sim); return true; };
+        // The values were drawn first; the run's own choices are the rest, which a recording replays alone.
+        var values = choices.Drawn.Count;
+        var outcome = Attempt(0, choices, run, options);
+        if (outcome.Failure is null)
+            return;
+        var shown = Recorded(outcome with { Choices = [.. outcome.Choices.Skip(values)] },
+            own => Attempt(0, new PiperChoices(own, null, choices.Size) { Limit = MaxChoices }, run, options, record: true));
+        throw new SimulationFailedException(null, shown.Failure!, shown.Timeline) { Lines = shown.Lines, Choices = shown.Departures };
     }
 
     /// <summary>
@@ -200,14 +313,17 @@ public sealed class PiperSimulation : PiperRuntime
         public override PiperChoices Generate(PiperChoices choices) => choices;
     }
 
-    /// <summary>One run: what it answered, or why it failed; its timeline; and the choices it made.</summary>
-    private sealed record Outcome<T>(T? Result, Exception? Failure, IReadOnlyList<string> Timeline, List<ulong> Choices);
+    /// <summary>One run: what it answered, or why it failed; its timeline; the choices it made; and, if it recorded them,
+    /// those that weren't the calmest.</summary>
+    private sealed record Outcome<T>(T? Result, Exception? Failure, IReadOnlyList<string> Timeline, List<ulong> Choices,
+        IReadOnlyList<SimulationLine> Lines, IReadOnlyList<SimulationChoice> Departures);
 
-    private static Outcome<T> Attempt<T>(int seed, PiperChoices choices, Func<PiperSimulation, Task<T>> body, SimulationOptions options)
+    private static Outcome<T> Attempt<T>(int seed, PiperChoices choices, Func<PiperSimulation, Task<T>> body, SimulationOptions options, bool record = false)
     {
-        var simulation = new PiperSimulation(seed, options, choices);
+        var simulation = new PiperSimulation(seed, options, choices, record);
         var failure = simulation.Drive(body);
-        return new Outcome<T>(failure is null ? (T)simulation._result! : default, failure, simulation.Timeline, [.. choices.Drawn]);
+        return new Outcome<T>(failure is null ? (T)simulation._result! : default, failure, simulation.Timeline, [.. choices.Drawn],
+            simulation.Lines, simulation.Departures);
     }
 
     /// <summary>
@@ -273,12 +389,12 @@ public sealed class PiperSimulation : PiperRuntime
         System.Text.RegularExpressions.Regex.Replace(failure.Message, @"-?\d+", "#");
 
     /// <summary>How many of a run's choices weren't the calmest (0).</summary>
-    private static int Departures(List<ulong> choices) => choices.Count(c => c != 0);
+    private static int CountDepartures(List<ulong> choices) => choices.Count(c => c != 0);
 
     /// <summary>Fewer choices that aren't 0, or as many and lower at the first that differs (trailing 0s aside).</summary>
     private static bool Simpler(List<ulong> candidate, List<ulong> best)
     {
-        int a = Departures(candidate), b = Departures(best);
+        int a = CountDepartures(candidate), b = CountDepartures(best);
         if (a != b)
             return a < b;
         var count = Math.Max(candidate.Count, best.Count);
@@ -384,7 +500,10 @@ public sealed class PiperSimulation : PiperRuntime
             }
             if (_ready.Count == 0)
                 return null;
-            var index = _ready.Count == 1 ? 0 : (int)_choices.Draw((ulong)_ready.Count);
+            var count = _ready.Count;
+            // Labelled only when recording, as this is the simulation's busiest path.
+            var index = count == 1 ? 0 : _departures is null ? (int)_choices.Draw((ulong)count)
+                : (int)Choosing(() => _choices.Draw((ulong)count), i => $"ran ready work out of order: {i} of {count} ready before it waited", "ran ready work out of order");
             var step = _ready[index];
             _ready.RemoveAt(index);
             return step;
@@ -540,6 +659,12 @@ public sealed class SimulationFailedException(int? seed, Exception error, IReadO
     /// <summary>How many of the shrunk run's choices weren't the calmest: the scheduling and faults the failure needs.</summary>
     public int Departures { get; init; }
 
+    /// <summary>The run's timeline, each line numbered and marked notable or routine.</summary>
+    public IReadOnlyList<SimulationLine> Lines { get; init; } = [];
+
+    /// <summary>What the run did differently from the calmest run, each choice with when and what it decided.</summary>
+    public IReadOnlyList<SimulationChoice> Choices { get; init; } = [];
+
     public override string Message
     {
         get
@@ -552,6 +677,22 @@ public sealed class SimulationFailedException(int? seed, Exception error, IReadO
                 (shown.Count == 0 ? "" : "Its timeline (simulated time):\n" + string.Join("\n", shown));
         }
     }
+}
+
+/// <summary>A line of a simulated run's timeline: its number in the run, when, what, and whether it's notable
+/// (<see cref="PiperSimulation.Log"/>) or routine (<see cref="PiperSimulation.Trace"/>).</summary>
+public sealed record SimulationLine(long Number, TimeSpan At, string Text, bool Notable)
+{
+    public override string ToString() => $"{At.TotalSeconds,10:0.000}s  {Text}";
+}
+
+/// <summary>
+/// One of a run's choices that wasn't the calmest: when it was made, after which timeline line (its
+/// <see cref="SimulationLine.Number"/>, 0 before any), and what it decided ("lost: sim:1 -&gt; sim:3: …").
+/// </summary>
+public sealed record SimulationChoice(TimeSpan At, long AfterLine, string Label)
+{
+    public override string ToString() => $"{At.TotalSeconds,10:0.000}s  {Label}";
 }
 
 /// <summary>

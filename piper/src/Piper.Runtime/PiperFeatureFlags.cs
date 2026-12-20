@@ -173,14 +173,14 @@ public static class FeatureFlagRuns
         {
             if (answers.TryGetValue((flag, key), out var kept))
                 return kept;
-            var answer = options[runtime.Random.Next(options.Length)];
+            static string Text(object? value) => value switch { null => "off", true => "on", false => "off", _ => value.ToString()! };
+            var who = key is null ? "" : $" for {key}";
+            var simulation = runtime as PiperSimulation;
+            var answer = simulation is null ? options[runtime.Random.Next(options.Length)]
+                : simulation.Choosing(() => options[runtime.Random.Next(options.Length)],
+                    chosen => $"flag {flag}{who}: {Text(chosen)}, not {Text(configured)} as configured", $"flag {flag}{who}");
             answers[(flag, key)] = answer;
-            if (runtime is PiperSimulation simulation)
-            {
-                static string Text(object? value) => value switch { null => "off", true => "on", false => "off", _ => value.ToString()! };
-                var who = key is null ? "" : $" for {key}";
-                simulation.Log($"flag {flag}{who}: {Text(answer)}{(Equals(answer, configured) ? "" : $" (configured {Text(configured)})")}");
-            }
+            simulation?.Log($"flag {flag}{who}: {Text(answer)}{(Equals(answer, configured) ? "" : $" (configured {Text(configured)})")}");
             return answer;
         }
     }

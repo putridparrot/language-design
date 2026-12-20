@@ -2483,8 +2483,10 @@ FAIL no update is lost
   reaches, through any of the program's functions and methods, is a warning (PIP0512) where it's called, naming the
   test, the functions leading there, and what to use instead. Real I/O and a library's own threads still work, but
   outside the simulation's choices, so a run may not repeat; the timeline notes work that came from outside.
-- **`PiperSimulation.Running`** is the running simulation (no `using` is needed): `Log(line)` adds to its timeline,
-  which a failure shows the end of; `Elapsed`, `Random`, `Chance(p)` and `Delay(t)`.
+- **`PiperSimulation.Running`** is the running simulation (no `using` is needed): `Log(line)` adds a notable line to
+  its timeline, which a failure shows the end of, and `Trace(line)` a routine one; `Elapsed`, `Random`, `Chance(p)`
+  and `Delay(t)`. `Chance(p, () => "lost: the reply")` says what a chance means when it's taken, so a failure's
+  `Choices`, what its shrunk run did differently from the calmest run, says so too.
 - **With `for`:** a property test can be simulated too: `test "x" for (n: int in 1..10) simulate { … }`. Each case's
   run goes on making its choices from the list its values came from, so the values and the run are shrunk together,
   and repeat with the property's seed (shown as `simulation = (the simulated run, shrunk with the values)`).

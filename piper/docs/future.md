@@ -1643,7 +1643,7 @@ handlers; waking a node's runner as its own actors save, so a read after a write
 
 ### A failed simulation, shown as what caused it: a design
 
-**Status:** a design; nothing built yet.
+**Status:** step 1 is done: labelled choices, and notable and routine lines. The report itself (step 2) is next.
 
 **The problem.** A simulated test that fails is shrunk to the fewest choices that still fail it, and says how many
 ("shrunk 14 times, to 3 choices from the calmest run"), but not which. What it shows is the shrunk run's last 60
@@ -1674,10 +1674,12 @@ FAIL no product is oversold, whatever the network and the nodes do (seed 1234)
 
 - **Choices say what they decided.** Each choice the run makes is drawn where something is decided, so it's labelled
   there: `simulation.Chance(Faults.Drop, () => $"lost: {from} -> {to}: {message}")`. The label is a function, made
-  only for a choice that wasn't the calmest (a departure), so a passing run pays nothing for it. Piper's own draws are
-  labelled (the network's losses, copies and latencies; a cluster's crashes, stops and splits; a feature flag's answer;
-  a lock lost); a draw with no label is named by its kind ("the order two ready steps ran in", "a random number the
-  program drew"), and a property test's generated values aren't departures: they're shown as its inputs, as now.
+  only for a choice that wasn't the calmest (a departure). Departures are recorded only when the shrunk run is replayed
+  once more for its report: an unshrunk run departs at almost every step, so recording while exploring would cost
+  every run that passes. Piper's own draws are labelled (the network's losses, copies and latencies; a cluster's
+  crashes, restarts and splits; a feature flag's answer; ready work run out of order); a draw with no label is named
+  by its kind ("a random number the program drew"), and a property test's generated values aren't departures: they're
+  shown as its inputs, as now.
 - **"Each needed" is checked, not assumed.** Shrinking already tries every remaining departure at the calmest
   value; if it finished within its budget, none can go without the failure changing or going, and the report says so. If the budget ran out first, it says
   they "may not all be needed".
@@ -1702,9 +1704,11 @@ FAIL no product is oversold, whatever the network and the nodes do (seed 1234)
 
 **Steps:**
 
-1. Labelled choices and notable lines: `PiperChoices` keeps, for each draw, its time and its label (made for a
-   departure); `Chance` and `Between` take labels; `Log` and `Trace`; the remote actors' simulation, feature flags and
-   locks label theirs.
+1. ~~Labelled choices and notable lines~~, done: the simulation, replaying a failure's shrunk run, keeps each
+   departure's time, the timeline line it came after, and its label (`SimulationFailedException.Choices`); `Chance`
+   and `Between` take labels, and `Choosing` makes one labelled decision of several draws (a fault and its node);
+   `Log` and `Trace` (`Lines`); the simulated network, its chaos, the scheduler and feature flags label theirs. A lock
+   lost isn't a choice but follows from one, so it's a notable line.
 2. The report: `SimulationFailedException` leads with the departures and the lines leading up to the failure, and
    `piper test --timeline` prints the whole run.
 3. What each departure changed: the first difference between the failing run and the run without it.

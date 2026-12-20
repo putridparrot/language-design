@@ -61,8 +61,12 @@ public sealed class PiperChoices
             throw new PiperDiscardException();
         var value = _drawn.Count < _prefix.Count ? _prefix[_drawn.Count] : _random is not null ? random(_random) : 0;
         _drawn.Add(value);
+        Drew?.Invoke(_drawn.Count - 1, value);
         return value;
     }
+
+    /// <summary>Told of each choice as it's made (its index and value): a simulation recording what its run did differently.</summary>
+    internal Action<int, ulong>? Drew { get; set; }
 
     /// <summary>True one time in <paramref name="oneIn"/>; choice 0 is false.</summary>
     internal bool OneIn(ulong oneIn) => Draw(oneIn) == oneIn - 1;

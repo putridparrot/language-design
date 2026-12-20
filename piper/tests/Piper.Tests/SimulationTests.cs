@@ -133,7 +133,8 @@ public class SimulationTests
 
     /// <summary>
     /// Faults the run chooses (StartChaos: crashes, restarts, a node cut off, the network healing) find that a count an
-    /// actor keeps only in memory is lost when its node goes; and the failure shrinks to the one fault that does it.
+    /// actor keeps only in memory is lost when its node goes; and the failure shrinks to the one fault that does it,
+    /// which is among the choices it reports, by name.
     /// </summary>
     [Fact]
     public void The_runs_own_faults_find_a_lost_count_and_shrink_to_the_one_that_loses_it()
@@ -179,10 +180,12 @@ public class SimulationTests
                 } catch (e: SimulationFailedException) {
                     PrintLine(e.Message.Contains("no answered visit is forgotten"));
                     PrintLine(e.Timeline.Count(line => line.Contains(": crashed") || line.Contains("cut off")));
+                    // The fault the run chose is among what it did differently, labelled with its node.
+                    PrintLine(e.Choices.Count(c => c.Label.StartsWith("chaos: sim:") && (c.Label.EndsWith(" crashed") || c.Label.EndsWith(" cut off"))));
                 }
             }
             """);
-        Assert.Equal("True\n1\n", output);
+        Assert.Equal("True\n1\n1\n", output);
     }
 
     /// <summary>

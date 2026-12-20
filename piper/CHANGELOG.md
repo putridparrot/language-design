@@ -10,6 +10,13 @@ What an existing program may notice:
   cancellation. Taking one in a workflow's code or a projection's handler is an error (PIP0513).
 - Fixed: the workflow and projection checks (PIP0513) missed a .NET call that can answer null, made an Option
   (`Environment.GetEnvironmentVariable("REGION") ?? "none"` in a workflow): such a program now has an error it didn't.
+- New: a failed simulation says what its shrunk run did differently from the calmest run.
+  `SimulationFailedException.Choices` lists each of those choices with its time and what it decided ("lost: sim:1 ->
+  sim:3: Ask Product/gear …", "chaos: sim:2 crashed", "flag new-checkout for ann: on, not off as configured"), and
+  `Lines` gives the timeline with each line marked notable or routine. `PiperSimulation.Chance` and `Between` take a
+  label, `Choosing` makes one labelled decision of several draws, and `Trace` adds a routine line beside `Log`'s
+  notable ones; the simulated network's deliveries are now routine. The choices are recorded by replaying the shrunk
+  run once, so a run that passes pays nothing for them. The failure's message is unchanged for now.
 - New (actor plugins): an ask's handler takes failure policies, `[Retry(3, 200ms)] [Timeout(2s)]
   [CircuitBreaker(5, 30s)] [Bulkhead(10)] on Show() => Level { … }`, applied where it's asked (Retry outermost,
   then CircuitBreaker, Bulkhead and Timeout, whatever order they're written in), with Piper.Runtime's new
@@ -213,17 +220,6 @@ What's new:
 
 What an existing program may notice:
 
-- New: distributed locks, Piper.Runtime's `IDistributedLocks` (`await using let held = await locks.Lock("nightly-report",
-  30s);`, `TryLock`), chosen by `Locks:Provider`: `memory` locally, and with the data plugin `sqlite`, `postgres` and
-  `sqlserver` (a `PiperLocks` table). A `HeldLock` is renewed while held, and has a fencing `Token` and a `Lost`
-  cancellation. Taking one in a workflow's code or a projection's handler is an error (PIP0513).
-- Fixed: the workflow and projection checks (PIP0513) missed a .NET call that can answer null, made an Option
-  (`Environment.GetEnvironmentVariable("REGION") ?? "none"` in a workflow): such a program now has an error it didn't.
-- New (actor plugins): an ask's handler takes failure policies, `[Retry(3, 200ms)] [Timeout(2s)]
-  [CircuitBreaker(5, 30s)] [Bulkhead(10)] on Show() => Level { … }`, applied where it's asked (Retry outermost,
-  then CircuitBreaker, Bulkhead and Timeout, whatever order they're written in), with Piper.Runtime's new
-  `PiperRetry`. A policy on a tell, or any other attribute on a handler, is an error. Plugins can read attributes
-  (`PluginParser.ParseAttributes`).
 - A `shell$` literal with a quote it doesn't close no longer compiles (PIP0414); before, it threw when the command was
   made. Close the quote, or put the text in a hole.
 - New warnings: a disposable that's never disposed (PIP0413). Fewer warnings: a `$"…"` whose holes are all numbers,

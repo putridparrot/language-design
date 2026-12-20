@@ -90,22 +90,25 @@ public sealed class SimulatedNetwork(PiperSimulation simulation, NetworkFaults? 
     {
         var bytes = frame.ToArray();
         var log = LogPings || !IsPing(bytes);
-        if (!_nodes.ContainsKey(to) || _cut.Contains((from, to)) || simulation.Chance(Faults.Drop))
+        if (!_nodes.ContainsKey(to) || _cut.Contains((from, to)) || simulation.Chance(Faults.Drop, () => $"lost: {from} -> {to}: {Describe(bytes)}"))
         {
             if (log)
                 simulation.Log($"{from} -> {to}: {Describe(bytes)}  LOST");
             return;
         }
-        var copies = simulation.Chance(Faults.Duplicate) ? 2 : 1;
+        var copies = simulation.Chance(Faults.Duplicate, () => $"duplicated: {from} -> {to}: {Describe(bytes)}") ? 2 : 1;
         for (var copy = 0; copy < copies; copy++)
         {
-            var due = simulation.Elapsed.Ticks + simulation.Between(Faults.MinLatency, Faults.MaxLatency).Ticks;
+            var due = simulation.Elapsed.Ticks + simulation.Between(Faults.MinLatency, Faults.MaxLatency, () => $"slow: {from} -> {to}: {Describe(bytes)}").Ticks;
             // In order between each two nodes, as Piper's transports are: no frame overtakes one sent before it.
             if (!Faults.Reorder && _last.TryGetValue((from, to), out var last) && due <= last)
                 due = last + 1;
             _last[(from, to)] = due;
-            if (log)
-                simulation.Log($"{from} -> {to}: {Describe(bytes)}{(copy > 0 ? "  DUPLICATED" : "")}");
+            // A message on its way is routine; a copy of one isn't.
+            if (log && copy > 0)
+                simulation.Log($"{from} -> {to}: {Describe(bytes)}  DUPLICATED");
+            else if (log)
+                simulation.Trace($"{from} -> {to}: {Describe(bytes)}");
             _ = DeliverAsync(from, to, bytes, TimeSpan.FromTicks(due - simulation.Elapsed.Ticks), log);
         }
     }
@@ -384,24 +387,40 @@ public sealed class SimulatedCluster
     {
         while (true)
         {
-            await _simulation.Delay(_simulation.Between(options.MinPause, options.MaxPause));
+            await _simulation.Delay(_simulation.Between(options.MinPause, options.MaxPause, () => "chaos: a longer pause"));
             if (!_chaotic)
                 return;
             var up = Enumerable.Range(0, _nodes.Count).Where(IsUp).ToList();
             var down = _down.Order().ToList();
-            // 0 to 3 are calm, so a choice lowered while shrinking takes a fault away.
-            switch (_simulation.Random.Next(8))
+            // 0 to 3 are calm, so a choice lowered while shrinking takes a fault away. The fault and its node are one
+            // decision, so a failure's report shows them as one.
+            var (fault, node) = _simulation.Choosing(() => _simulation.Random.Next(8) switch
             {
-                case 4 when options.Crashes && up.Count > 1:
-                    await CrashAsync(up[_simulation.Random.Next(up.Count)]);
+                4 when options.Crashes && up.Count > 1 => (4, up[_simulation.Random.Next(up.Count)]),
+                5 when down.Count > 0 => (5, down[_simulation.Random.Next(down.Count)]),
+                6 when options.Splits && up.Count > 1 => (6, up[_simulation.Random.Next(up.Count)]),
+                7 when options.Splits => (7, -1),
+                _ => (0, -1),
+            }, chosen => chosen switch
+            {
+                (4, var n) => $"chaos: {_nodes[n].Address} crashed",
+                (5, var n) => $"chaos: {_nodes[n].Address} restarted",
+                (6, var n) => $"chaos: {_nodes[n].Address} cut off",
+                (7, _) => "chaos: the network healed",
+                _ => null,
+            }, "chaos: a calm moment");
+            switch (fault)
+            {
+                case 4:
+                    await CrashAsync(node);
                     break;
-                case 5 when down.Count > 0:
-                    await RestartAsync(down[_simulation.Random.Next(down.Count)]);
+                case 5:
+                    await RestartAsync(node);
                     break;
-                case 6 when options.Splits && up.Count > 1:
-                    Isolate(up[_simulation.Random.Next(up.Count)]);
+                case 6:
+                    Isolate(node);
                     break;
-                case 7 when options.Splits:
+                case 7:
                     Heal();
                     break;
             }
