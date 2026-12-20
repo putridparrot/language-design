@@ -301,6 +301,7 @@ public sealed class PiperSimulation : PiperRuntime
         {
             Shrinks = shrinks, Departures = CountDepartures(shrunk.Choices), Lines = shown.Lines, Choices = shown.Departures,
             Recorded = recorded, AllNeeded = settled, ShrinkAttempts = options.ShrinkAttempts, Differences = differences,
+            NearParting = options.NearParting,
         };
     }
 
@@ -782,13 +783,21 @@ public sealed class PiperSimulation : PiperRuntime
 
 /// <summary>
 /// How far a simulation may go before it's taken to have failed, how much of its timeline it keeps (the latest lines),
-/// and how many runs shrinking a failure may take.
+/// how many runs shrinking a failure may take, and how near its report looks for what a run did instead.
 /// </summary>
 public sealed record SimulationOptions(TimeSpan MaxTime, long MaxSteps, int TimelineLimit = 10_000, int ShrinkAttempts = 500)
 {
     /// <summary>Seven days of simulated time (waiting days costs nothing when nothing else is happening), ten million
-    /// steps, and 500 runs to shrink a failure.</summary>
+    /// steps, 500 runs to shrink a failure, and a second near a parting.</summary>
     public static readonly SimulationOptions Default = new(TimeSpan.FromDays(7), 10_000_000);
+
+    /// <summary>
+    /// In a failure's report, how near in simulated time the run without a choice's notable line must be to the run
+    /// with it's (where their notable lines part) to be shown as what it did instead; further off, the report says
+    /// there was nothing notable within it, and names the next. A second by default: longer for a system whose
+    /// reactions take minutes (timeouts, retries, leases), shorter for one whose take milliseconds.
+    /// </summary>
+    public TimeSpan NearParting { get; init; } = TimeSpan.FromSeconds(1);
 }
 
 /// <summary>
@@ -832,6 +841,10 @@ public sealed class SimulationFailedException(int? seed, Exception error, IReadO
     /// <summary>What each of the first few <see cref="Choices"/> changed, from the run again without it: for a run from
     /// a seed (a property test's run is shrunk with its values, so a choice can't be taken away alone).</summary>
     public IReadOnlyList<SimulationDifference> Differences { get; init; } = [];
+
+    /// <summary>How near the run without a choice's notable line must be to be shown as what it did instead
+    /// (<see cref="SimulationOptions.NearParting"/>).</summary>
+    public TimeSpan NearParting { get; init; } = SimulationOptions.Default.NearParting;
 
     /// <summary>The routine lines always shown before the failure, with the notable ones.</summary>
     private const int LastLines = 10;
@@ -880,7 +893,7 @@ public sealed class SimulationFailedException(int? seed, Exception error, IReadO
     /// <summary>
     /// What a choice changed, under it in the report: how the run went without it, and where the two runs part.
     /// </summary>
-    private static IEnumerable<string> Changed(SimulationDifference difference)
+    private IEnumerable<string> Changed(SimulationDifference difference)
     {
         const string Indent = "                 ";   // under the choice's label
         var outcome = difference switch
@@ -904,15 +917,11 @@ public sealed class SimulationFailedException(int? seed, Exception error, IReadO
         yield return Indent + "Then their notable lines part at:";
         yield return Indent + "  with it:     " + Line(difference.NotableWith);
         // The run without it may have nothing notable for a long while (nothing went wrong): its next notable line, far
-        // off, would read as a counterpart. So it's shown as one only near the parting.
+        // off, would read as a counterpart. So it's shown as one only near the parting (SimulationOptions.NearParting).
         yield return Indent + "  without it:  " + (difference is { NotableWith: { } with, NotableWithout: { } without } && (without.At - with.At).Duration() > NearParting
             ? $"nothing notable within {PiperSimulation.Duration(NearParting)} (next: {Line(without)})"
             : Line(difference.NotableWithout));
     }
-
-    /// <summary>How near in simulated time the run without a choice's notable line must be to the run with it's to be
-    /// shown as what it did instead.</summary>
-    private static readonly TimeSpan NearParting = TimeSpan.FromSeconds(1);
 
     /// <summary>An exception's message as one line, with its type unless it's an assertion's.</summary>
     private static string FirstLine(Exception error)

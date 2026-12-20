@@ -1724,8 +1724,9 @@ FAIL no product is oversold, whatever the network and the nodes do
    in one stream, so a departure can't be taken away alone there, and isn't. For a crash, the runs part at the crash
    itself; for a lost message, where it was lost, delivered instead. So past that, where their notable lines part
    too (`NotableWith`, `NotableWithout`): what came of the choice, such as a message to the crashed node lost. The
-   run without it is shown doing something instead only if its notable line is within a second of that; a run where
-   nothing went wrong may have none for a long while, and then it says so, naming the next.
+   run without it is shown doing something instead only if its notable line is near that
+   (`SimulationOptions.NearParting`, a second by default: longer for a system whose reactions take minutes); a run
+   where nothing went wrong may have none for a long while, and then it says so, naming the next.
 
    ```
    What made it fail: 1 choice away from the calmest run, needed (shrinking couldn't do without it):

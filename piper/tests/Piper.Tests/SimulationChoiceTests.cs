@@ -9,8 +9,8 @@ namespace Piper.Tests;
 /// </summary>
 public class SimulationChoiceTests
 {
-    private static SimulationFailedException Failed(Func<PiperSimulation, Task> body) =>
-        Assert.Throws<SimulationFailedException>(() => PiperSimulation.Explore(100, body, seed: 1));
+    private static SimulationFailedException Failed(Func<PiperSimulation, Task> body, SimulationOptions? options = null) =>
+        Assert.Throws<SimulationFailedException>(() => PiperSimulation.Explore(100, body, seed: 1, options));
 
     [Fact]
     public void A_failure_is_shrunk_to_the_choice_it_needs_and_that_choice_says_what_it_decided()
@@ -260,13 +260,17 @@ public class SimulationChoiceTests
 
     /// <summary>
     /// The run without the choice's notable line is shown as what it did instead only near the parting: one a while
-    /// after, when nothing went wrong, is named as next, not shown as the counterpart.
+    /// after, when nothing went wrong, is named as next, not shown as the counterpart. How near is
+    /// <c>SimulationOptions.NearParting</c>, a second by default.
     /// </summary>
     [Theory]
-    [InlineData(500, "without it:  1.500s  all well")]
-    [InlineData(5000, "without it:  nothing notable within 1 s (next: 6.000s  all well)")]
-    public void The_run_withouts_notable_line_is_its_counterpart_only_near_the_parting(int laterMs, string expected)
+    [InlineData(500, null, "without it:  1.500s  all well")]
+    [InlineData(5000, null, "without it:  nothing notable within 1 s (next: 6.000s  all well)")]
+    [InlineData(5000, 10.0, "without it:  6.000s  all well")]
+    [InlineData(500, 0.25, "without it:  nothing notable within 250 ms (next: 1.500s  all well)")]
+    public void The_run_withouts_notable_line_is_its_counterpart_only_near_the_parting(int laterMs, double? nearSeconds, string expected)
     {
+        var options = nearSeconds is { } near ? SimulationOptions.Default with { NearParting = TimeSpan.FromSeconds(near) } : null;
         var failed = Failed(async simulation =>
         {
             var lost = simulation.Chance(0.9, () => "lost: the reply", "network");
@@ -279,7 +283,7 @@ public class SimulationChoiceTests
             }
             await simulation.Delay(TimeSpan.FromMilliseconds(laterMs));
             simulation.Log("all well");
-        });
+        }, options);
         Assert.Contains("""
                              Then their notable lines part at:
                                with it:     1.000s  retrying
