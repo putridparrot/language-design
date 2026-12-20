@@ -1192,6 +1192,13 @@ api TrackerApi "/api" {
   - What comes back: the answer is read as the web plugin writes it. A 200 is the value. An Option's 404 is
     `Ok(None)`. A `Result`'s error is read back from its ProblemDetails: `ApiError<IssueError>`'s `Error` is the
     `IssueError` the handler returned (None for any other failure, such as a 401 or a 500).
+  - Answering nothing: `fn Remove(id: ItemId) => unit = delete "/items/{id:int}";`, whose handler answers nothing,
+    gives `Result<Done, ApiError>` (Piper.Runtime's `Done`, as `unit` can't be a type argument): `Ok(Done())` for any
+    success. A handler that can fail with nothing else to answer answers `Result<Done, E>`.
+  - `Result<T?, E>`: `Ok(None)` is answered as a 404 and read back as `Ok(None)`. A 404 is the error instead only when
+    `E` can be one (a `[Status(404)]`) and its ProblemDetails holds it.
+  - Cancelling: a `CancellationToken` parameter (`fn Stamp(cancel: CancellationToken) => string = get "/stamp";`)
+    cancels the request, and isn't sent; the handler needn't take it (it can take the request's own).
   - Every `ApiError` has a `Status` (0 when the server couldn't be reached) and a `Message` (the ProblemDetails'
     `detail` or `title`). Headers every call sends, such as a token, go on the HttpClient.
 - **The server.** `endpoints Api: TrackerApi "/api" { … }` says the endpoints answer the api, and the web plugin
@@ -1268,7 +1275,6 @@ api TrackerApi "/api" {
   - **OpenAPI** tags the endpoints answering a version with it (`ShopApi v1`), so each is a group of its own; an api
     without a version keeps the endpoints' name as their tag.
   - **Dropping a version** is deleting it and its shape file, once no client calls it; `piper check --since` lists it.
-- **Not yet:** a call answering nothing (`unit`), or `Result<T?, E>`.
 
 ### `config` (typed configuration)
 
@@ -2125,9 +2131,10 @@ await tea.Reserve(1);                          // goes to tea's owner now, which
   and a node joining or leaving moves only the actors it gains or loses. `OwnerOf("Product/tea")` says which;
   `Hosted("Product")` lists the keys running on this node.
 - **Moving:** when the members change, each node stops the actors it no longer owns (each finishing its message, a
-  persisted one saving its events). A message that reaches a node that isn't the owner is a dead letter, which an ask
-  through an `InCluster` handle retries on the owner, until its timeout. A persisted actor starting on its new owner
-  replays its events, so **the nodes must share their event store** (a database) for it to carry on where it was.
+  persisted one saving its events). An ask that reaches a node that isn't the owner is a dead letter, which an ask
+  through an `InCluster` handle retries on the owner, until its timeout. A tell is passed on instead (below). A
+  persisted actor starting on its new owner replays its events, so **the nodes must share their event store** (a
+  database) for it to carry on where it was.
   Stopping a node (`node.StopAsync()`) leaves the cluster first, handing its actors over; a node that crashes is found
   down, and its actors start elsewhere.
 - **Not exact:** while nodes disagree on the members (a split network, or the moment one joins), two may each start an
@@ -2137,7 +2144,15 @@ await tea.Reserve(1);                          // goes to tea's owner now, which
   two see each other again, so each replays what the other's copy saved meanwhile. Otherwise the copy still running
   from before the split would answer from what it had. Each ping says how many times its sender has taken the
   receiver to be down, which catches a network lost one way only. An actor that isn't persisted has no such guard.
-- **Delivery** is as for any remote actor: at most once. A tell to an actor that's moving can be lost.
+- **Tells aren't lost as actors move.** One that reaches a node that isn't its actor's owner is passed on to the owner
+  (never back where it came from, and at most three times, in a `piper-hops` header); one whose actor can't start yet
+  (a node leaving, a singleton not yet let go of, a kind not yet hosted by a node joining) is held, and tried again
+  as the members change and at each heartbeat, for up to `ClusterOptions.HoldTells` (30 seconds), then dropped and
+  said so on the error output. The tells left in a moving actor's mailbox go on with it, rather than being dropped (a
+  deliberate `StopAsync` still drops them). A node leaving waits for the others to answer that they know, so what
+  they sent before has reached it and been passed on.
+- **Delivery** is otherwise as for any remote actor: at most once (a tell to a node that crashes is lost), and a
+  tell passed on or held can arrive after ones sent later.
 
 **Singletons:** one actor of a kind in the whole cluster (a scheduler, a coordinator), which most needs for leader
 election come down to:

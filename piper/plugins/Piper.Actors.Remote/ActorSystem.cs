@@ -153,7 +153,8 @@ public sealed class ActorSystem : IAsyncDisposable
     public ActorRef Spawn<TMessage>(string name, Func<ActorContext, Task> receive, string? actor = null)
     {
         var self = new ActorRef(Address, name);
-        var local = new LocalActor(this, self, bytes => JsonSerializer.Deserialize<TMessage>(bytes.Span, Json)!, receive, actor);
+        var local = new LocalActor(this, self, bytes => JsonSerializer.Deserialize<TMessage>(bytes.Span, Json)!,
+            message => JsonSerializer.SerializeToUtf8Bytes((TMessage)message, Json), receive, actor);
         if (Volatile.Read(ref _stopped) != 0)
             throw new InvalidOperationException($"The node at {Address} has stopped.");
         if (!_actors.TryAdd(name, local))
@@ -182,7 +183,8 @@ public sealed class ActorSystem : IAsyncDisposable
     {
         if (target.Address == Address)
         {
-            Find(target.Name)?.Post(new Envelope(message!, headers ?? NoHeaders, null));
+            if (Find(target.Name)?.Post(new Envelope(message!, headers ?? NoHeaders, null)) is not true && IsClustered(target.Name))
+                Undelivered(target.Name, headers ?? NoHeaders, JsonSerializer.SerializeToUtf8Bytes(message, Json), Address);
             return;
         }
         Transmit(target.Address, new Frame(FrameKind.Tell, 0, Address, target.Name, headers, JsonSerializer.SerializeToUtf8Bytes(message, Json)));
@@ -333,7 +335,7 @@ public sealed class ActorSystem : IAsyncDisposable
     }
 
     /// <summary>Stops this node's actor called <paramref name="name"/>, without waiting: it, or null if there's none.</summary>
-    internal LocalActor? StopLocal(string name)
+    internal LocalActor? StopLocal(string name, bool handOn = false)
     {
         if (!_actors.TryGetValue(name, out var actor))
             return null;
@@ -343,8 +345,107 @@ public sealed class ActorSystem : IAsyncDisposable
         _finishing[actor] = 0;
         if (!_actors.TryRemove(KeyValuePair.Create(name, actor)))
             return null;
-        actor.Stop();
+        actor.Stop(handOn);
         return actor;
+    }
+
+    /// <summary>
+    /// Stops this node's actor called <paramref name="name"/> because it's moving (to another node, as the members
+    /// changed, or restarting here), once its message is done: the tells still in its mailbox are passed on to wherever
+    /// it runs next.
+    /// </summary>
+    internal async Task MoveAsync(string name)
+    {
+        if (StopLocal(name, handOn: true) is { } actor && !ReferenceEquals(Current.Value, actor))
+            await actor.Completion;
+    }
+
+    /// <summary>The header counting how many nodes have passed a tell on, so nodes that disagree on its owner can't do it for ever.</summary>
+    internal const string Hops = "piper-hops";
+
+    private const int MaxHops = 3;
+
+    /// <summary>The most tells a node holds for actors it can't start yet; past it, more are dropped (and said so).</summary>
+    private const int MaxHeld = 10_000;
+
+    /// <summary>Tells held until their actor can start here, or the node that owns it is known: in the order they came.</summary>
+    private readonly ConcurrentQueue<HeldTell> _held = new();
+
+    private sealed record HeldTell(string Name, IReadOnlyDictionary<string, string> Headers, ReadOnlyMemory<byte> Payload, string From, long Since);
+
+    /// <summary>
+    /// Whether <paramref name="name"/> is an actor in this node's cluster (<c>Product/tea</c>): a kind this node may not
+    /// host yet, as a node joining is reached before its program has called <c>HostInCluster</c>, so a tell for one is held.
+    /// </summary>
+    private bool IsClustered(string name) => Joined is not null && name.IndexOf('/') > 0;
+
+    /// <summary>A tell left in the mailbox of an actor that's moving: on to wherever it runs next.</summary>
+    internal void HandOn(string name, IReadOnlyDictionary<string, string> headers, byte[] payload) =>
+        Undelivered(name, headers, payload, Address);
+
+    /// <summary>
+    /// A tell for an actor in the cluster that this node couldn't deliver: it isn't the owner (as it sees the members),
+    /// or the actor can't start here yet (its last copy still finishing, a singleton not yet let go of, this node
+    /// leaving). Passed on to the owner, but never back to the node it came from, nor more than a few times; otherwise
+    /// held, and tried again as the members change and at each heartbeat (<see cref="RetryHeld"/>), until
+    /// <see cref="ClusterOptions.HoldTells"/> runs out. Delivery stays at most once, but a move no longer loses them.
+    /// </summary>
+    private void Undelivered(string name, IReadOnlyDictionary<string, string> headers, ReadOnlyMemory<byte> payload, string from, long? since = null)
+    {
+        if (Joined is not { } cluster || IsStopped)
+            return;
+        var owner = cluster.OwnerOf(name);
+        var hops = headers.TryGetValue(Hops, out var counted) && int.TryParse(counted, out var n) ? n : 0;
+        // A node that's leaving will never handle it, so it goes even back where it came from (which holds it, as its
+        // owner as it sees things is this node, until it hears it has left).
+        if (owner != Address && (owner != from || cluster.IsLeaving) && hops < MaxHops)
+        {
+            var forwarded = new Dictionary<string, string>(headers) { [Hops] = (hops + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) };
+            Transmit(owner, new Frame(FrameKind.Tell, 0, Address, name, forwarded, payload));
+            return;
+        }
+        if (_held.Count >= MaxHeld)
+        {
+            Console.Error.WriteLine($"Piper.Actors: a tell to {name} was dropped on {Address}: {MaxHeld} are held already, waiting for their actors.");
+            return;
+        }
+        _held.Enqueue(new HeldTell(name, headers, payload, from, since ?? _runtime.Time.GetTimestamp()));
+    }
+
+    /// <summary>
+    /// Tries the tells held here again: each delivered if its actor can start here now, passed on if another node owns
+    /// it (its hops counted afresh, as a heartbeat has passed), held again, or dropped once it has waited too long.
+    /// </summary>
+    internal void RetryHeld()
+    {
+        if (Joined is not { } cluster)
+            return;
+        for (var count = _held.Count; count > 0 && _held.TryDequeue(out var held); count--)
+        {
+            if (_runtime.Time.GetElapsedTime(held.Since) > cluster.HoldTells)
+            {
+                Console.Error.WriteLine($"Piper.Actors: a tell to {held.Name} was dropped on {Address}: its actor couldn't be started anywhere within {cluster.HoldTells}.");
+                continue;
+            }
+            if (cluster.OwnerOf(held.Name) == Address && Find(held.Name) is { } actor)
+            {
+                object message;
+                try
+                {
+                    message = actor.Read(held.Payload);
+                }
+                catch (Exception error)
+                {
+                    Console.Error.WriteLine($"Piper.Actors: {actor.Self} couldn't read a message from {held.From}: {error.Message}");
+                    continue;
+                }
+                if (actor.Post(new Envelope(message, held.Headers, null)))
+                    continue;
+            }
+            var fresh = held.Headers.ContainsKey(Hops) ? held.Headers.Where(h => h.Key != Hops).ToDictionary() : held.Headers;
+            // From this node now, so it can go anywhere but here; its wait goes on from when it was first held.
+            Undelivered(held.Name, fresh, held.Payload, Address, held.Since);
+        }
     }
 
     /// <summary>Whether an actor called <paramref name="name"/> was stopped here, but is still handling its last message.</summary>
@@ -415,7 +516,11 @@ public sealed class ActorSystem : IAsyncDisposable
         var reply = frame.Kind == FrameKind.Ask ? new RemoteReply(this, frame.From, frame.Id) : null;
         if (Find(frame.To) is not { } actor)
         {
-            reply?.DeadLetter();
+            // An ask is asked again on the owner by its sender; a tell, which nothing waits for, is passed on here.
+            if (reply is not null)
+                reply.DeadLetter();
+            else if (IsClustered(frame.To))
+                Undelivered(frame.To, frame.Headers ?? NoHeaders, frame.Payload, frame.From);
             return;
         }
         object message;
@@ -433,7 +538,12 @@ public sealed class ActorSystem : IAsyncDisposable
             return;
         }
         if (!actor.Post(new Envelope(message, frame.Headers ?? NoHeaders, reply)))
-            reply?.DeadLetter();
+        {
+            if (reply is not null)
+                reply.DeadLetter();
+            else if (IsClustered(frame.To))
+                Undelivered(frame.To, frame.Headers ?? NoHeaders, frame.Payload, frame.From);
+        }
     }
 
     private async Task StopForAsync(Frame frame)
@@ -448,10 +558,12 @@ public sealed class ActorSystem : IAsyncDisposable
     }
 
     /// <summary>An actor hosted on this node: its mailbox, and the loop handling what's in it one message at a time.</summary>
-    internal sealed class LocalActor(ActorSystem system, ActorRef self, Func<ReadOnlyMemory<byte>, object> read, Func<ActorContext, Task> receive, string? kind = null)
+    internal sealed class LocalActor(
+        ActorSystem system, ActorRef self, Func<ReadOnlyMemory<byte>, object> read, Func<object, byte[]> write, Func<ActorContext, Task> receive, string? kind = null)
     {
         private readonly Channel<Envelope> _mailbox = Channel.CreateUnbounded<Envelope>(new UnboundedChannelOptions { SingleReader = true });
         private volatile bool _stopped;
+        private volatile bool _handOn;
 
         public ActorRef Self => self;
 
@@ -471,8 +583,13 @@ public sealed class ActorSystem : IAsyncDisposable
             return true;
         }
 
-        public void Stop()
+        /// <summary>
+        /// Stops it, once the message it's handling is done. <paramref name="handOn"/>: it's moving (to another node, or
+        /// restarting), so the tells still in its mailbox are passed on to wherever it runs next, not dropped.
+        /// </summary>
+        public void Stop(bool handOn = false)
         {
+            _handOn = handOn;
             _stopped = true;
             _mailbox.Writer.TryComplete();
         }
@@ -487,9 +604,15 @@ public sealed class ActorSystem : IAsyncDisposable
                 while (_mailbox.Reader.TryRead(out var envelope))
                 {
                     PiperActorTracing.Queued(kind, -1);
-                    // Stopped while these waited: asks among them fail rather than wait for ever.
+                    // Stopped while these waited: asks among them fail rather than wait for ever (their senders ask again
+                    // on the owner); tells go on to wherever it runs next, if it's moving.
                     if (_stopped)
-                        envelope.Reply?.DeadLetter();
+                    {
+                        if (envelope.Reply is null && _handOn)
+                            system.HandOn(self.Name, envelope.Headers, write(envelope.Message));
+                        else
+                            envelope.Reply?.DeadLetter();
+                    }
                     else
                         await HandleAsync(envelope);
                 }

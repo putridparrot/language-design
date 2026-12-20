@@ -1246,7 +1246,9 @@ finishing it), container publishing, and hosted workers; and of actor clustering
    - ~~membership through leases in the shared database~~, done (the data plugin's `DatabaseClusterMembership`:
      `Cluster:Provider` `postgres`, `sqlite` or `sqlserver`), which apps/stock uses, so its pods are a Deployment with
      no list of nodes; still to come, Kubernetes' endpoints, for nodes with no shared database;
-   - tells to an actor that's moving are lost (at most once); queuing them while it starts on its new owner;
+   - ~~tells to an actor that's moving are lost~~, done: passed on to the owner, held while their actor can't start
+     (`ClusterOptions.HoldTells`), and those in a moving actor's mailbox go with it; a node leaving waits for the
+     others to answer. Still at most once for a node that crashes;
    - placement beyond hashing: keeping an actor near what it uses, or on a node with room;
    - ~~**singletons**~~, done (`Scheduler.HostSingleton(cluster, …)`, `Scheduler.Singleton(node)`, the owner asking the
      others to let go first). As written (the distributed lock is still to come): one instance of an actor in the whole cluster (a scheduler, a coordinator such as apps/grid's),
@@ -1398,9 +1400,12 @@ More, around the services themselves:
   follow is a compile error. Shared through piper.json's new `"projects"` (source compiled into each program),
   [apps/tracker-core](../apps/tracker-core) holds it with the tracker's domain; apps/tracker-desktop's hand-written
   `TrackerClient` and its copies of the records are gone. Still to come:
-  - calls answering nothing (`unit`), or `Result<T?, E>`;
+  - ~~calls answering nothing (`unit`), or `Result<T?, E>`~~, done: a `unit` call's client gives Piper.Runtime's
+    `Done` (`unit` can't be a type argument), and `Result<T?, E>` reads a 404 as None unless `E` can be one and the
+    ProblemDetails holds it;
   - generating the `api` from existing `endpoints` (or the reverse), for an API that has no clients in Piper yet;
-  - per-call headers and cancellation (a `CancellationToken` parameter passed to the request);
+  - ~~cancellation (a `CancellationToken` parameter passed to the request)~~, done, not sent; still to come, per-call
+    headers;
   - `"projects"` in a Piper.Build project (MSBuild), which compiles only its own folder's files today;
   - between services: a client for another team's API from its OpenAPI document, checked the same way.
 - **Ids made anywhere** (`newtype OrderId = Guid`, as UUIDv7). The tracker's ids are numbered by the database, so an

@@ -674,6 +674,94 @@ public class RemoteActorPluginTests
     }
 
     /// <summary>
+    /// Tells sent while actors move (a node leaving, a node joining) aren't lost: one reaching a node that no longer owns
+    /// its actor is passed on, one whose actor can't start yet is held until it can, and those left in a moving actor's
+    /// mailbox go with it. Every tell is counted once. Simulated, over twenty seeds.
+    /// </summary>
+    [Fact]
+    public void Tells_to_actors_that_are_moving_arent_lost()
+    {
+        var result = Compile("""
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Collections.Concurrent;
+            using System.Threading.Tasks;
+            using Piper.Actors.Remote;
+            using Piper.Runtime;
+
+            /// What every copy of every counter has been told, wherever it ran.
+            class Counts {
+                let totals = ConcurrentDictionary<string, int>();
+                fn Add(id: string, amount: int) { totals.AddOrUpdate(id, amount, (_, total) => total + amount); }
+                fn Of(id: string) => int = totals.GetValueOrDefault(id);
+            }
+
+            /// Slow, so tells wait in its mailbox as it moves.
+            actor Counter(id: string, counts: Counts) {
+                on Note(amount: int) {
+                    await Task.Delay(TimeSpan.FromMilliseconds(40));
+                    counts.Add(id, amount);
+                }
+            }
+
+            fn Check(what: string, holds: bool) {
+                if !holds { throw InvalidOperationException($"Not so: {what}"); }
+            }
+
+            /// Tells each key twice a round from `from`, a few milliseconds apart, so tells are always on their way, and
+            /// waiting in mailboxes, as actors move.
+            async fn NoteAll(cluster: SimulatedCluster, sim: PiperSimulation, from: int, keys: List<string>, rounds: int) {
+                for _ in 0..<rounds {
+                    for key in keys {
+                        Counter.InCluster(cluster[from], key).Note(1);
+                        Counter.InCluster(cluster[from], key).Note(1);
+                        await sim.Delay(TimeSpan.FromMilliseconds(5));
+                    }
+                }
+            }
+
+            async fn Moving(sim: PiperSimulation) {
+                let counts = Counts();
+                let cluster = await SimulatedCluster.StartAsync(sim, 3, node => {
+                    Counter.HostInCluster(node.Cluster, (n, name, key) => Counter.Spawn(n, name, key, counts));
+                }, NetworkFaults.None);
+                Check("the nodes agree", await cluster.SettleAsync());
+                let keys = [...Enumerable.Range(0, 20).Select(i => $"key-{i}")];
+
+                // Node 1 leaves while node 0 tells every counter.
+                mut telling = NoteAll(cluster, sim, 0, keys, 8);
+                await sim.Delay(TimeSpan.FromMilliseconds(400));
+                await cluster.StopAsync(1);
+                await telling;
+                Check("the others see it gone", await cluster.SettleAsync());
+
+                // A node joins while node 2 tells them.
+                telling = NoteAll(cluster, sim, 2, keys, 8);
+                await sim.Delay(TimeSpan.FromMilliseconds(400));
+                let joined = await cluster.AddNodeAsync();
+                await telling;
+                Check("it joins", await cluster.SettleAsync());
+
+                // Held tells go at the next heartbeat at the latest, and each takes a moment to handle.
+                await sim.Delay(TimeSpan.FromSeconds(10));
+                let totals = [...keys.Select(key => counts.Of(key))];
+                Check($"every tell counted once: {string.Join(", ", totals)}", totals.All(total => total == 32));
+                Check("the joined node is up", cluster.IsUp(joined));
+            }
+
+            fn Main() {
+                PiperSimulation.Explore(20, Moving, 1);
+                PrintLine("held");
+            }
+            """);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        var run = Runner.Run(result.Files, references: result.References);
+        Assert.True(run.Success, string.Join("\n", run.Errors));
+        Assert.Equal("held\n", run.Output.Replace("\r\n", "\n"));
+    }
+
+    /// <summary>
     /// A singleton: started with no message sent, on one node, reached from any; handed over without overlapping when a
     /// node joins or leaves, even with a message still being handled; found elsewhere after a crash; and started again
     /// when it stops. Simulated, over thirty seeds.

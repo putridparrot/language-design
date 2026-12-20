@@ -42,8 +42,11 @@ public sealed class StaticClusterMembership(IEnumerable<string> seeds) : ICluste
     public Task LeaveAsync(string cluster, string address) => Task.CompletedTask;
 }
 
-/// <summary>How often a cluster's nodes ping each other, and how long one can go unheard before it's taken to be down.</summary>
-public sealed record ClusterOptions(TimeSpan Heartbeat, TimeSpan DownAfter)
+/// <summary>
+/// How often a cluster's nodes ping each other, and how long one can go unheard before it's taken to be down; and how long
+/// a tell to an actor that can't start yet (it's moving between nodes) is held for it: 30 seconds without one.
+/// </summary>
+public sealed record ClusterOptions(TimeSpan Heartbeat, TimeSpan DownAfter, TimeSpan? HoldTells = null)
 {
     /// <summary>A ping a second; down after five without an answer.</summary>
     public static readonly ClusterOptions Default = new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5));
@@ -231,10 +234,15 @@ public sealed class Cluster
         }
     }
 
-    /// <summary>The node that owns the actor called <paramref name="name"/> (<c>kind/key</c>), as this node sees the members.</summary>
+    /// <summary>
+    /// The node that owns the actor called <paramref name="name"/> (<c>kind/key</c>), as this node sees the members: once
+    /// it's leaving, one of the others, so what it hands on goes to them.
+    /// </summary>
     public string OwnerOf(string name)
     {
         var members = Volatile.Read(ref _members);
+        if (_leaving && members.Length > 1)
+            members = [.. members.Where(m => m != _node.Address)];
         var best = members[0];
         ulong bestScore = 0;
         foreach (var member in members)
@@ -245,6 +253,12 @@ public sealed class Cluster
         }
         return best;
     }
+
+    /// <summary>Whether this node is leaving the cluster: it starts no actors, and passes on what comes for them.</summary>
+    internal bool IsLeaving => _leaving;
+
+    /// <summary>How long a tell is held for an actor that can't start yet (<see cref="ClusterOptions.HoldTells"/>).</summary>
+    internal TimeSpan HoldTells => _options.HoldTells ?? TimeSpan.FromSeconds(30);
 
     /// <summary>The keys of the actors of <paramref name="kind"/> running on this node.</summary>
     public IReadOnlyList<string> Hosted(string kind) =>
@@ -262,11 +276,15 @@ public sealed class Cluster
                 return;
             _leaving = true;
         }
-        await Task.WhenAll(HostedHere().Select(name => _node.StopAsync(new ActorRef(_node.Address, name))));
+        await Task.WhenAll(HostedHere().Select(_node.MoveAsync));
         // Those moved elsewhere a moment ago too, so none is still running here once the others hear this node has left.
         await _node.FinishAsync();
-        foreach (var member in Members.Where(m => m != _node.Address))
-            _node.Send(new ActorRef(member, ActorName), new ClusterMessage(Leaving, _node.Address, []));
+        // Asked, not told: once a member answers, it sends nothing more here, and what it sent before has arrived (each
+        // sender's messages arrive in order), so has been passed on. One that doesn't answer (an older Piper's) is waited
+        // for a heartbeat.
+        await Task.WhenAll(Members.Where(m => m != _node.Address).Select(TellLeavingAsync));
+        // Then what this node holds, and what its actors left, goes to their new owners, which know now it's gone.
+        _node.RetryHeld();
         // Heartbeats first, so a round under way can't renew this node's membership after it's been removed.
         await StopHeartbeatAsync();
         try
@@ -276,6 +294,18 @@ public sealed class Cluster
         catch (Exception error)
         {
             Console.Error.WriteLine($"Piper.Actors: the cluster's membership couldn't record {_node.Address} leaving: {error.Message}");
+        }
+    }
+
+    private async Task TellLeavingAsync(string member)
+    {
+        try
+        {
+            await _node.RequestAsync<ClusterMessage, string[]>(new ActorRef(member, ActorName), new ClusterMessage(Leaving, _node.Address, []), _options.Heartbeat);
+        }
+        catch (Exception)
+        {
+            // Down, or an older node that doesn't answer: it finds this one gone by its pings.
         }
     }
 
@@ -337,6 +367,8 @@ public sealed class Cluster
         {
             _left[message.From] = _node.Runtime.Time.GetTimestamp();
             Recompute();
+            // Answered once nothing here sends to it any more, so it knows all that was sent before has arrived.
+            context.Respond<string[]>([]);
             return Task.CompletedTask;
         }
         Heard(message.From);
@@ -388,6 +420,7 @@ public sealed class Cluster
         Forget();
         Recompute();
         await StartSingletonsAsync();
+        _node.RetryHeld();
     }
 
     private async Task PingAsync(string member)
@@ -457,7 +490,9 @@ public sealed class Cluster
                 _downs.AddOrUpdate(member, 1, (_, count) => count + 1);
         }
         foreach (var name in HostedHere().Where(name => OwnerOf(name) != _node.Address))
-            _ = _node.StopAsync(new ActorRef(_node.Address, name));
+            _ = _node.MoveAsync(name);
+        // Tells held for actors that couldn't start may have an owner now.
+        _node.RetryHeld();
         // A node back from being down (to this one) may have taken this one to be down too, and run its actors: they
         // replay what's saved. (A node joining for the first time hasn't; nothing restarts for it.)
         if (members.Except(before).Any(member => _downs.GetValueOrDefault(member) > 0))
@@ -501,7 +536,7 @@ public sealed class Cluster
         {
             try
             {
-                await _node.StopAsync(new ActorRef(_node.Address, name));
+                await _node.MoveAsync(name);
                 if (_singletons.ContainsKey(name[..name.IndexOf('/')]))
                     await StartSingletonAsync(name[..name.IndexOf('/')]);
                 else

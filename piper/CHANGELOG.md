@@ -4,6 +4,13 @@
 
 What an existing program may notice:
 
+- Changed (remote actors plugin): a tell to an actor in a cluster isn't lost as the actor moves. One reaching a node
+  that isn't the owner is passed on (with a `piper-hops` header); one whose actor can't start yet is held, for up to
+  `ClusterOptions.HoldTells` (30 seconds, a new optional parameter); and those in a moving actor's mailbox go with it.
+  A node leaving now waits (up to a heartbeat) for each member to answer that it knows, before it stops.
+- New (api plugin): a call can answer nothing (`=> unit`; its client gives `Result<Done, ApiError>`, Piper.Runtime's
+  `Done`) or `Result<T?, E>` (a 404 is None), where both were errors; and a `CancellationToken` parameter cancels the
+  request without being sent. `PiperClient`'s send methods take an optional `CancellationToken`.
 - New (api plugin): versions. `api ShopApi "/api/v2" version 2 { … }` beside `api ShopApiV1 as ShopApi "/api"
   version 1 { … }`, the old kept for clients built before: each has its own shape (`ShopApi.shape.json` for 1,
   `ShopApi.v2.shape.json`), client class and endpoints, tagged `ShopApi v1` in OpenAPI. Two versions on one route, or
