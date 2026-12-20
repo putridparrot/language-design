@@ -141,7 +141,7 @@ public sealed class DatabaseEventStore : IEventStore
         var actual = await db.Events.CountAsync(e => e.Stream == stream);
         if (actual != expected)
             throw new EventStreamConflictException(stream, expected, actual);
-        var saved = DateTime.UtcNow;
+        var saved = PiperRuntime.Current.UtcNow;
         for (int i = 0; i < events.Count; i++)
             db.Events.Add(new StoredEvent { Stream = stream, Version = expected + i, Json = events[i], Saved = saved });
         try
@@ -153,6 +153,23 @@ public sealed class DatabaseEventStore : IEventStore
             // Another writer took the same places between the count and the save: the key refused them.
             throw new EventStreamConflictException(stream, expected, await CountAsync(stream));
         }
+    }
+
+    /// <summary>
+    /// Every stream's events starting <paramref name="prefix"/>, in the order they were saved (then by stream and place),
+    /// after <paramref name="after"/>: compared in the database, so its order and its collation's are the same.
+    /// </summary>
+    public async Task<IReadOnlyList<StoredEventAt>> ReadAfterAsync(string prefix, EventPosition after, int max)
+    {
+        await using var db = Open();
+        var (saved, stream, version) = (after.Saved, after.Stream, after.Version);
+        return await db.Events
+            .Where(e => e.Stream.StartsWith(prefix))
+            .Where(e => e.Saved > saved || (e.Saved == saved && (string.Compare(e.Stream, stream) > 0 || (e.Stream == stream && e.Version > version))))
+            .OrderBy(e => e.Saved).ThenBy(e => e.Stream).ThenBy(e => e.Version)
+            .Take(max)
+            .Select(e => new StoredEventAt(e.Stream, e.Version, e.Json, e.Saved))
+            .ToListAsync();
     }
 
     private async Task<int> CountAsync(string stream)

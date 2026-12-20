@@ -32,6 +32,7 @@ public static class PiperTables
     {
         ["outbox"] = [DatabaseOutbox.Configure],
         ["idempotency"] = [DatabaseIdempotency.Configure],
+        ["projections"] = [PiperProjections.Configure],
         ["migrations"] = [PiperMigrations.Configure],
         // Not one of Piper's tables, and never in a shape the data plugin records: two versions of a table of its own,
         // so Piper's tests can check that a table's next version reaches databases before a real one needs it to.

@@ -1536,7 +1536,8 @@ let big = await shop.Orders.Where(o => o.total > 100m).OrderBy(o => o.placed).To
   [the outbox](#the-outbox-a-change-and-its-messages-saved-together)). **`idempotency;`** adds a table,
   `PiperIdempotency`, of [idempotent endpoints'](#idempotent-endpoints) keys and responses, for
   `DatabaseIdempotency.Store(() => Db(options))`. Several pods share it: a key is claimed by inserting its row, which
-  only one request can do.
+  only one request can do. **`projections;`** adds the tables where [projections](#projections-the-read-side) into
+  the database note their versions and how far they've read.
 - **Checked:** a `key` or `index` naming a field its type doesn't have (a class's must be public, as EF Core maps
   properties), and a table declared twice.
 
@@ -2008,6 +2009,8 @@ let tea = Shelf.Spawn(store, "tea");          // Spawn(system, name, store, …)
   may be saved is an error. An event saved by a later program than this one (a version this one doesn't know) isn't
   guessed at: the actor fails to start, and each ask fails saying so, as it does for any event it can't replay.
   Snapshots need no versions: one kept as other types than the state's now is ignored, and the events replayed.
+  An upgrade uses only the old event's fields, not the actor's parameters or state: it belongs to the events, and
+  is also how a [projection](#projections-the-read-side) reads them (`Shelf`'s are `ShelfEvent.Format()`).
 - **Where events are kept is configuration:** an actor takes an `IEventStore`, and which one is the app's choice at
   startup, not code (see [Providers](#providers-chosen-by-configuration)):
 
@@ -2025,6 +2028,42 @@ let tea = Shelf.Spawn(store, "tea");          // Spawn(system, name, store, …)
   directly: `Shelf.Spawn(MemoryEventStore(), "tea")`, or `DatabaseEventStore.Open(options)`.
 - **Not yet:** a field with a default (`note: string = ""`) added to an event counts as breaking, as saved events
   don't have it; make it optional, or a new version. An upgrade can only make the next version of its own event.
+
+#### Projections: the read side
+
+An actor answers questions about itself; one across every actor of a kind ("every product low on stock") is answered
+by a projection, which reads the actors' events as they're saved and keeps tables that answer it (CQRS's read side).
+The `projection` declaration is still to come (see [the design](future.md#projections-the-read-side-a-design)); its
+runtime, Piper.Data's `PiperProjection`, is here, made by hand:
+
+```piper
+record Level(sku: string, onHand: int);
+
+database Views {
+    table Levels: Level key sku;
+    projections;                                  // PiperProjections and PiperProjectionStreams
+}
+
+let levels = PiperProjection<ShelfEvent, Views>("StockLevels", 1, "Shelf", ShelfEvent.Format(),
+    async (db: Views, sku: string, e: ShelfEvent) => { match e { … } },     // apply one event to the view
+    async (db: Views) => { await db.Levels.ExecuteDeleteAsync(); });       // empty the view, for a new version
+
+await levels.CatchUpAsync(store, () => Views(options));      // everything saved so far: for a test
+await levels.RunAsync(store, () => Views(options), stop);    // every second, until stopped
+```
+
+- **Exactly once, in order for each actor:** a batch's changes to the view and how many of each stream's events are
+  applied are saved in one transaction. Each event's changes are saved (not committed) before the next is applied,
+  so a handler's queries see the earlier ones'. No order across actors is promised.
+- **Finding new events:** `IEventStore.ReadAfterAsync` reads a kind's events in the order they were saved
+  (`MemoryEventStore` and `DatabaseEventStore` both can). The projection looks back a minute (`ProjectionOptions`'s
+  `LookBack`) for an event whose save committed late; one older still is found through its stream when a later event
+  of the stream is read.
+- **Versions:** a later version than the database's empties the view and reads every event again; until it has caught
+  up, `IsCaughtUpAsync(db)` is false. An earlier version (a release being replaced) applies nothing.
+- **Several nodes:** `RunAsync` holds a lease in `PiperProjections` (30 seconds, renewed as it runs), so one node
+  applies the events at a time. If two overlap, the per-stream counts make the second's batch fail and try again.
+  A failure is logged and counted (`piper.projection.failures`), and tried again.
 
 ### `actor` across processes and machines
 

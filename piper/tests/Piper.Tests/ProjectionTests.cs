@@ -1,0 +1,240 @@
+using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
+using Piper.Plugins;
+using Piper.Text;
+
+namespace Piper.Tests;
+
+/// <summary>
+/// Projections (Piper.Data's PiperProjection): a persisted actor's events applied to a view's tables, once each, in
+/// order for each actor, rebuilt for a new version, through the memory store and a database's.
+/// </summary>
+[Collection("data plugin")]
+public class ProjectionTests
+{
+    private static readonly Lazy<(ImmutableArray<IPiperPlugin> Plugins, ProgramReferences References)> Plugins = new(() =>
+    {
+        var (plugins, errors) = PluginLoader.Load(PluginsDirectory(),
+            ["Piper.Plugins.Data/bin/plugin/Piper.Plugins.Data.dll", "Piper.Plugins.Actors/bin/plugin/Piper.Plugins.Actors.dll"]);
+        Assert.Empty(errors);
+        var packages = plugins.SelectMany(p => p.Packages).ToDictionary(p => p.Key, p => p.Value);
+        packages["Microsoft.EntityFrameworkCore.Sqlite"] = "10.0.14";
+        var (references, referenceErrors) = ProgramReferences.Resolve(
+            Path.Combine(Path.GetTempPath(), "piper-data-tests"), packages, [], [.. plugins.SelectMany(PluginLoader.References)]);
+        Assert.Empty(referenceErrors);
+        return (plugins, references);
+    });
+
+    private static string PluginsDirectory([CallerFilePath] string thisFile = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(thisFile)!, "..", "..", "plugins"));
+
+    /// <summary>The actor, the view, and the projection, made by hand as the declaration (to come) would make it.</summary>
+    private const string Stock = """
+        using System;
+        using System.Linq;
+        using System.Threading;
+        using System.Threading.Tasks;
+        using Microsoft.EntityFrameworkCore;
+        using Piper.Runtime;
+        using Piper.Data;
+
+        actor Product(sku: string) persisted by sku {
+            mut onHand = 0;
+            event Received(quantity: int) { onHand += quantity; }
+            event Sold(quantity: int) { onHand -= quantity; }
+            on Receive(quantity: int) => int { emit Received(quantity); onHand }
+            on Sell(quantity: int) => int { emit Sold(quantity); onHand }
+        }
+
+        record Level(sku: string, onHand: int);
+
+        database Views {
+            table Levels: Level key sku;
+            projections;
+        }
+
+        async fn Change(db: Views, sku: string, by: int) {
+            let found = await db.Levels.Where(l => l.sku == sku).FirstOrDefaultAsync();
+            if found is Some(level) {
+                db.Entry(level).CurrentValues.SetValues(Level(sku, level.onHand + by));
+            } else {
+                db.Levels.Add(Level(sku, by));
+            }
+        }
+
+        fn StockLevels(version: int) => PiperProjection<ProductEvent, Views> = PiperProjection<ProductEvent, Views>(
+            "StockLevels", version, "Product", ProductEvent.Format(),
+            async (db: Views, sku: string, e: ProductEvent) => {
+                match e {
+                    ProductEvent.Received(quantity) => await Change(db, sku, quantity),
+                    ProductEvent.Sold(quantity) => await Change(db, sku, -quantity),
+                }
+            },
+            async (db: Views) => { await db.Levels.ExecuteDeleteAsync(); });
+
+        fn Levels(open: () => Views) => string {
+            using let db = open();
+            string.Join(", ", db.Levels.OrderBy(l => l.sku).ToList().Select(l => $"{l.sku} {l.onHand}"))
+        }
+
+        /// The memory store, but the first two events of Product/late seem saved an hour ago: before the look-back of
+        /// a projection that has read later ones, as an event whose save committed very late would be.
+        class Late(inner: MemoryEventStore): IEventStore {
+            fn LoadAsync(stream: string) => Task<System.Collections.Generic.IReadOnlyList<string>> = inner.LoadAsync(stream);
+            fn AppendAsync(stream: string, expected: int, events: System.Collections.Generic.IReadOnlyList<string>) => Task = inner.AppendAsync(stream, expected, events);
+            async fn ReadAfterAsync(prefix: string, after: EventPosition, max: int) => Task<System.Collections.Generic.IReadOnlyList<StoredEventAt>> {
+                let all = await inner.ReadAfterAsync(prefix, EventPosition.Before(DateTime.MinValue), 100000);
+                let moved = all.Select(e => if e.Stream == "Product/late" && e.Version < 2 { StoredEventAt(e.Stream, e.Version, e.Json, e.Saved.AddHours(-1)) } else { e })
+                    .OrderBy(e => e.Position).Where(e => e.Position.CompareTo(after) > 0).Take(max).ToList();
+                moved
+            }
+        }
+
+        async fn Scenario(store: IEventStore, open: () => Views) {
+            let tea = Product.Spawn(store, "tea");
+            let coffee = Product.Spawn(store, "coffee");
+            await tea.Receive(10);
+            await tea.Sell(3);
+            await coffee.Receive(5);
+
+            let v1 = StockLevels(1);
+            PrintLine($"{await v1.CatchUpAsync(store, open)} {Levels(open)}");
+            using let db = open();
+            PrintLine(await v1.IsCaughtUpAsync(db));
+            PrintLine($"{await v1.CatchUpAsync(store, open)} applied again");
+            await tea.Sell(2);
+            PrintLine($"{await v1.CatchUpAsync(store, open)} {Levels(open)}");
+
+            // A new version empties the view and reads every event again; the old one then applies nothing.
+            let v2 = StockLevels(2);
+            PrintLine($"{await v2.CatchUpAsync(store, open)} {Levels(open)}");
+            await coffee.Sell(1);
+            PrintLine($"{await v1.CatchUpAsync(store, open)} {await v1.IsCaughtUpAsync(db)} {await v2.CatchUpAsync(store, open)} {Levels(open)}");
+        }
+        """;
+
+    private static string Run(string main)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"piper-projection-{Guid.NewGuid():N}.db");
+        try
+        {
+            var result = Compilation.Compile([new SourceText(Stock + main.Replace("$PATH", path.Replace("\\", "/")), "main.piper")],
+                new CompilationOptions { Plugins = Plugins.Value.Plugins, References = Plugins.Value.References });
+            Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+            var run = Runner.Run(result.Files, references: result.References);
+            Assert.True(run.Success, string.Join("\n", run.Errors));
+            return run.Output.ReplaceLineEndings("\n");
+        }
+        finally
+        {
+            foreach (var file in new[] { path, path + "-events" })
+            {
+                if (File.Exists(file))
+                    File.Delete(file);
+            }
+        }
+    }
+
+    private const string Expected =
+        "3 coffee 5, tea 7\nTrue\n0 applied again\n1 coffee 5, tea 5\n4 coffee 5, tea 5\n0 False 1 coffee 4, tea 5\n";
+
+    [Fact]
+    public void A_projection_applies_each_event_once_and_rebuilds_for_a_new_version()
+    {
+        var output = Run("""
+
+            async fn Main() {
+                let options = DbContextOptionsBuilder<Views>().UseSqlite("Data Source=$PATH;Pooling=False").Options;
+                fn Open() => Views = Views(options);
+                using let db = Open();
+                db.Database.EnsureCreated();
+                await Scenario(MemoryEventStore(), Open);
+            }
+            """);
+        Assert.Equal(Expected, output);
+    }
+
+    [Fact]
+    public void A_projection_reads_a_database_event_store_the_same()
+    {
+        var output = Run("""
+
+            async fn Main() {
+                let options = DbContextOptionsBuilder<Views>().UseSqlite("Data Source=$PATH;Pooling=False").Options;
+                fn Open() => Views = Views(options);
+                using let db = Open();
+                db.Database.EnsureCreated();
+                let store = await DatabaseEventStore.OpenAsync(DbContextOptionsBuilder().UseSqlite("Data Source=$PATH-events;Pooling=False").Options);
+                await Scenario(store, Open);
+            }
+            """);
+        Assert.Equal(Expected, output);
+    }
+
+    [Fact]
+    public void An_event_saved_before_the_look_back_is_found_through_its_stream()
+    {
+        var output = Run("""
+
+            async fn Main() {
+                let options = DbContextOptionsBuilder<Views>().UseSqlite("Data Source=$PATH;Pooling=False").Options;
+                fn Open() => Views = Views(options);
+                using let db = Open();
+                db.Database.EnsureCreated();
+                let store = Late(MemoryEventStore());
+                let levels = StockLevels(1);
+                await Product.Spawn(store, "tea").Receive(1);
+                PrintLine($"{await levels.CatchUpAsync(store, Open)} {Levels(Open)}");
+                let late = Product.Spawn(store, "late");
+                await late.Receive(4);
+                await late.Receive(1);
+                await late.Sell(2);
+                // Only the third of late's events is read (the first two seem an hour old); the first two come through its stream.
+                PrintLine($"{await levels.CatchUpAsync(store, Open)} {Levels(Open)}");
+            }
+            """);
+        Assert.Equal("1 tea 1\n3 late 3, tea 1\n", output);
+    }
+
+    [Fact]
+    public void Runners_on_several_nodes_apply_each_event_once()
+    {
+        var output = Run("""
+
+            async fn Main() {
+                let options = DbContextOptionsBuilder<Views>().UseSqlite("Data Source=$PATH;Pooling=False").Options;
+                fn Open() => Views = Views(options);
+                using let db = Open();
+                db.Database.EnsureCreated();
+                let store = MemoryEventStore();
+                let fast = ProjectionOptions(Every: TimeSpan.FromMilliseconds(20));
+                fn Runner() => PiperProjection<ProductEvent, Views> = PiperProjection<ProductEvent, Views>(
+                    "StockLevels", 1, "Product", ProductEvent.Format(),
+                    async (db: Views, sku: string, e: ProductEvent) => {
+                        match e {
+                            ProductEvent.Received(quantity) => await Change(db, sku, quantity),
+                            ProductEvent.Sold(quantity) => await Change(db, sku, -quantity),
+                        }
+                    },
+                    async (db: Views) => { await db.Levels.ExecuteDeleteAsync(); }, fast);
+                using let stop = CancellationTokenSource();
+                let first = Runner().RunAsync(store, Open, stop.Token);
+                let second = Runner().RunAsync(store, Open, stop.Token);
+                let tea = Product.Spawn(store, "tea");
+                for i in 0..<20 {
+                    await tea.Receive(1);
+                }
+                mut waited = 0;
+                while Levels(Open) != "tea 20" && waited < 200 {
+                    await Task.Delay(25);
+                    waited += 1;
+                }
+                await Task.Delay(200);
+                stop.Cancel();
+                await Task.WhenAll(first, second);
+                PrintLine(Levels(Open));
+            }
+            """);
+        Assert.Equal("tea 20\n", output);
+    }
+}

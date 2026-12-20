@@ -4,6 +4,13 @@
 
 What an existing program may notice:
 
+- New (data plugin): projections' runtime, Piper.Data's `PiperProjection` (a persisted actor's events applied to a
+  view's tables, once each, rebuilt for a new version, one node at a time), and a database's `projections;` for its
+  tables. `IEventStore` gains `ReadAfterAsync` (a kind's events in the order they were saved; a store of your own
+  that doesn't implement it can't be projected). The `projection` declaration is to come.
+- Changed (actor plugins): a persisted actor's event format is `{Actor}Event.Format()` (Piper.Runtime's
+  `PiperEventFormat`), so an `upgrade` is written outside `Spawn` and can no longer use the actor's parameters.
+  `DatabaseEventStore` stamps events with the runtime's clock (simulated in a simulation).
 - New: feature flags, Piper.Runtime's `IFeatureFlags` (`IsOn(flag)`, `IsOn(flag, key)`, `Variant(flag, key)`), with a
   local provider, `config`, reading them from configuration (`provider flags: IFeatureFlags from "Features";`): on,
   off, a share of keys, or variants. In a simulation each flag's answer is one of the run's choices; in a workflow

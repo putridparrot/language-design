@@ -47,6 +47,24 @@ public static class PiperDiagnostics
                 "replay more of them as it starts. It tries again after its next message.", exception);
     }
 
+    private static readonly Counter<long> ProjectionFailures = Meter.CreateCounter<long>(
+        "piper.projection.failures", description: "Times a projection couldn't apply the events it read; it tries again.");
+
+    /// <summary>
+    /// A projection couldn't catch up (its database or the event store is down, or a handler threw). Counted every
+    /// time, logged when <paramref name="log"/> (the first failure since it last caught up).
+    /// </summary>
+    public static void ProjectionFailed(string projection, Exception exception, bool log)
+    {
+        ProjectionFailures.Add(1, new KeyValuePair<string, object?>("projection", projection));
+        Activity.Current?.AddException(exception);
+        if (log)
+            Log($"The projection {projection} couldn't apply the events it read; none of that batch is applied, and it tries again.", exception);
+    }
+
+    /// <summary>The projection is catching up again, after failing.</summary>
+    public static void ProjectionRecovered(string projection) => Log($"The projection {projection} is catching up again.", null);
+
     /// <summary>The actor's snapshots are kept again, after failing.</summary>
     public static void SnapshotsRecovered(string stream, int version) =>
         Log($"Snapshots of {stream} are kept again (after {version} events).", null);

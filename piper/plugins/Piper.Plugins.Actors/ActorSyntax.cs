@@ -618,17 +618,23 @@ internal static class ActorSyntax
                    $"    let __event = {type}.{e.Name.Text}{arguments};\n    __apply(__event);\n    __events.Add(__event);\n}}\n";
         });
         // The stream is the actor's name and its identity, written invariantly (a template's hole can't go in a $"…").
-        var (pastEnum, upgrades) = UpgradeCode(actor, hole, type);
+        var (pastEnum, format) = UpgradeCode(actor, hole, type);
         var setup =
             $"let __events = Piper.Runtime.PiperEventLog<{type}>(store, System.String.Concat(\"{actor.Name.Text}/\", " +
-            $"System.Convert.ToString({hole[identity]}, System.Globalization.CultureInfo.InvariantCulture)));\n" +
+            $"System.Convert.ToString({hole[identity]}, System.Globalization.CultureInfo.InvariantCulture)), {type}.Format());\n" +
             $"fn __apply(__applied: {type}) {{\n    match __applied {{\n{string.Join("\n", arms)}\n    }}\n}}\n" +
             string.Concat(emits) +
-            upgrades +
             (actor.SnapshotEvery is null ? "" : SnapshotCode(actor));
+        // `ProductEvent.Format()`: how the events are read and written, with their versions and upgrades, for the actor
+        // and for projections of its events.
+        var formatter = $"extend {type} {{\n" +
+                        $"    /// How {actor.Name.Text}'s events are saved and read: with their versions, older ones upgraded.\n" +
+                        $"    static fn Format() => Piper.Runtime.PiperEventFormat<{type}> {{\n{Indent(format, "        ")}\n    }}\n}}\n";
         // Indented: a `fn` that starts a line is read as the next top-level declaration, not a local function.
-        return ($"enum {type} {{\n{string.Join(",\n", variants)}\n}}\n" + pastEnum, string.Join("\n", setup.Split('\n').Select(line => "    " + line)));
+        return ($"enum {type} {{\n{string.Join(",\n", variants)}\n}}\n" + pastEnum + formatter, Indent(setup, "    "));
     }
+
+    private static string Indent(string code, string by) => string.Join("\n", code.TrimEnd('\n').Split('\n').Select(line => by + line));
 
     /// <summary>
     /// For an actor whose events have versions: <c>Enum</c>, <c>{Actor}PastEvent</c>, a variant for each older version
@@ -640,8 +646,9 @@ internal static class ActorSyntax
     private static (string Enum, string Setup) UpgradeCode(ActorDeclaration actor, TemplateHoles hole, string type)
     {
         var versions = string.Join(",", actor.Events.Where(e => e.Version > 1).Select(e => $"{e.Name.Text}:{e.Version}"));
+        var made = $"Piper.Runtime.PiperEventFormat<{type}>()";
         if (actor.Upgrades.Count == 0)
-            return ("", versions.Length == 0 ? "" : $"__events.Versions(\"{versions}\");\n");
+            return ("", versions.Length == 0 ? $"return {made};" : $"return {made}.Versions(\"{versions}\");");
 
         var past = actor.Name.Text + "PastEvent";
         static string Variant(ActorUpgrade u) => $"{u.Name.Text}_{u.Version}";
@@ -655,18 +662,18 @@ internal static class ActorSyntax
             var current = actor.Events.First(e => e.Name.Text == upgrade.Name.Text);
             var next = actor.Upgrades.FirstOrDefault(u => u.Name.Text == upgrade.Name.Text && u.Version == upgrade.Version + 1);
             var nextFields = next?.Parameters ?? current.Parameters;
-            var made = next is not null ? $"__upgrade_{Variant(next)}({Names(nextFields)})"
+            var nextMade = next is not null ? $"__upgrade_{Variant(next)}({Names(nextFields)})"
                 : nextFields.IsEmpty ? $"{type}.{current.Name.Text}"
                 : $"{type}.{current.Name.Text}({Names(nextFields)})";
             functions.Append($"fn __upgrade_{Variant(upgrade)}({Typed(upgrade.Parameters)}) => {type} {{\n")
-                .Append($"    fn {upgrade.Name.Text}({Typed(nextFields)}) => {type} = {made};\n")
+                .Append($"    fn {upgrade.Name.Text}({Typed(nextFields)}) => {type} = {nextMade};\n")
                 .Append($"    {hole[upgrade.Body]}\n}}\n");
         }
         var arms = actor.Upgrades.Select(u => u.Parameters.IsEmpty
             ? $"{past}.{Variant(u)} => __upgrade_{Variant(u)}(),"
             : $"{past}.{Variant(u)}({Names(u.Parameters)}) => __upgrade_{Variant(u)}({Names(u.Parameters)}),");
         functions.Append($"fn __upgrade(__past: {past}) => {type} {{\n    match __past {{\n{string.Join("\n", arms)}\n    }}\n}}\n")
-            .Append($"__events.Upgrades<{past}>(\"{versions}\", (__past) => __upgrade(__past));\n");
+            .Append($"return {made}.Upgrades<{past}>(\"{versions}\", (__past) => __upgrade(__past));");
 
         var variants = actor.Upgrades.Select(u => u.Parameters.IsEmpty ? Variant(u) : $"{Variant(u)}({hole[u.Parameters]}: unit)");
         return ($"enum {past} {{\n{string.Join(",\n", variants)}\n}}\n", functions.ToString());

@@ -42,6 +42,7 @@ public sealed class DataPlugin : IPiperPlugin
                 ["index"] = "An index on the field (or fields, in parentheses), for faster lookups: `HasIndex`.",
                 ["outbox"] = "A table of messages saved with the changes they tell of (`PiperOutbox`), and an `Outbox` property: " +
                              "`bus.In(db.Outbox).Publish(…)` before `SaveChangesAsync()`, and a relay sends them once saved.",
+                ["projections"] = "Tables where each projection into this database notes its version and how far it has read (`PiperProjections`, `PiperProjectionStreams`), saved with its changes to the view.",
                 ["idempotency"] = "A table of idempotent requests' keys and responses (`PiperIdempotency`), shared by every pod: register it for a server's `idempotent` endpoints with `singleton IIdempotencyStore = DatabaseIdempotency.Store(() => Db(options));`.",
             },
         },
@@ -54,10 +55,10 @@ public sealed class DataPlugin : IPiperPlugin
     internal sealed record TableColumns(Token Table, TypeSyntax Entity, List<LiteralExpressionSyntax> Columns, List<string>? Key, List<List<string>> Indexes);
 
     /// <summary>A database, for the analysis: its tables, and whether it has Piper's own.</summary>
-    internal sealed record DatabaseData(Token Name, List<TableColumns> Tables, bool Outbox, bool Idempotency);
+    internal sealed record DatabaseData(Token Name, List<TableColumns> Tables, bool Outbox, bool Idempotency, bool Projections = false);
 
     /// <summary>
-    /// database = "database" IDENT "{" { table | "outbox" ";" | "idempotency" ";" } "}" ;
+    /// database = "database" IDENT "{" { table | "outbox" ";" | "idempotency" ";" | "projections" ";" } "}" ;
     /// table    = "table" IDENT ":" type { ( "key" | "index" ) columns } ";" ;
     /// columns  = IDENT | "(" IDENT { "," IDENT } ")" ;
     /// </summary>
@@ -73,8 +74,19 @@ public sealed class DataPlugin : IPiperPlugin
         var seen = new HashSet<string>();
         var outbox = false;
         var idempotency = false;
+        var projections = false;
         while (p.Current.Kind is not (TokenKind.CloseBrace or TokenKind.EndOfFile))
         {
+            // `projections;`: where each projection into this database notes how far it has read (Piper.Data's PiperProjections).
+            if (p.AtWord("projections"))
+            {
+                var word = p.ReadWord();
+                p.Expect(TokenKind.Semicolon);
+                if (projections)
+                    p.Report(word.Span, "There are already projections' tables.");
+                projections = true;
+                continue;
+            }
             // `outbox;`: a table of messages saved with the changes they tell of (Piper.Data's DatabaseOutbox).
             if (p.AtWord("outbox"))
             {
@@ -97,7 +109,7 @@ public sealed class DataPlugin : IPiperPlugin
             }
             if (!p.AtWord("table"))
             {
-                p.Report(p.Current.Span, "Expected 'table', such as table Orders: Order key id; or outbox; or idempotency;");
+                p.Report(p.Current.Span, "Expected 'table', such as table Orders: Order key id; or outbox; or idempotency; or projections;");
                 while (p.Current.Kind is not (TokenKind.Semicolon or TokenKind.CloseBrace or TokenKind.EndOfFile))
                     p.NextToken();
                 if (p.Current.Kind == TokenKind.Semicolon)
@@ -140,7 +152,7 @@ public sealed class DataPlugin : IPiperPlugin
             holes.Add(($"entity{i}", entity));
         }
         p.Expect(TokenKind.CloseBrace);
-        p.Data = new DatabaseData(name, tables, outbox, idempotency);
+        p.Data = new DatabaseData(name, tables, outbox, idempotency, projections);
         if (outbox)
         {
             // `prop Outbox => IOutbox`, which Piper.Messaging's `bus.In(db.Outbox)` adds messages to, and its table.
@@ -149,6 +161,8 @@ public sealed class DataPlugin : IPiperPlugin
         }
         if (idempotency)
             model.Add(p.Template.Statement("Piper.Data.DatabaseIdempotency.Configure(model);"));
+        if (projections)
+            model.Add(p.Template.Statement("Piper.Data.PiperProjections.Configure(model);"));
         holes.Add(("model", model));
         holes.Add(("migrations", Migrations(p, name)));
 

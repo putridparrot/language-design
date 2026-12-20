@@ -87,6 +87,8 @@ internal static class DatabaseSchema
             piper.Add("outbox");
         if (database.Idempotency)
             piper.Add("idempotency");
+        if (database.Projections)
+            piper.Add("projections");
         if (piper.Count > 0)
             described["piper"] = piper;
         return described;

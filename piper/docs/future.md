@@ -1538,7 +1538,11 @@ an option to read and write it.
 
 ### Projections, the read side: a design
 
-**Status:** designed, not built.
+**Status:** step 1 is built: the runtime (Piper.Data's `PiperProjection`, see
+[plugins](plugins.md#projections-the-read-side)), with a database's `projections;` for its tables. Steps 2 and 3 are
+to come. Still to come from step 1: an index on the event table's `Saved` column, which reading a kind's events by
+time would use (a table made before has none, and Piper's own tables are made by `EnsureCreated`, so it needs a
+version of the event table, as the [versioning](#one-versioning-system-a-design) design leaves for later).
 
 **The problem.** A persisted actor answers questions about itself: how much `tea` is in stock. A question across all
 of them, such as "every product below its reorder level" or "what sold today", has nowhere to go. apps/stock would
@@ -1587,8 +1591,9 @@ let low = await views.Levels.Where(l => l.onHand < 10).ToListAsync();
   committed late, or came from a node whose clock is behind, isn't missed, and the per-stream counts skip what's
   already applied.
 - **Reading the events as the actor does:** the actor plugin makes the actor's reading public
-  (`ProductEvent.Read(json)`), with its versions and upgrades, so a projection reads an event saved by an older
-  release as the actor would.
+  (`ProductEvent.Format()`, its `Read(json)`), with its versions and upgrades, so a projection reads an event saved
+  by an older release as the actor would. (Built: an upgrade is now written outside the actor's `Spawn`, so it can use
+  only the old event's fields, not the actor's parameters, which it shouldn't anyway.)
 - **Running:** a server's or host's `projections StockLevels from store into views;`, as `workflows` and `relay` are,
   polling every second by default (`every 5s`), on PiperRuntime's clock, so it's simulated too. With several nodes,
   one runs each projection at a time, through a lease in `PiperProjections`, as the outbox's relays claim their rows.
@@ -1616,7 +1621,7 @@ let low = await views.Levels.Where(l => l.onHand < 10).ToListAsync();
 
 **Steps:**
 
-1. The runtime: `IEventStore`'s read since a time (the memory and database stores), `ProductEvent.Read`, and
+1. ~~The runtime~~, done: `IEventStore`'s read since a time (the memory and database stores), `ProductEvent.Format`, and
    Piper.Data's projection runner (per-stream counts and the lease in `PiperProjections`, each batch one
    transaction, `CatchUp`, `IsCaughtUp`, rebuilding on a new version).
 2. The `projection` declaration, with its checks.
