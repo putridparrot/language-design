@@ -1722,7 +1722,8 @@ FAIL no product is oversold, whatever the network and the nodes do
    passes, fails otherwise, or fails the same way (so it may not be needed), and the first line at which the two
    timelines part, in each (`SimulationFailedException.Differences`). A property test's run is shrunk with its values,
    in one stream, so a departure can't be taken away alone there, and isn't. For a crash, the runs part at the crash
-   itself; for a lost message, where it was lost, delivered instead.
+   itself; for a lost message, where it was lost, delivered instead. So past that, where their notable lines part
+   too (`NotableWith`, `NotableWithout`): what came of the choice, such as a message to the crashed node lost.
 
    ```
    What made it fail: 1 choice away from the calmest run, needed (shrinking couldn't do without it):
@@ -1730,6 +1731,9 @@ FAIL no product is oversold, whatever the network and the nodes do
                     Without it, the run passes. They part at:
                       with it:     2.504s  sim:1: crashed
                       without it:  3.005s  sim:2 -> sim:1: Reply ["sim:1","sim:2","sim:3"]
+                    Then their notable lines part at:
+                      with it:     2.505s  sim:2 -> sim:1: Ask Visits/home "Add"  LOST in flight
+                      without it:  20.504s  network: healed
    ```
 
 **Seen once it was built, and fixed:** on a cluster with chaos, shrinking used its whole budget (500 runs) and the

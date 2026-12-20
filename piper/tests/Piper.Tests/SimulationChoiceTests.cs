@@ -228,6 +228,36 @@ public class SimulationChoiceTests
         Assert.Contains("Without it, the run passes. They part at:", failed.Report());
     }
 
+    /// <summary>
+    /// Past where the runs first part (the choice's own doing: the reply lost rather than delivered), their notable lines
+    /// part where what came of it shows: the retry, which the run without it never makes.
+    /// </summary>
+    [Fact]
+    public void Past_the_first_parting_the_notable_lines_show_what_came_of_the_choice()
+    {
+        var failed = Failed(simulation =>
+        {
+            simulation.Log("started");
+            var lost = simulation.Chance(0.9, () => "lost: the reply", "network");
+            simulation.Log(lost ? "the reply LOST" : "the reply delivered");
+            for (var i = 0; i < 5; i++)
+                simulation.Trace($"waiting {i}");
+            if (!lost)
+                return Task.CompletedTask;
+            simulation.Log("retrying");
+            throw new TimeoutException("gave up");
+        });
+        var difference = Assert.Single(failed.Differences);
+        Assert.Equal(("the reply LOST", "the reply delivered"), (difference.With?.Text, difference.Without?.Text));
+        Assert.Equal("retrying", difference.NotableWith?.Text);
+        Assert.Null(difference.NotableWithout);
+        Assert.Contains("""
+                             Then their notable lines part at:
+                               with it:     0.000s  retrying
+                               without it:  (its timeline had ended)
+            """.ReplaceLineEndings("\n"), failed.Report() + "\n");
+    }
+
     [Fact]
     public void A_run_failing_with_no_departure_says_so()
     {

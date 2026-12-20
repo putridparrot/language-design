@@ -2477,7 +2477,8 @@ FAIL no update is lost
   the routine lines between (messages delivered) counted. `piper test --seed 1849 --timeline` shows the whole run.
 
   Under each choice (the first ten), the run again without it says what it changed: whether it then passes, fails
-  otherwise, or fails the same way, and where the two runs part.
+  otherwise, or fails the same way, and where the two runs part. That's often the choice's own doing (the LOST), so
+  past it, where their notable lines part too: what came of it (the retry, a node found down), when they do.
 
   ```
   What made it fail: 1 choice away from the calmest run, needed (shrinking couldn't do without it):

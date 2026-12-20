@@ -322,8 +322,15 @@ public sealed class PiperSimulation : PiperRuntime
                 calmer[index] = 0;
             var without = run(calmer, failed.Streams);
             var (with, otherwise) = Parting(failed.Lines, without.Lines);
+            // The first is often the choice's own doing (the crash, the LOST); the notable lines past it say what came of it.
+            var (notableWith, notableOtherwise) = Parting(
+                [.. failed.Lines.Where(l => l.Notable && !ReferenceEquals(l, with))],
+                [.. without.Lines.Where(l => l.Notable && !ReferenceEquals(l, otherwise))]);
             differences.Add(new SimulationDifference(choice, without.Failure,
-                without.Failure is { } failure && Same(failure, failed.Failure!), with, otherwise));
+                without.Failure is { } failure && Same(failure, failed.Failure!), with, otherwise)
+            {
+                NotableWith = notableWith, NotableWithout = notableOtherwise,
+            });
         }
         return differences;
     }
@@ -891,6 +898,12 @@ public sealed class SimulationFailedException(int? seed, Exception error, IReadO
         yield return Indent + outcome + " They part at:";
         yield return Indent + "  with it:     " + Line(difference.With);
         yield return Indent + "  without it:  " + Line(difference.Without);
+        // Past that, where their notable lines part, if they do.
+        if (difference is { NotableWith: null, NotableWithout: null })
+            yield break;
+        yield return Indent + "Then their notable lines part at:";
+        yield return Indent + "  with it:     " + Line(difference.NotableWith);
+        yield return Indent + "  without it:  " + Line(difference.NotableWithout);
     }
 
     /// <summary>An exception's message as one line, with its type unless it's an assertion's.</summary>
@@ -995,7 +1008,16 @@ public sealed record SimulationChoice(TimeSpan At, long AfterLine, string Label)
 /// were), whether it failed, and so how, and the first line at which the two runs' timelines differ, in each (null
 /// for one that had ended), or neither if they don't.
 /// </summary>
-public sealed record SimulationDifference(SimulationChoice Choice, Exception? Failure, bool FailsTheSame, SimulationLine? With, SimulationLine? Without);
+public sealed record SimulationDifference(SimulationChoice Choice, Exception? Failure, bool FailsTheSame, SimulationLine? With, SimulationLine? Without)
+{
+    /// <summary>The first notable line (<see cref="PiperSimulation.Log"/>) at which the two runs differ, past those at
+    /// which they first part (<see cref="With"/>, often the choice's own doing), in the run with the choice: what came of
+    /// it, past the routine lines (null if the run had ended, or neither differs).</summary>
+    public SimulationLine? NotableWith { get; init; }
+
+    /// <summary>The same, in the run without it.</summary>
+    public SimulationLine? NotableWithout { get; init; }
+}
 
 /// <summary>
 /// A <see cref="Random"/> whose numbers are a run's choices (<see cref="PiperChoices"/>): a seed's when it's explored,
