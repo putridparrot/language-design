@@ -1,0 +1,5 @@
+{
+  // The remote actors plugin brings SimulatedCluster: a cluster's nodes, network and faults in one deterministic
+  // simulation, on a simulated clock.
+  "plugins": ["remote-actors"]
+}

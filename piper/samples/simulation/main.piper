@@ -1,0 +1,100 @@
+// A cluster tested in a deterministic simulation: three nodes in one process, on a simulated clock and network,
+// while the run crashes, restarts and cuts off nodes as its seed chooses. A failing seed repeats exactly, and its
+// run is shrunk to what the failure needs.
+//
+//   piper run samples/simulation      both counts below, each over 50 seeds
+//   piper test samples/simulation     the same as tests
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Piper.Actors.Remote;
+using Piper.Runtime;
+
+/// A page's visit count, kept in its node's memory only: a crash loses it.
+actor Visits(id: string) {
+    mut total = 0;
+    on Add() => int { total += 1; total }
+    on Total() => int { total }
+}
+
+/// The same count kept as events, in a store every node shares: it starts again where it was on any node.
+actor KeptVisits(id: string) persisted by id {
+    mut total = 0;
+    event Added() { total += 1; }
+    on Add() => int { emit Added(); total }
+    on Total() => int { total }
+}
+
+/// Visits the page forty times, half a second apart, from the first node that's up, while the run chooses faults;
+/// then heals the cluster and checks that every visit that was answered is in the count.
+async fn NothingAnsweredIsForgotten(cluster: SimulatedCluster, add: (int) => Task<int>, total: () => Task<int>) {
+    cluster.StartChaos();
+    mut answered = 0;
+    for i in 0..<40 {
+        await Task.Delay(500ms);
+        let from = Enumerable.Range(0, 3).First(n => cluster.IsUp(n));
+        try {
+            await add(from);
+            answered += 1;
+        } catch (e: Exception) {
+            // Lost, or its node went down: whether it was counted isn't known.
+        }
+    }
+    Assert(await cluster.CalmAsync(), "the cluster settled");
+    let counted = await total();
+    PiperSimulation.Running.Log($"answered {answered}, counted {counted}");
+    Assert(counted >= answered, "no answered visit is forgotten");
+}
+
+async fn InMemory() {
+    let cluster = await SimulatedCluster.StartAsync(3, node => {
+        Visits.HostInCluster(node.Cluster, (n, name, key) => Visits.Spawn(n, name, key));
+    }, NetworkFaults.None);
+    await NothingAnsweredIsForgotten(cluster,
+        from => Visits.InCluster(cluster[from], "home").Add(),
+        () => Visits.InCluster(cluster[0], "home").Total());
+}
+
+async fn Kept() {
+    let store = MemoryEventStore();
+    let cluster = await SimulatedCluster.StartAsync(3, node => {
+        KeptVisits.HostInCluster(node.Cluster, (n, name, key) => KeptVisits.Spawn(n, name, store, key));
+    }, NetworkFaults.None);
+    await NothingAnsweredIsForgotten(cluster,
+        from => KeptVisits.InCluster(cluster[from], "home").Add(),
+        () => KeptVisits.InCluster(cluster[0], "home").Total());
+}
+
+/// Seeds 1 to 50, with the report's "near" window widened to suit a cluster's timeouts of seconds.
+fn Explore(run: () => Task) {
+    PiperSimulation.Explore(50, sim => run(), 1, SimulationOptions.Default.WithNearParting(5s));
+}
+
+fn Main() {
+    try {
+        Explore(InMemory);
+        PrintLine("In memory: nothing forgotten in 50 runs");
+    } catch (failed: SimulationFailedException) {
+        PrintLine($"In memory: seed {failed.Seed} forgets a visit. PiperSimulation.Run({failed.Seed}, …) repeats it.");
+        PrintLine(failed.Report());
+    }
+    Explore(Kept);
+    PrintLine("Kept as events: nothing forgotten in 50 runs");
+}
+
+test "a count kept in memory only is lost with its node" {
+    mut choices: List<string> = [];
+    try {
+        Explore(InMemory);
+    } catch (failed: SimulationFailedException) {
+        choices = [...failed.Choices.Select(c => c.Label)];
+    }
+    // Shrunk to the one crash it needs.
+    AssertEqual(1, choices.Count);
+    Assert(choices[0].StartsWith("chaos: "), choices[0]);
+}
+
+async test "a count kept as events forgets nothing" simulate(runs: 25, nearParting: 5s) {
+    await Kept();
+}

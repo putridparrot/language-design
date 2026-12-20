@@ -1,0 +1,17 @@
+{
+  "name": "KeptVisits",
+  "format": 2,
+  "calls": {
+    "KeptVisits.Add": {
+      "name": "KeptVisits.Add",
+      "inputs": {},
+      "output": "int"
+    },
+    "KeptVisits.Total": {
+      "name": "KeptVisits.Total",
+      "inputs": {},
+      "output": "int"
+    }
+  },
+  "types": {}
+}

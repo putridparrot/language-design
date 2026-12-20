@@ -1,0 +1,17 @@
+{
+  "name": "Visits",
+  "format": 2,
+  "calls": {
+    "Visits.Add": {
+      "name": "Visits.Add",
+      "inputs": {},
+      "output": "int"
+    },
+    "Visits.Total": {
+      "name": "Visits.Total",
+      "inputs": {},
+      "output": "int"
+    }
+  },
+  "types": {}
+}

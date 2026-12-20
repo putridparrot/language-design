@@ -1,7 +1,7 @@
 # Samples
 
 Small, runnable programs, one per area of the language. Each runs with `piper run samples/<name>`. The tests in
-`testing.piper`, `library/`, `todo-api/` and `grid/` run with `piper test samples/<name>`. The test suite runs every sample, so they stay
+`testing.piper`, `library/`, `todo-api/`, `grid/` and `simulation/` run with `piper test samples/<name>`. The test suite runs every sample, so they stay
 correct.
 
 | Sample | What it shows |
@@ -26,6 +26,7 @@ correct.
 | [todo-api/](todo-api) | A to-do REST server declared with `server` (services, endpoints, ProblemDetails, OpenAPI, health and readiness checks): JSON in and out, route, query and body parameters, a newtype id, 201/400/404 responses, an OpenAPI document made from the handlers' types (the openapi plugin, with tags), and tests calling it from memory with `TestClient`. `piper run samples/todo-api --serve` serves on localhost:5080 (see its [README](todo-api/README.md)) |
 | [actors/](actors) | Actors from the actors plugin (build `plugins/Piper.Plugins.Actors` first): an account with private state, which a hundred tasks deposit into at once, with tells, asks, an async handler and a refused withdrawal |
 | [remote-actors/](remote-actors) | Actors across processes and machines, with the remote actors plugin (build `plugins/Piper.Plugins.Actors.Remote` first): run with no arguments for two nodes in one process, or `-- host 8000` and `-- client 8001 127.0.0.1:8000` in two terminals |
+| [simulation/](simulation) | A cluster tested in a deterministic simulation (the remote actors plugin's `SimulatedCluster`): three nodes on a simulated clock and network while the run crashes, restarts and cuts off nodes. A count kept in memory only fails, and the report shrinks the failure to the one crash that loses it; the same count kept as events survives every seed. With a plain test that expects the failure, and a `simulate(runs: 25, nearParting: 5s)` test |
 | [grid/](grid) | Grid computing on the remote actors plugin: a coordinator splits a job into chunks for workers on many nodes, which take the next chunk when they're free, and a failed or unreachable node's chunks go to the others. Its property tests split any range among any number of workers (and found chunks that ran backwards). Run with no arguments for worker nodes in one process, or `-- worker 8001` on each machine and then `-- coordinator 8000 <host:port>…` |
 | [state-machines/](state-machines) | State machines from the state machines plugin: an order whose `Pay`, `Ship` and `Cancel` events move it between states, with `if` guards choosing between transitions, `enter` actions, a refused event, and stored events replayed with `Fire`; and a turnstile |
 | [form-submission/](form-submission) | A JavaScript-style form state machine (idle, submitting, succeeded, failed, retry) as a `statemachine`: the generated event methods, `State` and `IsFinal`, a `Transition` that warns rather than throws for an event the state doesn't allow (`CanFire` and `Fire`), the typed states, and tests |
