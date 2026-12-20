@@ -994,6 +994,9 @@ Results answered as 200, 404 or ProblemDetails (see [JSON](language.md#json) and
      libraries for Linux) and a Dockerfile on .NET's runtime or aspnet image. Still to come: a self-contained build
      (the runtime packs for each platform, from NuGet), and building the image itself without Docker, as .NET's own
      container publishing does (base images pulled from a registry, layers written).
+   - **Starting and stopping in a cluster:** draining before stopping, work in hand handed back, and the deploy
+     plugin's grace period worked out from the server. Designed below:
+     [starting and stopping in a cluster](#starting-and-stopping-in-a-cluster-a-design).
 
 Server-side HTML belongs with [UI](#ui) (htmx over plain endpoints), not Razor.
 
@@ -1023,6 +1026,107 @@ Server-side HTML belongs with [UI](#ui) (htmx over plain endpoints), not Razor.
 - ~~**Hosts beyond the web**~~, done: the `hosting` plugin's `host`, over `Host.CreateApplicationBuilder`, gives console
   programs and workers configuration, logging and a lifetime, with a server's clauses (apps/grid's worker nodes are
   hosts). ~~Checking the services its handlers take~~, as a server's are, is done too (the checks are shared).
+
+### Starting and stopping in a cluster: a design
+
+**Status:** designed; not started.
+
+**Before.** A `server` or `host` already stops as an orchestrator asks: SIGTERM runs its `stopping` hooks, cancels its
+workers and waits for them for up to `shutdown`'s time. Its `health "/healthz" ready "/ready"` gives liveness and
+readiness, and the deploy plugin's `stopping 30 seconds` becomes `terminationGracePeriodSeconds`. Four things still go
+wrong, and apps/stock and apps/grid show each of them:
+
+- **Requests fail while a pod stops.** Kubernetes sends SIGTERM and removes the pod from its Services at the same
+  time, so for a few seconds the load balancer and other pods still send it requests. ASP.NET Core stops taking
+  connections as soon as it's asked, so those requests fail. Nothing in .NET waits for the routing to catch up.
+- **The times don't add up, and nothing says so.** The deploy plugin's `stopping` and the server's `shutdown` are
+  written separately, in different files. If the pod's grace period is shorter than the server's shutdown, the pod is
+  killed partway through its cleanup. Both default to 30 seconds, so adding any delay breaks it.
+- **Slow starts are restarted, or sent requests too early.** A migration or a cache warmed in `Main` either holds up
+  listening (so liveness fails and Kubernetes restarts the pod, over and over) or happens beside requests that need it.
+- **Work in hand is lost.** A worker's `CancellationToken` is cancelled the moment the host stops, so a worker can't
+  tell "take no more work" from "time's up, hand back what you have". A deleted grid pod abandons its chunk, which waits
+  for the coordinator's timeout before another node takes it.
+
+**The idea:** the program says how it starts and stops, in words that aren't Kubernetes': the same `server` and `host`
+clauses run under ECS, Nomad, Azure Container Apps or Docker Compose, which all stop a container with SIGTERM and a
+grace period. The deploy plugin reads them and writes Kubernetes' settings to match, so the times are written once.
+
+```piper
+server Stock(settings: Settings) {
+    health "/healthz" ready "/ready";
+    starting (db: StockDb) => await db.Migrate();          // before it's ready: /ready is 503 until every one ends
+    drain 5 seconds;                                       // on SIGTERM: /ready is 503, requests still served
+    stopping (cluster: Cluster) => await cluster.Leave();  // then these run, and workers are asked to stop
+    shutdown 20 seconds;                                   // how long hooks, workers and requests then have
+    worker async (jobs: Jobs, shutdown: Shutdown) => await RunWorkers(jobs, shutdown);
+}
+
+deploy Stock {
+    role stock runs Stock {                                // its probes and grace period come from the server
+        replicas 3;
+        port http 8080 public 80;
+    }
+}
+```
+
+- **`starting`:** handlers whose parameters are services, run once the app is listening (so liveness passes) and before
+  it's ready (`/ready` is 503 until they've all finished). Workers start after them, so a worker never sees a database
+  that hasn't been migrated. If one throws, the app logs it and stops with a non-zero exit code, as a failed worker
+  already does, so the orchestrator restarts it. As liveness passes while they run, no startup probe is needed.
+- **`drain`:** on SIGTERM, `/ready` answers 503 straight away, and the app keeps serving for that long so the routing
+  can catch up. Then the `stopping` hooks run and workers are asked to stop. Liveness stays healthy throughout. Drain
+  and `shutdown` are separate budgets: .NET's `ShutdownTimeout` becomes their sum, so writing `drain` never shortens
+  the time the hooks get.
+- **`Shutdown`** (Piper.Hosting), a service a worker or hook can take instead of a `CancellationToken`:
+  - `Requested`, cancelled when the drain ends: take no more work, but finish what's in hand.
+  - `Ending`, cancelled shortly before `shutdown`'s time runs out: hand back what isn't finished (grid's chunk goes
+    back to the coordinator), save a checkpoint, and return.
+  - `Remaining`, the time left.
+
+  A plain `CancellationToken` parameter keeps today's meaning, which is `Requested`.
+- **`runs Stock` in a deploy role** reads the server's (or host's) clauses:
+  - `health` and `ready` become its probes, so they're no longer written twice;
+  - `terminationGracePeriodSeconds` becomes drain plus shutdown, plus 5 seconds for the process to exit;
+  - a `stopping` written in the role that is shorter than that is an error, saying which clauses add up to what.
+
+  Without `runs`, a role works as it does today.
+- **Checked:** `drain` without a `ready` path is a warning, as nothing tells the routing to stop sending requests (the
+  orchestrator's own endpoint removal is still waited for). A drain longer than `shutdown` is a warning too. `starting`
+  in a `host` with no `health` is allowed: there's no readiness to hold back, so it only orders the workers after it.
+
+**Steps:**
+
+1. `drain` and `starting` in Piper.Hosting and Piper.Web, the readiness check they flip, and the order: starting hooks,
+   then workers; on SIGTERM, drain, then stopping hooks with workers asked to stop. To check first: whether .NET's
+   `IHostedLifecycleService.StoppingAsync` runs before Kestrel stops taking connections, which the drain needs. If it
+   doesn't, the drain goes in an `ApplicationStopping` callback.
+2. `Shutdown`, its three parts, and apps/grid handing back its chunk on `Ending` (a test: a worker stopped mid-chunk,
+   and the chunk done by another node with no timeout).
+3. `runs` in the deploy plugin: probes and the grace period from the server, and the check on a written `stopping`.
+   This needs one plugin to read another's declaration; check what `PluginAnalysis` offers first. apps/stock, apps/grid
+   and apps/orders move to it.
+4. Docs, and the apps' READMEs (what a rolling update now looks like from a client: no failed requests).
+
+**Not now:**
+
+- **Why it's stopping** (an eviction, a node drain, a scale-down or an update). Kubernetes only says so through its
+  API, which would need a Kubernetes client: a heavy dependency for a hint.
+- **A `preStop` hook.** The in-process drain does the same job on every platform. A `preStop` sleep needs either
+  Kubernetes' newer `sleep` action or a shell in the image, which chiseled images don't have.
+- **PodDisruptionBudgets** in the deploy plugin, so a node drain doesn't take every replica at once (`disruption max
+  unavailable 1;`): small, but separate.
+- **Probes for a `host`** with no web server, such as grid's workers: it would need a port of its own to answer them.
+
+**Decided:**
+
+1. **No default drain,** as today. The deploy plugin warns for a role with a public or service port whose server has
+   no `drain`: the delay only matters where something routes to it, and a default would slow every console program's
+   Ctrl+C.
+2. **`Ending` fires 5 seconds before the deadline,** or halfway through `shutdown` if that's sooner.
+   `shutdown 20 seconds hand back 8 seconds;` changes it.
+3. **The word is `starting`,** to pair with `stopping`, which already means "as it stops, before the end". (`warmup`
+   says what it's for, but not when it runs.)
 
 ## Cloud and distributed
 
