@@ -417,6 +417,46 @@ public sealed class ErrorSetSymbol : TypeSymbol
 }
 
 /// <summary>
+/// Errors of several types, as a <c>Result</c>'s error: <c>StockError | PaymentError</c>, or <c>IssueError.Invalid |
+/// string</c>. Each member is a whole type or some of one enum's variants (an <see cref="ErrorSetSymbol"/>), no two from
+/// the same enum. Checked in Piper (a <c>match</c> handles each member) and erased in C# to <see cref="Erased"/>: the one
+/// Piper trait every member implements, or <c>object</c>, so values aren't wrapped. Interned, so each combination of
+/// members is one object.
+/// </summary>
+public sealed class ErrorUnionSymbol : TypeSymbol
+{
+    private static readonly List<ErrorUnionSymbol> Instances = [];
+
+    private ErrorUnionSymbol(ImmutableArray<TypeSymbol> members, TypeSymbol erased)
+        : base(string.Join(" | ", members))
+    {
+        Members = members;
+        Erased = erased;
+    }
+
+    /// <summary>In order of their names, so a set is the same whichever order it's written or found in.</summary>
+    public ImmutableArray<TypeSymbol> Members { get; }
+
+    /// <summary>What the set is in C#: a trait every member implements, or <c>object</c>.</summary>
+    public TypeSymbol Erased { get; }
+
+    /// <summary>The set of <paramref name="members"/> (at least two, already merged by enum), erased to <paramref name="erased"/>.</summary>
+    public static ErrorUnionSymbol Create(IEnumerable<TypeSymbol> members, TypeSymbol erased)
+    {
+        var ordered = members.OrderBy(m => m.ToString(), StringComparer.Ordinal).ToImmutableArray();
+        lock (Instances)
+        {
+            var existing = Instances.FirstOrDefault(s => s.Members.SequenceEqual(ordered));
+            if (existing is not null)
+                return existing;
+            var created = new ErrorUnionSymbol(ordered, erased);
+            Instances.Add(created);
+            return created;
+        }
+    }
+}
+
+/// <summary>
 /// The <c>_</c> of <c>fn F() =&gt; Result&lt;T, _&gt;</c>: the errors its body can give back, worked out once the body is
 /// bound (<see cref="Resolved"/>). While the body is bound, any error converts to it.
 /// </summary>

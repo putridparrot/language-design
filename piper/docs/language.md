@@ -869,13 +869,20 @@ fn Compute(a: int, b: int) => Result<int, MathError> {
   ```
 
   - **Written out:** `Result<Issue, IssueError.NoIssue | IssueError.Invalid>`, in a `Result`'s error only. A set of
-    every variant is the enum.
+    every variant is the enum. `Err(IssueError.Invalid(…))` gives one of its variants.
+  - **Several types:** a set can hold errors of different types, whole (`StockError | PaymentError`, `ParseError |
+    string`) or some of an enum's variants (`StockError | PaymentError.Declined`), written out or worked out from `_`
+    when a body fails in several ways. A member that converts to another is left out (`StockError | Problem`, where
+    StockError implements the trait Problem, is just Problem). A member can't depend on a type parameter.
   - **`match`** is exhaustive once every variant in the set is handled. A pattern for a variant that isn't in it is an
-    error (PIP0424).
+    error (PIP0424). On a set of several types, a variant can be named bare when only one of the set's enums has it
+    (`Err(Declined(reason))`), and a type pattern handles a whole member (`Err(e: StockError)`, `Err(text: string)`).
   - **Widening:** a set converts to its enum, and to a set holding all its variants, so `Result<Issue,
     IssueError.Invalid>` is a `Result<Issue, IssueError>` wherever one is expected, inside a `Task`, `ValueTask` or
     Option too (not a `List`, which could then be given an error the set doesn't hold). A function can move to `_`
-    without changing its callers.
+    without changing its callers. A member converts to a set of several types holding it, and that set to anything
+    every member converts to as the same value (a trait they implement, `object`), so `Result<Order, StockError>` is a
+    `Result<Order, StockError | PaymentError>`; not through a `Task`, whose C# type would change.
   - **Where `_` goes:** in a function's, method's or local function's result, async ones too (`Task<Result<T, _>>`).
     Not in a `public` one, a library's API, which writes its errors out, as its callers' matches would otherwise change
     with its body. Not in one that calls itself, directly or through others; and a local function's set is worked out
@@ -884,9 +891,12 @@ fn Compute(a: int, b: int) => Result<int, MathError> {
     caller that passes it on with `?`, and `[Retry]` warns only when none of the set's own variants is transient (see
     [Transient errors](#transient-errors)).
   - **A function that never gives back an `Err`** is a warning (PIP0423): it needn't return a `Result`.
-  - **In C#** a set is its enum, so values aren't wrapped, and C# code sees `Result<Issue, IssueError>`.
-  - **Not yet:** sets of errors from different types (`StockError | PaymentError`); write a type they all convert to,
-    such as a trait. A variant isn't a type outside a set.
+  - **In C#** a set is its enum, so values aren't wrapped, and C# code sees `Result<Issue, IssueError>`. A set of
+    several types is the one Piper trait every member implements (the most specific, if one inherits another), when
+    every member is a Piper type, and otherwise `object`: `Result<Order, Problem>` or `Result<Order, object>`, and a
+    `match` on it is a C# type test. A `Result` whose error changes type in C# on the way into or out of one is remade
+    (`PiperResults.WidenError`), which costs a copy of the `Result`, not of its value.
+  - **Not yet:** a variant isn't a type outside a set.
 - **One runtime:** they're defined once, in the `Piper.Runtime` assembly (as `Piper.Runtime.Option<T>` and `Piper.Runtime.Result<T, E>`), which every compiled Piper program and library references. So Piper libraries can pass them to each other, and C# code can use them too.
 
 ### Transient errors

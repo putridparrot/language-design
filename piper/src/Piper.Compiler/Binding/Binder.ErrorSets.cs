@@ -6,8 +6,9 @@ namespace Piper.Binding;
 
 /// <summary>
 /// Error sets: a <c>Result</c>'s error written as some of an enum's variants (<c>Result&lt;T, IssueError.Invalid |
-/// IssueError.NoIssue&gt;</c>), or inferred from a function's body (<c>Result&lt;T, _&gt;</c>): each <c>Err(…)</c> it can
-/// give back, and each <c>?</c>. A set is checked in Piper and erased to its enum in C# (see <see cref="ErrorSetSymbol"/>).
+/// IssueError.NoIssue&gt;</c>) or several types (<c>StockError | PaymentError</c>), or inferred from a function's body
+/// (<c>Result&lt;T, _&gt;</c>): each <c>Err(…)</c> it can give back, and each <c>?</c>. A set is checked in Piper and
+/// erased in C#: to its enum, or to a trait or <c>object</c> (see <see cref="ErrorSetSymbol"/> and <see cref="ErrorUnionSymbol"/>).
 /// </summary>
 public sealed partial class Binder
 {
@@ -51,6 +52,12 @@ public sealed partial class Binder
             }
             else if (BindValueType(member, "type argument") is var type && type != TypeSymbol.Error)
             {
+                if (ContainsTypeParameter(type))
+                {
+                    _diagnostics.ReportErrorSet(member.Span,
+                        $"'{type}' depends on a type parameter, so it can't be in a set of errors yet: use one type for the error.");
+                    return TypeSymbol.Error;
+                }
                 cases.Add(type);
             }
             else
@@ -58,15 +65,11 @@ public sealed partial class Binder
                 return TypeSymbol.Error;
             }
         }
-        if (CombineErrors(cases, out var several) is { } combined)
-            return combined;
-        _diagnostics.ReportErrorSet(syntax.Span, SeveralTypes(several!));
-        return TypeSymbol.Error;
+        return CombineErrors(cases) ?? TypeSymbol.Error;
     }
 
-    private static string SeveralTypes(string types) =>
-        $"These errors are of several types ({types}). A set of errors from different types comes in a later step; for " +
-        "now, use a type they all convert to, such as a trait they implement.";
+    private static bool ContainsTypeParameter(TypeSymbol type) =>
+        type is TypeParameterSymbol || type.TypeArguments.Any(ContainsTypeParameter);
 
     /// <summary>
     /// Whether <paramref name="syntax"/> is a variant written as a type, <c>IssueError.Invalid</c>, which only an error
@@ -92,16 +95,16 @@ public sealed partial class Binder
     }
 
     /// <summary>
-    /// The one type <paramref name="cases"/> (variants and types) make: an enum's variants make an <see cref="ErrorSetSymbol"/>,
-    /// or the enum when it's there whole. Null, with the types named in <paramref name="several"/>, when they're of several
-    /// types, which a later step allows.
+    /// The one type <paramref name="cases"/> (variants and types) make. An enum's variants make an <see cref="ErrorSetSymbol"/>,
+    /// or the enum when it's there whole; errors of several types make an <see cref="ErrorUnionSymbol"/>, without a member
+    /// that converts to another (<c>StockError | AppError</c>, where StockError is an AppError, is AppError). Null when
+    /// there are none.
     /// </summary>
-    private static TypeSymbol? CombineErrors(IEnumerable<object> cases, out string? several)
+    private TypeSymbol? CombineErrors(IEnumerable<object> cases)
     {
-        several = null;
         var variants = new List<VariantSymbol>();
         var types = new List<TypeSymbol>();
-        foreach (var @case in cases)
+        void Add(object @case)
         {
             switch (@case)
             {
@@ -111,34 +114,61 @@ public sealed partial class Binder
                 case ErrorSetSymbol set:
                     variants.AddRange(set.Variants);
                     break;
+                case ErrorUnionSymbol union:
+                    foreach (var member in union.Members)
+                        Add(member);
+                    break;
                 case InferredErrorSymbol { Resolved: { } resolved }:
-                    if (CombineErrors([resolved], out several) is { } inner)
-                        types.Add(inner);
-                    else
-                        return null;
+                    Add(resolved);
+                    break;
+                case InferredErrorSymbol:
                     break;
                 case TypeSymbol type when type != TypeSymbol.Error:
                     types.Add(type);
                     break;
             }
         }
-        // A set held as a type (from another function's result) is its variants.
-        foreach (var set in types.OfType<ErrorSetSymbol>().ToList())
-        {
-            types.Remove(set);
-            variants.AddRange(set.Variants);
-        }
+        foreach (var @case in cases)
+            Add(@case);
 
-        var distinct = types.Distinct().ToList();
-        var enums = variants.Select(v => v.Enum).Distinct().ToList();
-        if (enums.Count == 0 && distinct.Count == 1)
-            return distinct[0];
-        if (enums.Count == 1 && distinct.All(t => t == enums[0]))
-            return distinct.Count == 1 ? enums[0] : ErrorSetSymbol.Create(enums[0], variants);
-        if (enums.Count == 0 && distinct.Count == 0)
-            return null;
-        several = string.Join(", ", enums.Select(e => e.Name).Concat(distinct.Where(t => !enums.Contains(t)).Select(t => t.ToString())));
-        return null;
+        // Each enum once: whole if it's there as a type, otherwise the variants found.
+        var members = types.Distinct().ToList();
+        foreach (var @enum in variants.Select(v => v.Enum).Distinct())
+        {
+            if (!members.Contains(@enum))
+                members.Add(ErrorSetSymbol.Create(@enum, variants.Where(v => v.Enum == @enum)));
+        }
+        var kept = new List<TypeSymbol>();
+        foreach (var member in members)
+        {
+            if (kept.Any(k => KeepsValue(member, k)))
+                continue;
+            kept.RemoveAll(k => KeepsValue(k, member));
+            kept.Add(member);
+        }
+        return kept.Count switch
+        {
+            0 => null,
+            1 => kept[0],
+            _ => ErrorUnionSymbol.Create(kept, ErasureOf(kept)),
+        };
+    }
+
+    /// <summary>
+    /// What a set of several types is in C#: the one Piper trait every member implements, most specific first (a trait
+    /// that inherits another is chosen over it), so values convert to it as they are; otherwise <c>object</c>. Only when
+    /// every member is a Piper type (or trait), as builtin and .NET types reach traits through wrappers.
+    /// </summary>
+    private TypeSymbol ErasureOf(IReadOnlyList<TypeSymbol> members)
+    {
+        var @object = ClrTypeSymbol.For(typeof(object));
+        static TypeSymbol Own(TypeSymbol member) => member is ErrorSetSymbol set ? set.Enum : member;
+        if (!members.All(m => m.IsTrait || Own(m).OriginalDefinition is RecordSymbol or ClassSymbol or EnumSymbol { BuiltinKind: BuiltinEnumKind.None }))
+            return @object;
+        var common = members.Select(m => TraitsOf(Own(m)).Where(t => t.IsTrait).ToHashSet())
+            .Aggregate((all, next) => { all.IntersectWith(next); return all; });
+        var specific = common.Where(t => !common.Any(other => other != t && TraitsOf(other).Contains(t))).ToList();
+        return specific.Count == 1 ? specific[0] : @object;
     }
 
     /// <summary>The <c>_</c> in a function's result, if it has one still to be worked out.</summary>
@@ -269,20 +299,15 @@ public sealed partial class Binder
         cases.RemoveAll(c => c == inferred);
 
         TypeSymbol resolved;
-        if (cases.Count == 0)
-        {
-            _diagnostics.ReportNeverFails(declaration.Name.Span, function.Name);
-            resolved = ClrTypeSymbol.For(typeof(object));
-        }
-        else if (CombineErrors(cases, out var several) is { } combined)
+        if (CombineErrors(cases) is { } combined)
         {
             resolved = combined;
         }
         else
         {
-            _diagnostics.ReportErrorSet(declaration.Name.Span, $"'{function.Name}' can fail with errors of several types ({several}). " +
-                "A set of errors from different types comes in a later step; for now, write a type they all convert to, such as a trait they implement.");
-            resolved = TypeSymbol.Error;
+            if (!cases.Contains(TypeSymbol.Error))
+                _diagnostics.ReportNeverFails(declaration.Name.Span, function.Name);
+            resolved = ClrTypeSymbol.For(typeof(object));
         }
         inferred.Resolved = resolved;
         function.ReturnType = ReplaceInferred(function.ReturnType, inferred, resolved);
@@ -360,9 +385,11 @@ public sealed partial class Binder
     }
 
     /// <summary>
-    /// Conversions an error set allows, which cost nothing as a set is its enum in C#: a set to its enum, to a set with
-    /// all its variants, or to what its enum converts to; and a <c>Result</c> whose error is one of these to the other.
-    /// While a body with <c>_</c> is bound, any error converts to its <c>_</c>.
+    /// Conversions error sets allow. A set of variants to its enum, to a set with all its variants, or to what its enum
+    /// converts to. A member to a set of several types holding it (or something it converts to), and such a set to
+    /// anything every member converts to. And a <c>Result</c> whose error is one of these to the other: the same C# type
+    /// when the errors erase alike, otherwise remade by the emitter. While a body with <c>_</c> is
+    /// bound, any error converts to its <c>_</c>.
     /// </summary>
     private bool IsErrorSetConversion(TypeSymbol from, TypeSymbol to)
     {
@@ -372,6 +399,10 @@ public sealed partial class Binder
             return from == resolvedTo || IsConvertible(from, resolvedTo);
         if (from is InferredErrorSymbol { Resolved: { } resolvedFrom })
             return resolvedFrom == to || IsConvertible(resolvedFrom, to);
+        if (from is ErrorUnionSymbol union)
+            return union.Members.All(m => m == to || KeepsValue(m, to));
+        if (to is ErrorUnionSymbol target)
+            return target.Members.Any(m => from == m || KeepsValue(from, m));
         if (from is ErrorSetSymbol set)
         {
             return to switch
@@ -385,29 +416,68 @@ public sealed partial class Binder
             return true;
         // Through a Task, ValueTask or Option, which nothing is written into once made: the same C# type, its errors
         // widened (Task<Result<T, IssueError.Invalid>> to Task<Result<T, IssueError>>). Not a List, which could then be
-        // given an error its own type says it can't hold.
+        // given an error its own type says it can't hold. Only where the C# type is the same: a Task can't be remade.
         if (from != to && IsReadOnlyWrapper(from) && from.OriginalDefinition == to.OriginalDefinition &&
             from.TypeArguments is [var fromValue] && to.TypeArguments is [var toValue] && fromValue != toValue &&
-            IsErrorSetConversion(fromValue, toValue))
+            IsErrorSetConversion(fromValue, toValue) && SameInCSharp(fromValue, toValue))
             return true;
-        // Result<T, IssueError.Invalid> to Result<T, IssueError>: the same C# type.
+        // Result<T, IssueError.Invalid> to Result<T, IssueError>, or Result<T, StockError> to Result<T, StockError | PaymentError>.
         return from.IsResult && to.IsResult && from.TypeArguments[0] == to.TypeArguments[0] &&
                from.TypeArguments[1] != to.TypeArguments[1] &&
-               (from.TypeArguments[1] is ErrorSetSymbol or InferredErrorSymbol || to.TypeArguments[1] is ErrorSetSymbol or InferredErrorSymbol) &&
-               Erased(from.TypeArguments[1]) == Erased(to.TypeArguments[1]) &&
+               (IsErrorSet(from.TypeArguments[1]) || IsErrorSet(to.TypeArguments[1])) &&
                IsConvertible(from.TypeArguments[1], to.TypeArguments[1]);
     }
+
+    /// <summary>
+    /// Whether <paramref name="from"/> converts to <paramref name="to"/> as the same value, which a set of several types
+    /// needs, as it holds its members' values as they are (as an <c>object</c>, or a trait): not an int widened to a
+    /// long, made a Some, or changed by a .NET conversion operator, which a type test would then see wrongly.
+    /// </summary>
+    private bool KeepsValue(TypeSymbol from, TypeSymbol to) =>
+        IsConvertible(from, to) && !Operators.IsArithmetic(from) && !to.IsOption && ImplicitClrConversion(from, to) is null;
+
+    private static bool IsErrorSet(TypeSymbol type) => type is ErrorSetSymbol or ErrorUnionSymbol or InferredErrorSymbol;
 
     private static bool IsReadOnlyWrapper(TypeSymbol type) =>
         type.IsOption ||
         type is ClrTypeSymbol { Definition.Type: var definition } && (definition == typeof(Task<>) || definition == typeof(ValueTask<>));
 
-    /// <summary>What an error type is in C#: a set is its enum.</summary>
-    private static TypeSymbol? Erased(TypeSymbol type) => type switch
+    /// <summary>
+    /// Whether two types are the same in C#, where a set is its enum and a set of several types what it's erased to. A
+    /// <c>_</c> not worked out yet is taken as the same.
+    /// </summary>
+    private static bool SameInCSharp(TypeSymbol a, TypeSymbol b)
+    {
+        if (a is InferredErrorSymbol { Resolved: null } || b is InferredErrorSymbol { Resolved: null })
+            return true;
+        (a, b) = (Erased(a), Erased(b));
+        if (a == b)
+            return true;
+        return !a.TypeArguments.IsEmpty && a.OriginalDefinition == b.OriginalDefinition &&
+               a.TypeArguments.Length == b.TypeArguments.Length &&
+               a.TypeArguments.Zip(b.TypeArguments).All(p => SameInCSharp(p.First, p.Second));
+    }
+
+    /// <summary>What an error type is in C#: a set of variants is its enum, a set of several types what it's erased to.</summary>
+    internal static TypeSymbol Erased(TypeSymbol type) => type switch
     {
         ErrorSetSymbol set => set.Enum,
+        ErrorUnionSymbol union => union.Erased,
         InferredErrorSymbol { Resolved: { } resolved } => Erased(resolved),
-        InferredErrorSymbol => null,
         _ => type,
     };
+
+    /// <summary>
+    /// <c>IssueError.Invalid(…)</c> where a set is expected: the variant's own one-variant set, so it converts to any set
+    /// holding it, where the enum wouldn't (<c>Err(IssueError.Invalid(…))</c> as a <c>Result&lt;T, IssueError.Invalid&gt;</c>).
+    /// </summary>
+    private static BoundExpression AsVariantSet(BoundExpression creation, EnumSymbol @enum, VariantSymbol variant, TypeSymbol? expected)
+    {
+        while (expected is InferredErrorSymbol { Resolved: { } resolved })
+            expected = resolved;
+        if (expected is not (ErrorSetSymbol or ErrorUnionSymbol) || @enum.IsGeneric || @enum.BuiltinKind != BuiltinEnumKind.None ||
+            creation.Type != @enum || ErrorSetSymbol.Create(@enum, [variant]) is not ErrorSetSymbol own)
+            return creation;
+        return new BoundConversionExpression(own, creation);
+    }
 }

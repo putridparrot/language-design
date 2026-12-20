@@ -40,19 +40,22 @@ public static class Exhaustiveness
         var arms = new List<string>();
         foreach (var constructor in AllConstructors(type) ?? [])
         {
+            // A set of several types names its variants in full, as two of its enums may share a name.
+            bool qualify = type is ErrorUnionSymbol;
             BoundPattern? pattern = constructor switch
             {
                 VariantSymbol variant => new BoundConstructorPattern(variant, [.. FieldTypes(variant, type).Select(Wildcard)], type),
                 bool value => new BoundLiteralPattern(value, type),
+                RecordSymbol or TypeSymbol when qualify => Construct(constructor, [.. FieldTypes(constructor, type).Select(Wildcard)], type),
                 _ => null,
             };
             if (pattern is null || !IsUseful(covering, pattern))
                 continue;
             arms.Add(constructor switch
             {
-                VariantSymbol { Fields.IsEmpty: true } variant => variant.Name,
-                VariantSymbol variant => $"{variant.Name}({string.Join(", ", variant.Fields.Select(_ => "_"))})",
-                _ => Format(constructor, []),
+                VariantSymbol { Fields.IsEmpty: true } variant => qualify ? variant.QualifiedName : variant.Name,
+                VariantSymbol variant => $"{(qualify ? variant.QualifiedName : variant.Name)}({string.Join(", ", variant.Fields.Select(_ => "_"))})",
+                _ => Format(constructor, [.. FieldTypes(constructor, type).Select(_ => "_")]),
             });
             covering.Add(pattern);
         }
@@ -83,6 +86,8 @@ public static class Exhaustiveness
         return pattern switch
         {
             BoundNotPattern not => Complement(Simplify(not.Pattern)) ?? not,
+            // `e: PaymentError` on `StockError | PaymentError`: each of the constructors of the members it covers.
+            BoundTypePattern typed => Either([.. typed.CoveredMembers.SelectMany(MemberConstructors).Select(c => Construct(c, [.. FieldTypes(c, typed.Type).Select(Wildcard)], typed.Type))], typed.Type),
             BoundAndPattern both => Intersect([.. both.Patterns.Select(Simplify)], both.Type) ?? both,
             BoundOrPattern or => new BoundOrPattern([.. or.Alternatives.Select(Simplify)], or.Type),
             BoundConstructorPattern constructor =>
@@ -98,6 +103,7 @@ public static class Exhaustiveness
     private static bool HasNotOrAnd(BoundPattern pattern) => pattern switch
     {
         BoundNotPattern or BoundAndPattern => true,
+        BoundTypePattern { AlwaysMatches: false, CoveredMembers.IsEmpty: false } => true,
         BoundOrPattern or => or.Alternatives.Any(HasNotOrAnd),
         BoundConstructorPattern constructor => constructor.Arguments.Any(HasNotOrAnd),
         BoundTuplePattern tuple => tuple.Elements.Any(HasNotOrAnd),
@@ -223,7 +229,26 @@ public static class Exhaustiveness
     {
         TupleTypeSymbol tuple => new BoundTuplePattern([.. arguments], tuple),
         VariantSymbol or RecordSymbol => new BoundConstructorPattern((Symbol)key, [.. arguments], type),
+        TypeSymbol member => new MemberPattern(member, type),
         _ => new BoundLiteralPattern(key, type),
+    };
+
+    /// <summary>
+    /// A member of a set of several types that isn't an enum or record (a string, a class, a trait): one constructor of
+    /// the set, matched only by a type pattern that covers it (or a wildcard).
+    /// </summary>
+    private sealed class MemberPattern(TypeSymbol member, TypeSymbol type) : BoundPattern(type)
+    {
+        public TypeSymbol Member { get; } = member;
+    }
+
+    /// <summary>A set's member as constructors: an enum's variants (those a set of variants holds), a record, or itself.</summary>
+    private static IEnumerable<object> MemberConstructors(TypeSymbol member) => member switch
+    {
+        ErrorSetSymbol set => set.Variants,
+        EnumSymbol { BuiltinKind: BuiltinEnumKind.None, IsGeneric: false } @enum => @enum.Variants,
+        RecordSymbol { IsGeneric: false } record => [record],
+        _ => [member],
     };
 
     /// <summary>The integers or chars in an interval: made by <see cref="Simplify"/>, which may need intervals no pattern names.</summary>
@@ -538,6 +563,7 @@ public static class Exhaustiveness
         BoundTuplePattern tuple => tuple.Type,
         BoundLiteralPattern literal => literal.Value,
         BoundRangePattern range => range,
+        MemberPattern member => member.Member,
         _ => null,
     };
 
@@ -564,6 +590,9 @@ public static class Exhaustiveness
     /// <summary>The complete set of constructors for types with finitely many, or null.</summary>
     private static List<object>? AllConstructors(TypeSymbol type) => type.OriginalDefinition switch
     {
+        // A set of several types: each member's.
+        _ when type is ErrorUnionSymbol union => [.. union.Members.SelectMany(MemberConstructors)],
+        _ when type is InferredErrorSymbol { Resolved: { } resolved } => AllConstructors(resolved),
         // An error set: only the variants it holds.
         EnumSymbol when type is ErrorSetSymbol set => [.. set.Variants],
         EnumSymbol @enum => [.. @enum.Variants],
@@ -583,6 +612,8 @@ public static class Exhaustiveness
         RecordSymbol record => $"{record.Name}({string.Join(", ", arguments)})",
         TupleTypeSymbol => $"({string.Join(", ", arguments)})",
         bool b => b ? "true" : "false",
+        // A member of a set of several types, as the type pattern that handles it.
+        TypeSymbol member => $"_: {member}",
         _ => "_",
     };
 }

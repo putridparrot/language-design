@@ -145,6 +145,17 @@ public sealed partial class Binder
                     _diagnostics.ReportPatternArity(syntax.Span, variant.QualifiedName, variant.Fields.Length, 0);
                     return new BoundWildcardPattern(expected);
                 }
+                // A bare variant of one of a set's enums: `Declined` on `StockError | PaymentError`.
+                if (expected is ErrorUnionSymbol union && UnionVariant(union, name, syntax.Span) is var (found, isMember))
+                {
+                    Record(name, found);
+                    if (!isMember)
+                        return new BoundWildcardPattern(expected);
+                    if (found.Fields.IsEmpty)
+                        return new BoundConstructorPattern(found, [], found.Enum);
+                    _diagnostics.ReportPatternArity(syntax.Span, found.QualifiedName, found.Fields.Length, 0);
+                    return new BoundWildcardPattern(expected);
+                }
 
                 // A constant's name matches its value, as in C#.
                 if (PatternConstant(syntax) is not null)
@@ -415,6 +426,13 @@ public sealed partial class Binder
         {
             (definition, constructor, fields, displayName) = (@enum, variant, variant.Fields, variant.QualifiedName);
         }
+        else if (expected is ErrorUnionSymbol union && UnionVariant(union, name, span) is var (found, isMember))
+        {
+            Record(name, found);
+            if (!isMember)
+                return null;
+            (definition, constructor, fields, displayName) = (found.Enum, found, found.Fields, found.QualifiedName);
+        }
         else if (_scope.Lookup(name.Text) is RecordSymbol record)
         {
             (definition, constructor, fields, displayName) = (record, record, record.Fields, record.Name);
@@ -435,7 +453,16 @@ public sealed partial class Binder
             // `match message { Point(x, y) => … }` on an object, or on a trait or .NET interface the type implements:
             // a type test, as C#'s `message is Point(var x, var y)`.
             if (!definition.IsGeneric && CanHold(expected, definition))
+            {
+                // A set of several types may hold only some of the enum's variants.
+                if (expected is ErrorUnionSymbol union && constructor is VariantSymbol inUnion &&
+                    union.Members.OfType<ErrorSetSymbol>().FirstOrDefault(s => s.Enum == inUnion.Enum) is { } part && !part.Variants.Contains(inUnion))
+                {
+                    _diagnostics.ReportVariantNotInErrorSet(span, inUnion, union);
+                    return null;
+                }
                 return (constructor, fields, definition, displayName);
+            }
             _diagnostics.ReportPatternTypeMismatch(span, $"A '{displayName}' pattern", expected);
             return null;
         }
@@ -462,7 +489,7 @@ public sealed partial class Binder
         bool always = tested == expected || IsConvertible(expected, tested);
         // Builtin and .NET types implement Piper traits through generated wrappers, which C#'s type tests don't see.
         static bool IsPiperType(TypeSymbol type) => type.OriginalDefinition is RecordSymbol or EnumSymbol or ClassSymbol;
-        bool isObject = expected is ClrTypeSymbol { Type: var clr } && clr == typeof(object);
+        bool isObject = (expected is ClrTypeSymbol { Type: var clr } && clr == typeof(object)) || expected is ErrorUnionSymbol;
         bool throughWrapper = (expected.IsTrait && !tested.IsTrait && !IsPiperType(tested)) ||
                               (tested.IsTrait && !expected.IsTrait && !IsPiperType(expected) && !isObject);
         if (tested != TypeSymbol.Error && expected != TypeSymbol.Error &&
@@ -477,13 +504,48 @@ public sealed partial class Binder
             : BindPattern(new IdentifierPatternSyntax(syntax.Name.Span, syntax.Name) { IsBinding = true }, tested, allowBindings) as BoundBindingPattern;
         return tested == TypeSymbol.Error && binding is null
             ? new BoundWildcardPattern(expected)
-            : new BoundTypePattern(tested, binding?.Variable, always, expected);
+            : new BoundTypePattern(tested, binding?.Variable, always, expected)
+            {
+                // `e: PaymentError` on `StockError | PaymentError` handles every PaymentError, for a match to be exhaustive.
+                CoveredMembers = expected is ErrorUnionSymbol union && tested != TypeSymbol.Error
+                    ? [.. union.Members.Where(m => m == tested || IsConvertible(m, tested))]
+                    : [],
+            };
     }
 
     /// <summary>Whether a value of type <paramref name="expected"/> can be a <paramref name="definition"/>: it's `object`, or a trait or interface the type implements.</summary>
     private bool CanHold(TypeSymbol expected, NamedTypeDefinition definition) =>
         (expected is ClrTypeSymbol { Type: var type } && type == typeof(object)) ||
-        ((expected.IsTrait || expected is ClrTypeSymbol { Type.IsInterface: true }) && Implements(definition, expected));
+        ((expected.IsTrait || expected is ClrTypeSymbol { Type.IsInterface: true }) && Implements(definition, expected)) ||
+        // A set of several types: one of its members is, or can hold, it.
+        (expected is ErrorUnionSymbol union && union.Members.Any(m => m.OriginalDefinition == definition || CanHold(m, definition)));
+
+    /// <summary>
+    /// The variant named <paramref name="name"/> among the enums of a set of several types, and whether the set holds it
+    /// (reported if not). Null if no enum of the set has one; reported, and null, if more than one has.
+    /// </summary>
+    private (VariantSymbol Variant, bool IsMember)? UnionVariant(ErrorUnionSymbol union, Token name, TextSpan span)
+    {
+        var found = union.Members
+            .Select(m => (Member: m, Variant: m.OriginalDefinition is EnumSymbol { BuiltinKind: BuiltinEnumKind.None, IsGeneric: false } @enum ? @enum.FindVariant(name.Text) : null))
+            .Where(f => f.Variant is not null)
+            .ToList();
+        if (found.Count == 0)
+            return null;
+        if (found.Count > 1)
+        {
+            _diagnostics.ReportErrorSet(span,
+                $"'{name.Text}' is a variant of {string.Join(" and ", found.Select(f => f.Variant!.Enum.Name))}, both in '{union}': write which, as '{found[0].Variant!.QualifiedName}'.");
+            return (found[0].Variant!, false);
+        }
+        var (member, variant) = found[0];
+        if (member is ErrorSetSymbol set && !set.Variants.Contains(variant!))
+        {
+            _diagnostics.ReportVariantNotInErrorSet(span, variant!, union);
+            return (variant!, false);
+        }
+        return (variant!, true);
+    }
 
     /// <summary>
     /// <c>Point { x: 0 }</c> or <c>{ x: 0 }</c> on a record (or a variant) is a constructor pattern with <c>_</c> for the

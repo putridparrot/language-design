@@ -17,6 +17,9 @@ internal static class Transience
             return CanBeTransient(resolved);
         if (error is ErrorSetSymbol set)
             return IsMarked(set.Enum) || set.Variants.Any(IsMarked);
+        // A set of several types, through any of its members.
+        if (error is ErrorUnionSymbol union)
+            return union.Members.Any(CanBeTransient);
         var definition = error.OriginalDefinition;
         switch (definition)
         {

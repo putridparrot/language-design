@@ -41,6 +41,9 @@ public sealed class BoundTypePattern(TypeSymbol testedType, VariableSymbol? vari
     public VariableSymbol? Variable { get; } = variable;
 
     public bool AlwaysMatches { get; } = alwaysMatches;
+
+    /// <summary>On a set of several types (an <see cref="ErrorUnionSymbol"/>), the members every one of which it matches.</summary>
+    public ImmutableArray<TypeSymbol> CoveredMembers { get; init; } = [];
 }
 
 /// <summary>The value has already been converted to <see cref="BoundPattern.Type"/> (e.g. an Int literal matching a Long).</summary>

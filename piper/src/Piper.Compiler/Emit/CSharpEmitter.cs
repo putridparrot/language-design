@@ -1795,6 +1795,8 @@ public sealed partial class CSharpEmitter
         // A builtin or type parameter becomes a trait value through its witness, which boxes it if needed.
         if (expression is BoundConversionExpression conversion)
         {
+            if (ErrorConversion(conversion) is { } converted)
+                return converted;
             return conversion.Type.IsTrait && UsesWitness(conversion.Expression.Type)
                 ? $"{WitnessOf(conversion.Type, conversion.Expression.Type)}.PiperBox({Expr(conversion.Expression, ConditionalPrecedence)})"
                 : Expr(conversion.Expression, minPrecedence);
@@ -2417,6 +2419,27 @@ public sealed partial class CSharpEmitter
     private static BoundExpression Unwrap(BoundExpression expression) =>
         expression is BoundConversionExpression conversion ? Unwrap(conversion.Expression) : expression;
 
+    /// <summary>
+    /// A conversion between errors that differ in C#, where sets of several types are erased: a <c>Result</c> remade
+    /// with its error converted (<c>Result&lt;T, StockError&gt;</c> to <c>Result&lt;T, object&gt;</c>), or a set cast
+    /// to what all its members convert to (<c>object</c> to a trait). Null for any other conversion.
+    /// </summary>
+    private string? ErrorConversion(BoundConversionExpression conversion)
+    {
+        var (from, to) = (conversion.Expression.Type, conversion.Type);
+        if (from.IsResult && to.IsResult)
+        {
+            var (fromError, toError) = (TypeName(from.TypeArguments[1]), TypeName(to.TypeArguments[1]));
+            return fromError == toError
+                ? null
+                : $"global::Piper.Runtime.PiperResults.WidenError<{TypeName(to.TypeArguments[0])}, {fromError}, {toError}>({Expr(conversion.Expression, AssignmentPrecedence)})";
+        }
+        bool several = from is ErrorUnionSymbol or InferredErrorSymbol { Resolved: ErrorUnionSymbol };
+        return several && TypeName(from) != TypeName(to)
+            ? $"(({TypeName(to)})({Expr(conversion.Expression, AssignmentPrecedence)}))"
+            : null;
+    }
+
     // Names, types and literals
 
     /// <param name="shadowedNames">User type names hidden by a nested type at this point (enum variants); those are emitted with <c>global::</c>.</param>
@@ -2458,6 +2481,8 @@ public sealed partial class CSharpEmitter
         {
             // An error set is its enum in C#: its values aren't wrapped.
             ErrorSetSymbol set => TypeName(set.Enum, shadowedNames),
+            // A set of several types is a trait they share, or object.
+            ErrorUnionSymbol union => TypeName(union.Erased, shadowedNames),
             InferredErrorSymbol { Resolved: { } resolved } => TypeName(resolved, shadowedNames),
             NamedTypeDefinition or TraitSymbol => Qualify(type),
             TupleTypeSymbol tuple => $"({string.Join(", ", tuple.ElementTypes.Select((e, i) =>

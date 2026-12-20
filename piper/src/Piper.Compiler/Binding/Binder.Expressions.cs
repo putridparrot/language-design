@@ -1634,7 +1634,7 @@ public sealed partial class Binder
 
         var type = @enum.Construct(TypeArgumentsFrom(@enum.TypeParameters, map, span));
         CheckContracts(variant.Invariants, variant.InvariantFields, byField, span, variant.QualifiedName, "invariant");
-        return new BoundVariantCreationExpression(variant, bound, type) { ArgumentNames = names };
+        return AsVariantSet(new BoundVariantCreationExpression(variant, bound, type) { ArgumentNames = names }, @enum, variant, expected);
     }
 
     /// <summary>
@@ -2552,6 +2552,11 @@ public sealed partial class Binder
     /// <summary>A cast C# allows that may fail at run time: from a trait, object or .NET base type to a more specific type.</summary>
     private bool IsDowncast(TypeSymbol from, TypeSymbol to)
     {
+        // From a set of several types to one of its members, or to what some of them are or convert to.
+        if (from is ErrorUnionSymbol union)
+            return union.Members.Any(m => m == to || IsConvertible(m, to) || IsConvertible(to, m) || IsDowncast(m, to));
+        if (from is InferredErrorSymbol { Resolved: ErrorUnionSymbol resolved })
+            return IsDowncast(resolved, to);
         // To a Piper class from one of its bases (Piper or .NET), or from a .NET interface it implements.
         if (to.OriginalDefinition is ClassSymbol &&
             (SelfAndBaseTypes(to).Contains(from) || (from is ClrTypeSymbol { Type.IsInterface: true } && Implements(to, from))))

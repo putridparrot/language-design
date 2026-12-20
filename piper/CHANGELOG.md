@@ -4,6 +4,12 @@
 
 What an existing program may notice:
 
+- New: error sets across several types. A function whose body fails in several ways (`Err(StockError.…)` and a `?` on
+  a payment) now gets the set `StockError | PaymentError.Declined` for its `_`, where it was an error; a set can be
+  written out too (`Result<int, ParseError | string>`). A `match` handles each member: its variants, bare where only
+  one enum has the name, or a whole member by type (`Err(e: StockError)`). In C# it's the one Piper trait every member
+  implements, or `object`. Also fixed: `Err(IssueError.Invalid(…))` where a set of variants is written
+  (`Result<int, IssueError.Invalid>`) is no longer an error.
 - New (deploy plugin): `role stock runs StockServer { … }` takes the role's probes from the server's `health` and
   `ready`, and its grace period from its `drain` and `shutdown` (their sum, plus 5 seconds to exit), read from the
   program. A `stopping` in the role shorter than that is an error, and a `health` there too is an error. A server with

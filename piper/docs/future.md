@@ -535,7 +535,15 @@ every generic bound, and it warns rather than refuses at thread boundaries.
 
 ### Error sets: a design
 
-**Status:** steps 1 and 3 are built (see [Errors as values](language.md#errors-as-values-result)): variant sets of one
+**Status:** steps 1 to 3 are built (see [Errors as values](language.md#errors-as-values-result)). Step 2: sets across
+several types, written (`StockError | PaymentError.Declined`) or inferred, matched member by member (a type pattern
+handles a whole member; a bare variant name works when one enum has it), and erased to the one Piper trait all members
+implement, or `object`. Decided while building it: the trait isn't written in the set but found, as the most specific
+one every member implements, when all are Piper types (a builtin reaches a trait only through a wrapper); a `Result`
+whose error changes C# type on the way into or out of a set is remade at run time (`PiperResults.WidenError`), but not
+inside a `Task`; a member joins or leaves a set only as the same value (not an `int` widened to a `long`, or made a
+Some), as a type test must see it; and a member can't depend on a type parameter yet. Building it found step 1 didn't
+take `Err(IssueError.Invalid(…))` where a set was written, only from an inferred function: it does now. Step 1 and 3: variant sets of one
 enum, `_` inferred, sets written with `|`, exhaustiveness, widening, and erasure to the enum; transient errors through
 sets, `[Retry]`'s exact warning, and apps/tracker's functions moved to `_`. How it works: a function whose set is
 worked out is bound before its callers, ordered by the names its body calls, so each body is bound once, and a cycle
