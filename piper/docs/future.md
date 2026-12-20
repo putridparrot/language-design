@@ -1029,7 +1029,7 @@ Server-side HTML belongs with [UI](#ui) (htmx over plain endpoints), not Razor.
 
 ### Starting and stopping in a cluster: a design
 
-**Status:** steps 1 to 3 done: `starting`, `drain`, readiness following them, and the order; `Shutdown` and
+**Status:** done, all four steps: `starting`, `drain`, readiness following them, and the order; `Shutdown` and
 `hand back`, with apps/grid giving back its chunk; and `runs` in the deploy plugin, with apps/stock, apps/grid and
 apps/orders moved to it. A plugin's analysis sees only its own declarations, so `runs` reads the server from the
 type-checked program instead: the calls its clauses became (`PiperHost.Drain(builder, …)`,
