@@ -120,8 +120,15 @@ public static class PiperHealth
 {
     private const string ReadyTag = "piper-ready";
 
-    /// <summary>Registers the health check service, which the endpoints need even with no checks.</summary>
-    public static void Add(IServiceCollection services) => services.AddHealthChecks();
+    /// <summary>The lifecycle's check: only readiness asks it, as liveness must pass while it starts and drains.</summary>
+    private const string LifecycleTag = "piper-lifecycle";
+
+    /// <summary>
+    /// Registers the health check service, which the endpoints need even with no checks, and readiness's check of the
+    /// lifecycle: unready while its <c>starting</c> hooks run and once it's asked to stop (its <c>drain</c>).
+    /// </summary>
+    public static void Add(IServiceCollection services) =>
+        services.AddHealthChecks().Add(new HealthCheckRegistration("lifecycle", provider => new LifecycleCheck(provider), null, [ReadyTag, LifecycleTag]));
 
     /// <summary>
     /// <c>check "database" (db: Db) =&gt; await db.Database.CanConnectAsync();</c>: healthy when it gives true (or a
@@ -140,11 +147,20 @@ public static class PiperHealth
     {
         if (ready is null)
         {
-            app.MapHealthChecks(health);
+            // One path serves as both probes, so it mustn't fail while starting or draining: liveness would restart it.
+            app.MapHealthChecks(health, new HealthCheckOptions { Predicate = registration => !registration.Tags.Contains(LifecycleTag) });
             return;
         }
         app.MapHealthChecks(health, new HealthCheckOptions { Predicate = _ => false });
         app.MapHealthChecks(ready, new HealthCheckOptions { Predicate = registration => registration.Tags.Contains(ReadyTag) });
+    }
+
+    private sealed class LifecycleCheck(IServiceProvider services) : IHealthCheck
+    {
+        public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default) =>
+            Task.FromResult(services.GetService<Piper.Hosting.PiperLifecycle>()?.NotReadyBecause is { } why
+                ? HealthCheckResult.Unhealthy(why)
+                : HealthCheckResult.Healthy());
     }
 
     private sealed class HandlerCheck(IServiceProvider services, Delegate check) : IHealthCheck

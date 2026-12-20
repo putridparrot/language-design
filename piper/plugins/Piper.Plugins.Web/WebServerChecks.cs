@@ -55,10 +55,11 @@ public sealed partial class WebPlugin
 
             // A check's, hook's or worker's parameters all come from DI, records too; and what DI makes needs its own.
             var checks = HandlerLambdas(function.Body, call => IsPiperWebCall(call, "PiperHealth", "AddCheck"));
-            var hooks = HandlerLambdas(function.Body, call => IsHostCall(call, "OnStopping"));
+            var hooks = HandlerLambdas(function.Body, call => IsHostCall(call, "OnStarting") || IsHostCall(call, "OnStopping"));
             var workers = HandlerLambdas(function.Body, call => IsHostCall(call, "Worker"));
             CheckServices(analysis, expansion.File, server.Name, registered,
                 Pair(server.Checks, checks).Concat(Pair(server.Hooks, hooks)).Concat(Pair(server.Workers, workers)));
+            server.Lifecycle.Check(analysis, expansion.File, server.Name.Text, server.HasReady, "its 'health' has no 'ready' path");
         }
     }
 

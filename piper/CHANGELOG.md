@@ -4,6 +4,15 @@
 
 What an existing program may notice:
 
+- New (web and hosting plugins): `starting (db: Db) => …;` runs once a server is listening, before it's ready
+  (`ready` answers 503 until it's done) and before its workers start; one that throws stops it with exit code 1.
+  `drain 5 seconds;` makes `ready` answer 503 as soon as the app is asked to stop, while it goes on serving for that
+  long, so requests already routed to a stopping pod don't fail; its time comes on top of `shutdown`'s. A drain with no
+  `ready` path, or longer than `shutdown`, is a warning. `PiperHost.WhenStarted(app.Services)` waits for the starting
+  hooks, for tests. **Changed:** `stopping` hooks now run in .NET's `StoppingAsync`, after any drain, rather than on
+  `ApplicationStopping`; on SIGTERM that's a moment later than before, and their `CancellationToken` is now cancelled
+  when the time to stop runs out (it was never cancelled). A server with a `stopping` hook now answers 503 on `ready`
+  once it's asked to stop. A lone `health` path (no `ready`) leaves these out, as it's also liveness.
 - New: spans. `Span<T>`, `ReadOnlySpan<T>` and other ref structs (`Utf8JsonReader`) can be used, so .NET members
   that take or return them (`AsSpan`, `int.Parse(span)`, `MemoryExtensions`) can now be called. Piper functions can
   take and return them, with C# 14's conversions (an array to a span, a `Span<T>` to a `ReadOnlySpan<T>`, a `string`

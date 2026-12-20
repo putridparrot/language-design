@@ -961,7 +961,9 @@ server TrackerServer(settings: Settings, clock: Clock) {
     }
     worker every 1 minute (db: TrackerDb) => Purge(db); // background work: each minute, or for the app's life
     hosted Mailer;                                  // a .NET hosted service (a BackgroundService)
-    stopping (jobs: Jobs) => jobs.Finish();         // run as it's asked to stop, and waited for
+    starting (db: TrackerDb) => db.Warm();          // run once listening, before it's ready and its workers start
+    drain 5 seconds;                                // asked to stop: unready, but still serving, for this long
+    stopping (jobs: Jobs) => jobs.Finish();         // then this runs, and is waited for
     bus from "Messaging";                           // messaging: a bus over the configured transport, then
     consume Billing(settings);                      // consumers and outbox relays for the app's life
     relay DatabaseOutbox.Store(() => Db(settings));
@@ -1032,9 +1034,24 @@ async fn Main() => Task = await TrackerServer(Load(), SystemClock()).RunAsync();
   runs the checks (so it's sent no requests until they pass). A check is a handler whose parameters are services,
   resolved from a scope of their own: healthy when it gives `true` (or a `HealthCheckResult` saying so), unhealthy
   when it gives `false` or throws. They answer 200 `Healthy` or 503 `Unhealthy`.
+- **`starting`:** a handler whose parameters are services (a `CancellationToken` is cancelled if it's asked to stop
+  meanwhile), run once the app is listening, in the order written: migrating a database, warming a cache. Until they've
+  all finished, `ready` answers 503 and workers wait, while liveness passes, so Kubernetes neither restarts the pod nor
+  sends it requests. One that throws stops the app with exit code 1, so the orchestrator restarts it. A test waits for
+  them with `await PiperHost.WhenStarted(app.Services)` (`using Piper.Hosting;`), which throws if one failed.
+- **`drain`:** once asked to stop, `ready` answers 503 straight away, but requests are still served for this long
+  (`drain 5 seconds;`), so whatever routes requests to the pod (a Kubernetes Service, a load balancer) stops sending
+  them before it stops taking them. Kubernetes sends SIGTERM as it starts removing the pod from its Services, not after,
+  so without a drain the requests already on their way fail. Then the `stopping` hooks run. Its time comes on top of
+  `shutdown`'s. It's a warning without a `ready` path, as nothing would tell the routing, and when it's longer than
+  `shutdown`.
 - **`stopping`:** a handler whose parameters are services, run when the app is asked to stop (Ctrl+C, or SIGTERM from
-  Kubernetes) and waited for before the server stops: finishing work in hand, telling others it's going. `shutdown`
-  says how long that, workers and requests in flight have, ASP.NET Core's `ShutdownTimeout` (30 seconds without it).
+  Kubernetes), after any `drain`, and waited for before workers are asked to stop and the server stops: finishing work
+  in hand, telling others it's going. A `CancellationToken` is cancelled when the time to stop runs out. `shutdown`
+  says how long the hooks, workers and requests in flight have, ASP.NET Core's `ShutdownTimeout` (30 seconds without
+  it), after any drain.
+- **The order,** with them all: listening; `starting` hooks; ready, and workers start. Asked to stop: unready; the
+  drain; `stopping` hooks; workers asked to stop and requests finished; stopped.
 - **`worker`:** a handler run in the background as the app starts, whose parameters are services; a
   `CancellationToken` parameter is cancelled as the app stops, and the app waits for the worker to finish. Without
   `every` it runs for the app's life, with its services from one scope, and if it throws, the app logs it and stops,
@@ -1269,7 +1286,9 @@ async fn Main(args: string[]) => Task = await WorkerNode(await StartNode(), Opti
   (`host.Services`) and stops it (`await host.StopAsync()`). The builder is `builder` in `configure`.
 - **Its clauses** are a server's that aren't about the web, and mean the same (see [A server](#a-server)): `config`,
   `logging off`, `telemetry` (see [below](#telemetry-opentelemetry)), `services`, `singleton`/`scoped`/`transient`,
-  `configure`, `worker` (for its life, or `every` period), `hosted`, `stopping` and `shutdown`. So a program moves
+  `configure`, `worker` (for its life, or `every` period), `hosted`, `starting`, `drain`, `stopping` and `shutdown`.
+  A host has no readiness, so its `starting` hooks only hold its workers back, and a `drain` is only a wait (and a
+  warning). So a program moves
   between the two by changing the word and adding or removing the web's clauses. Both call Piper.Hosting, which comes
   with each plugin.
 - **Checks:** a clause given twice that can only be given once, an unknown clause and a handler parameter without a

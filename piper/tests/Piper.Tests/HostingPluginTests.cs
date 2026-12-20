@@ -108,7 +108,78 @@ public class HostingPluginTests
         Assert.Single(run.Results);
     }
 
+    /// <summary>
+    /// A <c>starting</c> hook that throws stops the host, with exit code 1, and its workers never run: they'd see what
+    /// the hook was preparing half done.
+    /// </summary>
+    [Fact]
+    public void A_failing_starting_hook_stops_the_host()
+    {
+        var result = Compilation.Compile([new SourceText(""""
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.Extensions.DependencyInjection;
+            using Microsoft.Extensions.Hosting;
+            using Piper.Hosting;
+
+            class Log {
+                let gate = Lock();
+                let lines: List<string> = [];
+                fn Add(line: string) { lock gate { lines.Add(line); } }
+                fn Lines() => List<string> { lock gate { return List<string>(lines); } }
+            }
+
+            host Worker(log: Log) {
+                logging off;
+                singleton Log = log;
+                starting (log: Log) => log.Add("migrating");
+                starting (log: Log) => { log.Add("failing"); int.Parse("not a number") };
+                worker (log: Log) => log.Add("worker");
+                stopping (log: Log) => log.Add("stopping");
+            }
+
+            fn Main() {}
+
+            async test "a failing starting hook stops the host" {
+                let log = Log();
+                using let host = Worker(log);
+                let lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
+                await host.StartAsync();
+                mut failed = false;
+                try {
+                    await PiperHost.WhenStarted(host.Services);
+                } catch (_: InvalidOperationException) {
+                    failed = true;
+                }
+                Assert(failed, "WhenStarted should throw");
+                Assert(lifetime.ApplicationStopping.IsCancellationRequested, "it should be stopping");
+                AssertEqual(1, Environment.ExitCode);
+                Environment.ExitCode = 0;
+                await host.StopAsync();
+                AssertEqual(["migrating", "failing", "stopping"], log.Lines());
+            }
+            """", "main.piper")],
+            new CompilationOptions(LineDirectives: true, IncludeTests: true) { Plugins = Hosting.Value.Plugins, References = Hosting.Value.References });
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        var run = Runner.RunTests(result.Files, references: result.References);
+        Assert.Empty(run.Errors);
+        Assert.True(run.Results.All(r => r.Passed), string.Join("\n", run.Results.Select(r => $"{r.Name}: {r.Failure}")));
+        Assert.Single(run.Results);
+    }
+
+    [Fact]
+    public void A_hosts_drain_is_a_warning_as_it_has_no_readiness()
+    {
+        var result = Compile("fn Main() {}\nhost H { drain 3 seconds; }");
+        var warning = Assert.Single(result.Diagnostics);
+        Assert.Contains("H drains, but a host has no readiness probe to turn off", warning.Message);
+    }
+
     [Theory]
+    [InlineData("host H { drain 1 second; drain 2 seconds; }", "drain 2", "'drain' is already given for H")]
+    [InlineData("host H { starting (db) => {}; }", "db", "Give 'db' a type")]
     [InlineData("host H { worker () => {}; urls \"x\"; }", "urls", "'urls' isn't a host clause")]
     [InlineData("host H { shutdown 1 second; shutdown 2 seconds; }", "shutdown 2", "'shutdown' is already given for H")]
     [InlineData("host H { worker (store) => {}; }", "store", "Give 'store' a type")]

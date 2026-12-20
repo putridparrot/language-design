@@ -1029,7 +1029,10 @@ Server-side HTML belongs with [UI](#ui) (htmx over plain endpoints), not Razor.
 
 ### Starting and stopping in a cluster: a design
 
-**Status:** designed; not started.
+**Status:** step 1 done: `starting`, `drain`, readiness following them, and the order. Checked first, as planned:
+.NET calls `IHostedLifecycleService.StoppingAsync` before any hosted service's `StopAsync`, Kestrel's among them, so
+requests are still served while it drains. On SIGTERM, `ApplicationStopping` fires before `StoppingAsync`, so the
+`stopping` hooks moved from the one to the other, to run after the drain.
 
 **Before.** A `server` or `host` already stops as an orchestrator asks: SIGTERM runs its `stopping` hooks, cancels its
 workers and waits for them for up to `shutdown`'s time. Its `health "/healthz" ready "/ready"` gives liveness and

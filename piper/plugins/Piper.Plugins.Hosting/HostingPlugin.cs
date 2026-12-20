@@ -43,7 +43,7 @@ public sealed class HostingPlugin : IPiperPlugin
 
     /// <summary>What a <c>host</c> noted for the analysis: its name, and its stopping hooks' and workers' handlers.</summary>
     private sealed record HostData(Token Name, System.Collections.Immutable.ImmutableArray<LambdaExpressionSyntax> Hooks,
-        System.Collections.Immutable.ImmutableArray<LambdaExpressionSyntax> Workers);
+        System.Collections.Immutable.ImmutableArray<LambdaExpressionSyntax> Workers, LifecycleData Lifecycle);
 
     /// <summary>
     /// A host's workers and stopping hooks take services: one taking a service of the program's own that nothing in the
@@ -58,10 +58,11 @@ public sealed class HostingPlugin : IPiperPlugin
             if (ServiceChecks.FunctionOf(analysis, expansion) is not { } function)
                 continue;
             SingletonChecks.Check(analysis, expansion, function);
-            var hooks = ServiceChecks.HandlerLambdas(function.Body, call => ServiceChecks.IsHostCall(call, "OnStopping"));
+            var hooks = ServiceChecks.HandlerLambdas(function.Body, call => ServiceChecks.IsHostCall(call, "OnStarting") || ServiceChecks.IsHostCall(call, "OnStopping"));
             var workers = ServiceChecks.HandlerLambdas(function.Body, call => ServiceChecks.IsHostCall(call, "Worker"));
             ServiceChecks.CheckServices(analysis, expansion.File, host.Name, ServiceChecks.RegisteredBy(analysis.Program, function),
                 ServiceChecks.Pair(host.Hooks, hooks).Concat(ServiceChecks.Pair(host.Workers, workers)));
+            host.Lifecycle.Check(analysis, expansion.File, host.Name.Text, ready: false, "a host has no readiness probe to turn off");
         }
     }
 
@@ -69,7 +70,8 @@ public sealed class HostingPlugin : IPiperPlugin
     /// host   = "host" IDENT [ lambdaParameters ] "{" { clause } "}" ;
     /// clause = "logging" "off" ";" | "services" IDENT [ arguments ] ";" | "config" [ IDENT ":" ] IDENT ";"
     ///        | ( "singleton" | "scoped" | "transient" ) type [ "=>" type | "=" expression ] ";" | "configure" block
-    ///        | "hosted" type ";" | "worker" [ "every" duration ] handler | "stopping" handler | "shutdown" duration ";" ;
+    ///        | "hosted" type ";" | "worker" [ "every" duration ] handler | "starting" handler | "drain" duration ";"
+    ///        | "stopping" handler | "shutdown" duration ";" ;
     /// </summary>
     private static IEnumerable<DeclarationSyntax> Host(PluginParser p)
     {
@@ -108,7 +110,7 @@ public sealed class HostingPlugin : IPiperPlugin
             }
         }
         p.Expect(TokenKind.CloseBrace);
-        p.Data = new HostData(name, [.. parts.Hooks], [.. parts.Workers]);
+        p.Data = new HostData(name, [.. parts.Hooks], [.. parts.Workers], parts.Lifecycle);
 
         return p.Template.Declarations($$"""
             fn $name({{(parameters.Count == 0 ? "" : "$parameters: unit")}}) => Microsoft.Extensions.Hosting.IHost {

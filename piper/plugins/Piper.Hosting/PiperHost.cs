@@ -52,9 +52,35 @@ public static class PiperHost
         };
     }
 
-    /// <summary><c>shutdown 30 seconds;</c>: how long workers, <c>stopping</c> hooks and requests have to finish once it's asked to stop.</summary>
+    /// <summary>
+    /// <c>shutdown 30 seconds;</c>: how long workers, <c>stopping</c> hooks and requests have to finish once it's asked
+    /// to stop, after any <c>drain</c>.
+    /// </summary>
     public static void ShutdownTimeout(IHostApplicationBuilder builder, TimeSpan timeout) =>
         builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = timeout);
+
+    /// <summary>
+    /// <c>drain 5 seconds;</c>: once asked to stop, it's no longer ready (a server's <c>ready</c> answers 503) but goes
+    /// on serving for this long, so whatever routes requests to it (a Kubernetes Service, a load balancer) can catch up;
+    /// then its <c>stopping</c> hooks run. The time comes on top of <c>shutdown</c>'s, so .NET's
+    /// <c>ShutdownTimeout</c> is their sum.
+    /// </summary>
+    public static void Drain(IHostApplicationBuilder builder, TimeSpan drain)
+    {
+        Lifecycle(builder.Services).Drain = drain;
+        builder.Services.PostConfigure<HostOptions>(options =>
+        {
+            if (options.ShutdownTimeout != Timeout.InfiniteTimeSpan)
+                options.ShutdownTimeout += drain;
+        });
+    }
+
+    /// <summary>
+    /// <c>starting (db: Db) =&gt; await db.Migrate();</c>: run once it has started (a server is listening, so its
+    /// liveness passes), in the order written, before it's ready and before its workers start. One that throws stops it,
+    /// with exit code 1, as a failing worker does.
+    /// </summary>
+    public static void OnStarting(IHostApplicationBuilder builder, Delegate hook) => Lifecycle(builder.Services).Starting.Add(hook);
 
     /// <summary>
     /// <c>worker (jobs: Jobs, stopping: CancellationToken) =&gt; RunWorkers(jobs, stopping);</c>: run in the background
@@ -75,22 +101,31 @@ public static class PiperHost
 
     /// <summary>
     /// <c>stopping (jobs: Jobs) =&gt; await jobs.Finish();</c>: run when the host is asked to stop (Ctrl+C, or SIGTERM
-    /// from Kubernetes), before its workers are, and waited for.
+    /// from Kubernetes), after any <c>drain</c> and before its workers are asked to stop, and waited for. A
+    /// <c>CancellationToken</c> is cancelled when the time to stop runs out.
     /// </summary>
-    public static void OnStopping(IHost host, Delegate hook)
+    public static void OnStopping(IHostApplicationBuilder builder, Delegate hook) => Lifecycle(builder.Services).Stopping.Add(hook);
+
+    /// <summary>
+    /// Completes once the <c>starting</c> hooks have all run (at once if there are none), or throws if one failed: for
+    /// a test, after <c>StartAsync</c>, to wait until the app is ready.
+    /// </summary>
+    public static async Task WhenStarted(IServiceProvider services)
     {
-        var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
-        lifetime.ApplicationStopping.Register(() =>
-        {
-            try
-            {
-                Invoke(host.Services, hook, CancellationToken.None).GetAwaiter().GetResult();
-            }
-            catch (Exception e)
-            {
-                Console.Error.WriteLine($"A 'stopping' hook failed: {e}");
-            }
-        });
+        if (services.GetService<PiperLifecycle>() is { } lifecycle && !await lifecycle.WhenStarted.ConfigureAwait(false) && lifecycle.StartingFailure is not null)
+            throw new InvalidOperationException("A 'starting' hook failed, so it was stopped.", lifecycle.StartingFailure);
+    }
+
+    /// <summary>The program's one lifecycle, registered the first time a clause needs it.</summary>
+    private static LifecycleSettings Lifecycle(IServiceCollection services)
+    {
+        if (services.FirstOrDefault(d => d.ServiceType == typeof(LifecycleSettings))?.ImplementationInstance is LifecycleSettings settings)
+            return settings;
+        settings = new LifecycleSettings();
+        services.AddSingleton(settings);
+        services.AddSingleton(provider => new PiperLifecycle(provider, provider.GetRequiredService<IHostApplicationLifetime>(), settings));
+        services.AddSingleton<IHostedService>(provider => provider.GetRequiredService<PiperLifecycle>());
+        return settings;
     }
 
     /// <summary>
@@ -133,12 +168,24 @@ public static class PiperHost
         }
     }
 
+    /// <summary>What the <c>starting</c>, <c>drain</c> and <c>stopping</c> clauses said, gathered as the host is built.</summary>
+    internal sealed class LifecycleSettings
+    {
+        public List<Delegate> Starting { get; } = [];
+        public List<Delegate> Stopping { get; } = [];
+        public TimeSpan Drain { get; set; }
+    }
+
     private sealed class HandlerWorker(IServiceProvider services, Delegate worker, TimeSpan? every) : BackgroundService
     {
         protected override async Task ExecuteAsync(CancellationToken stopping)
         {
             try
             {
+                // After the `starting` hooks, so a worker never sees what they prepare (a migrated database) unready;
+                // and not at all if one failed, as the host is stopping.
+                if (services.GetService<PiperLifecycle>() is { } lifecycle && !await lifecycle.WhenStarted.WaitAsync(stopping))
+                    return;
                 if (every is not { } period)
                 {
                     await Invoke(services, worker, stopping);

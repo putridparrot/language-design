@@ -60,7 +60,7 @@ public sealed partial class WebPlugin
     /// server redirecting to HTTPS.
     /// </summary>
     private sealed record ServerData(Token Name, ImmutableArray<Token> Endpoints, bool HasPolicies, ImmutableArray<LambdaExpressionSyntax> Checks, ImmutableArray<LambdaExpressionSyntax> Hooks,
-        ImmutableArray<LambdaExpressionSyntax> Workers, TextSpan? PlainUrls);
+        ImmutableArray<LambdaExpressionSyntax> Workers, TextSpan? PlainUrls, bool HasReady, LifecycleData Lifecycle);
 
     /// <summary>
     /// server  = "server" IDENT [ lambdaParameters ] "{" { clause } "}" ;
@@ -73,7 +73,8 @@ public sealed partial class WebPlugin
     /// hostClause (shared with `host`, see HostClauses)
     ///         = "logging" "off" ";" | "services" IDENT [ arguments ] ";" | "config" [ IDENT ":" ] IDENT ";"
     ///         | ( "singleton" | "scoped" | "transient" ) type [ "=>" type | "=" expression ] ";" | "configure" block
-    ///         | "hosted" type ";" | "worker" [ "every" duration ] handler | "stopping" handler | "shutdown" duration ";" ;
+    ///         | "hosted" type ";" | "worker" [ "every" duration ] handler | "starting" handler | "drain" duration ";"
+    ///         | "stopping" handler | "shutdown" duration ";" ;
     /// </summary>
     private static IEnumerable<DeclarationSyntax> Server(PluginParser p)
     {
@@ -104,6 +105,7 @@ public sealed partial class WebPlugin
         var endpointNames = new List<Token>();
         var seen = new Dictionary<string, Token>();
         bool hasPolicies = false;
+        bool hasReady = false;
         var checks = new List<LambdaExpressionSyntax>();
 
         // A clause that may only be written once (`urls`, `problems`, `health`…).
@@ -240,7 +242,7 @@ public sealed partial class WebPlugin
                 case "health":
                     p.ReadWord();
                     Once(word);
-                    Health(p, host.Building, mapping, checks);
+                    hasReady = Health(p, host.Building, mapping, checks);
                     break;
 
                 default:
@@ -257,7 +259,8 @@ public sealed partial class WebPlugin
             p.Report(name.Span, $"{name.Text} maps no endpoints; add 'endpoints Api;' naming an 'endpoints' block.");
         p.Data = new ServerData(name, [.. endpointNames], hasPolicies, [.. checks], [.. host.Hooks], [.. host.Workers],
             // Behind a proxy (`forwarded`), TLS ends there, so listening on http:// alone is expected.
-            https.Count > 0 && forwarded.Count == 0 && urls is not null && OnlyPlainUrls(urls) ? urls.Span : null);
+            https.Count > 0 && forwarded.Count == 0 && urls is not null && OnlyPlainUrls(urls) ? urls.Span : null,
+            hasReady, host.Lifecycle);
 
         // The proxy's forwarded headers first, so everything after sees the scheme and client it saw; then problems, so
         // it sees every exception; then HTTPS, so nothing is answered over HTTP; then the app's own
@@ -293,12 +296,13 @@ public sealed partial class WebPlugin
         return all.Length > 0 && all.All(url => url is LiteralExpressionSyntax { Value: string text } && !text.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary><c>health "/healthz" [ready "/ready"] ( ";" | "{" { check "name" handler } "}" )</c>.</summary>
-    private static void Health(PluginParser p, List<StatementSyntax> building, List<StatementSyntax> mapping, List<LambdaExpressionSyntax> checks)
+    /// <summary><c>health "/healthz" [ready "/ready"] ( ";" | "{" { check "name" handler } "}" )</c>: whether it has a <c>ready</c> path.</summary>
+    private static bool Health(PluginParser p, List<StatementSyntax> building, List<StatementSyntax> mapping, List<LambdaExpressionSyntax> checks)
     {
         var health = HealthPath(p);
         ExpressionSyntax ready = p.Template.Expression("None");
-        if (p.AtWord("ready"))
+        bool hasReady = p.AtWord("ready");
+        if (hasReady)
         {
             p.ReadWord();
             ready = HealthPath(p);
@@ -308,7 +312,7 @@ public sealed partial class WebPlugin
         if (p.Current.Kind != TokenKind.OpenBrace)
         {
             p.Expect(TokenKind.Semicolon);
-            return;
+            return hasReady;
         }
 
         p.NextToken();
@@ -339,6 +343,7 @@ public sealed partial class WebPlugin
             }
         }
         p.Expect(TokenKind.CloseBrace);
+        return hasReady;
     }
 
     /// <summary>A health endpoint's path, a plain string such as "/healthz".</summary>

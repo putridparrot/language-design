@@ -329,6 +329,110 @@ public class WebPluginTests
     }
 
     /// <summary>
+    /// On a real port (Kestrel, not a TestClient): the <c>starting</c> hook holds readiness and the workers back while
+    /// liveness passes; once asked to stop, readiness fails at once but requests are still served for the <c>drain</c>,
+    /// and the <c>stopping</c> hook runs only after it.
+    /// </summary>
+    [Fact]
+    public void A_server_is_ready_after_starting_and_drains_as_it_stops()
+    {
+        var result = Compilation.Compile([new SourceText(""""
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Net;
+            using System.Net.Http;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Piper.Hosting;
+
+            class Gate {
+                let open = TaskCompletionSource();
+                fn Open() { open.SetResult(); }
+                fn Wait() => Task = open.Task;
+            }
+            class Log {
+                let gate = Lock();
+                let lines: List<string> = [];
+                fn Add(line: string) { lock gate { lines.Add(line); } }
+                fn Lines() => List<string> { lock gate { return List<string>(lines); } }
+            }
+
+            endpoints Api "/api" {
+                get "/hi" () => "hi";
+            }
+
+            server Shop(gate: Gate, log: Log) {
+                urls "http://127.0.0.1:0";
+                logging off;
+                singleton Gate = gate;
+                singleton Log = log;
+                endpoints Api;
+                health "/healthz" ready "/ready";
+                starting async (gate: Gate, log: Log) => {
+                    await gate.Wait();
+                    log.Add("started");
+                };
+                worker (log: Log) => log.Add("worker");
+                drain 1 second;
+                stopping (log: Log) => log.Add("stopping");
+                shutdown 5 seconds;
+            }
+
+            fn Main() {}
+
+            async test "ready waits for starting, and a drain keeps serving" {
+                let gate = Gate();
+                let log = Log();
+                let app = Shop(gate, log);
+                await app.StartAsync();
+                let url = app.Urls.First();
+                using let http = HttpClient();
+                AssertEqual(HttpStatusCode.OK, (await http.GetAsync($"{url}/healthz")).StatusCode);
+                AssertEqual(HttpStatusCode.ServiceUnavailable, (await http.GetAsync($"{url}/ready")).StatusCode);
+                await Task.Delay(100);
+                AssertEqual(0, log.Lines().Count);              // the worker waits for the starting hook
+
+                gate.Open();
+                await PiperHost.WhenStarted(app.Services);
+                AssertEqual(HttpStatusCode.OK, (await http.GetAsync($"{url}/ready")).StatusCode);
+                for attempt in 1..100 {
+                    if log.Lines().Count >= 2 { break; }
+                    await Task.Delay(10);
+                }
+                AssertEqual(["started", "worker"], log.Lines());
+
+                let stopped = app.StopAsync();
+                await Task.Delay(200);
+                AssertEqual(HttpStatusCode.ServiceUnavailable, (await http.GetAsync($"{url}/ready")).StatusCode);
+                AssertEqual("hi", await http.GetStringAsync($"{url}/api/hi"));   // still served while draining
+                AssertEqual(HttpStatusCode.OK, (await http.GetAsync($"{url}/healthz")).StatusCode);
+                AssertEqual(["started", "worker"], log.Lines());                  // stopping waits for the drain
+                await stopped;
+                AssertEqual(["started", "worker", "stopping"], log.Lines());
+            }
+            """", "main.piper")],
+            new CompilationOptions(LineDirectives: true, IncludeTests: true) { Plugins = Web.Value.Plugins, References = Web.Value.References });
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        Assert.Empty(result.Diagnostics);
+        var run = Runner.RunTests(result.Files, references: result.References);
+        Assert.Empty(run.Errors);
+        Assert.True(run.Results.All(r => r.Passed), string.Join("\n", run.Results.Select(r => $"{r.Name}: {r.Failure}")));
+        Assert.Single(run.Results);
+    }
+
+    [Theory]
+    [InlineData("health \"/healthz\"; drain 2 seconds;", "Shop drains, but its 'health' has no 'ready' path")]
+    [InlineData("drain 2 seconds;", "Shop drains, but its 'health' has no 'ready' path")]
+    [InlineData("health \"/healthz\" ready \"/ready\"; drain 1 minute; shutdown 10 seconds;", "Shop drains for 60 seconds, longer than the 10 its 'shutdown' gives")]
+    public void A_drain_that_cant_work_is_a_warning(string clauses, string expected)
+    {
+        var result = Compile($"endpoints Api {{ get \"/\" () => \"hi\"; }}\nserver Shop {{ endpoints Api; {clauses} }}\nfn Main() {{}}");
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        var warning = Assert.Single(result.Diagnostics);
+        Assert.Contains(expected, warning.Message);
+    }
+
+    /// <summary>
     /// <c>https</c> serves a certificate from a .pfx file (with its password) or PEM files (as a Kubernetes TLS secret
     /// has them), and redirects HTTP to HTTPS. Served from memory, there's nowhere to redirect to, and no certificate
     /// is loaded, so a test needs neither.

@@ -28,14 +28,41 @@ internal sealed class HostParts(string host)
 
     /// <summary>The bus a <c>bus from "Messaging";</c> made, for the <c>consume</c> and <c>relay</c> clauses after it.</summary>
     public Token? Bus { get; set; }
+
+    /// <summary>Where <c>drain</c> is written, if it is, and its time and <c>shutdown</c>'s, where they're written as numbers.</summary>
+    public TextSpan? Drain { get; set; }
+    public double? DrainSeconds { get; set; }
+    public double? ShutdownSeconds { get; set; }
+
+    public LifecycleData Lifecycle => new(Drain, DrainSeconds, ShutdownSeconds);
+}
+
+/// <summary>A host's or server's <c>drain</c> and <c>shutdown</c>, for the checks once it's type-checked.</summary>
+internal sealed record LifecycleData(TextSpan? Drain, double? DrainSeconds, double? ShutdownSeconds)
+{
+    /// <summary>
+    /// Warnings: a <c>drain</c> with no readiness to turn off (<paramref name="ready"/> false), so nothing tells the
+    /// routing to stop sending requests; and one longer than <c>shutdown</c>, which is usually the wrong way round.
+    /// </summary>
+    public void Check(PluginAnalysis analysis, SourceText file, string name, bool ready, string noReady)
+    {
+        if (Drain is not { } drain)
+            return;
+        if (!ready)
+            analysis.ReportWarning(file, drain, $"{name} drains, but {noReady}, so nothing tells what routes requests to it that it's stopping; " +
+                "it only waits for the routing to notice on its own.");
+        if (DrainSeconds is { } drainSeconds && ShutdownSeconds is { } shutdownSeconds && drainSeconds > shutdownSeconds)
+            analysis.ReportWarning(file, drain, $"{name} drains for {drainSeconds:0.###} seconds, longer than the {shutdownSeconds:0.###} its 'shutdown' gives " +
+                "its stopping hooks, workers and requests after it. The drain only waits for the routing to catch up: a few seconds is usual.");
+    }
 }
 
 /// <summary>
 /// The clauses a <c>host</c> (the hosting plugin) and a <c>server</c> (the web plugin) share, over .NET's generic host:
 /// <code>
 /// config smtp: Smtp;  logging off;  services AppServices(settings);  singleton Clock => SystemClock;
-/// configure { … }  hosted Mailer;  worker every 30 seconds (lots: Lots) => …;  stopping (jobs: Jobs) => …;
-/// shutdown 30 seconds;
+/// configure { … }  hosted Mailer;  worker every 30 seconds (lots: Lots) => …;  starting (db: Db) => …;
+/// drain 5 seconds;  stopping (jobs: Jobs) => …;  shutdown 30 seconds;
 /// </code>
 /// The code they write calls Piper.Hosting's <c>PiperHost</c>, with the builder as <c>builder</c>. This file is
 /// compiled into both plugins.
@@ -62,8 +89,10 @@ internal static class HostClauses
         ["worker"] = "A handler run in the background while it runs, whose parameters are services; a `CancellationToken` is cancelled as it stops. With `every`, it's run once each period.",
         ["every"] = "Runs the worker as it starts, then once each period: `worker every 30 seconds (lots: Lots) => lots.CloseEnded();`, or a TimeSpan (`every tick`).",
         ["async"] = "The handler awaits, so it runs as an async lambda.",
-        ["stopping"] = "Run when it's asked to stop (Ctrl+C, or SIGTERM from Kubernetes), and waited for, before its workers stop: a handler whose parameters are services.",
-        ["shutdown"] = "How long workers, `stopping` hooks (and a server's requests) have to finish once it's asked to stop: `shutdown 30 seconds;`.",
+        ["starting"] = "Run once it has started (a server is listening, so liveness passes), in order, before it's ready and before its workers start: `starting (db: Db) => await db.Migrate();`. One that throws stops it, with exit code 1.",
+        ["drain"] = "Once asked to stop, it's no longer ready but goes on serving for this long, so a load balancer or Kubernetes Service can stop sending it requests first: `drain 5 seconds;`. Then the `stopping` hooks run. It comes on top of `shutdown`'s time.",
+        ["stopping"] = "Run when it's asked to stop (Ctrl+C, or SIGTERM from Kubernetes), after any `drain`, and waited for, before its workers stop: a handler whose parameters are services.",
+        ["shutdown"] = "How long workers, `stopping` hooks (and a server's requests) have to finish once it's asked to stop, after any `drain`: `shutdown 30 seconds;`.",
         ["bus"] = "The messaging plugin's bus, over the transport the configuration chooses (`bus from \"Messaging\";` reads Messaging:Provider: memory, rabbitmq…), registered as `Bus` (and its transport as `IMessageTransport`), for endpoints and workers and the `consume` and `relay` clauses after. Needs the messaging plugin.",
         ["consume"] = "Runs a `consumer` for as long as it runs, on the `bus`: `consume Billing(db);`, with the consumer's arguments. Stopped as it stops.",
         ["workflows"] = "Runs durable workflows over an event store for as long as it runs: `workflows Fulfil(shop), Returns(shop) from store;` registers each (with its dependencies) on a `WorkflowEngine`, registered for handlers to start them (`Fulfil.Start(engine, id, …)`), resumes the unfinished as it starts, and stops them as it stops. Needs the workflows plugin.",
@@ -72,7 +101,7 @@ internal static class HostClauses
     };
 
     /// <summary>The shared clauses' words, for a message listing what may be written.</summary>
-    public const string Listed = "'config', 'sources', 'provider', 'database', 'services', 'singleton', 'scoped', 'transient', 'configure', 'logging', 'telemetry', 'hosted', 'worker', 'stopping', 'shutdown', 'bus', 'consume', 'relay' or 'workflows'";
+    public const string Listed = "'config', 'sources', 'provider', 'database', 'services', 'singleton', 'scoped', 'transient', 'configure', 'logging', 'telemetry', 'hosted', 'worker', 'starting', 'drain', 'stopping', 'shutdown', 'bus', 'consume', 'relay' or 'workflows'";
 
     private const string Messaging = "Piper.Messaging";
 
@@ -264,21 +293,40 @@ internal static class HostClauses
                 return true;
             }
 
-            case "stopping":
+            case "starting" or "stopping":
+            {
                 p.ReadWord();
                 if (Handler(p) is { } hook)
                 {
-                    parts.Built.Add(p.Template.Statement($"{Host}.OnStopping({parts.Host}, $hook);", ("hook", hook)));
+                    var method = word.Text == "starting" ? "OnStarting" : "OnStopping";
+                    parts.Building.Add(p.Template.Statement($"{Host}.{method}(builder, $hook);", ("hook", hook)));
                     parts.Hooks.Add(hook);
                 }
                 return true;
+            }
 
-            case "shutdown":
+            case "drain":
+            {
                 p.ReadWord();
                 once(word);
-                parts.Building.Add(p.Template.Statement($"{Host}.ShutdownTimeout(builder, $timeout);", ("timeout", Duration(p, countOptional: false))));
+                var drain = Duration(p, countOptional: false, out var seconds);
+                parts.Building.Add(p.Template.Statement($"{Host}.Drain(builder, $drain);", ("drain", drain)));
+                parts.Drain = word.Span;
+                parts.DrainSeconds = seconds;
                 p.Expect(TokenKind.Semicolon);
                 return true;
+            }
+
+            case "shutdown":
+            {
+                p.ReadWord();
+                once(word);
+                var timeout = Duration(p, countOptional: false, out var seconds);
+                parts.Building.Add(p.Template.Statement($"{Host}.ShutdownTimeout(builder, $timeout);", ("timeout", timeout)));
+                parts.ShutdownSeconds = seconds;
+                p.Expect(TokenKind.Semicolon);
+                return true;
+            }
 
             case "bus":
             {
@@ -472,10 +520,14 @@ internal static class HostClauses
     /// A length of time, <c>30 seconds</c> or <c>1 minute</c>, as a TimeSpan. With <paramref name="countOptional"/>,
     /// the count may be left out: <c>minute</c> is one minute.
     /// </summary>
-    public static ExpressionSyntax Duration(PluginParser p, bool countOptional)
+    public static ExpressionSyntax Duration(PluginParser p, bool countOptional) => Duration(p, countOptional, out _);
+
+    /// <summary>A length of time, as <see cref="Duration(PluginParser, bool)"/>, and its seconds when its count is a number written out.</summary>
+    public static ExpressionSyntax Duration(PluginParser p, bool countOptional, out double? seconds)
     {
         bool AtUnit() => p.Current.Kind == TokenKind.Identifier && DurationUnits.ContainsKey(p.Current.Text);
 
+        seconds = null;
         var count = countOptional && AtUnit() ? p.Template.Expression("1") : p.ParseExpression();
         if (!AtUnit())
         {
@@ -485,6 +537,17 @@ internal static class HostClauses
             return p.Template.Expression("System.TimeSpan.Zero");
         }
         var unit = p.ReadWord();
+        if (count is LiteralExpressionSyntax { Value: var value } && value is int or long or double or decimal)
+        {
+            var number = Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
+            seconds = DurationUnits[unit.Text] switch
+            {
+                "FromMilliseconds" => number / 1000,
+                "FromMinutes" => number * 60,
+                "FromHours" => number * 3600,
+                _ => number,
+            };
+        }
         return p.Template.Expression($"System.TimeSpan.{DurationUnits[unit.Text]}((double)($count))", ("count", count));
     }
 
