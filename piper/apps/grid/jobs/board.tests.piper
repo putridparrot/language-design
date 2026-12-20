@@ -47,6 +47,23 @@ test "a chunk not sent back within its lease goes to the next worker, and the co
     Assert(!second.running);
 }
 
+test "a chunk given back goes to the next worker at once, not after its lease; only its worker can give it back" {
+    let now = DateTime(2026, 1, 1);
+    let board = TakeWork(Started(2, now), "a", now).board;
+    Assert(!GiveBack(board, "b", board.job, 0, now).given, "b doesn't have chunk 0");
+    Assert(!GiveBack(board, "a", board.job + 1, 0, now).given, "that job isn't running");
+    let (given, ok) = GiveBack(board, "a", board.job, 0, now.AddSeconds(1));
+    Assert(ok);
+    AssertEqual("waiting", given.cells[0].state);
+    AssertEqual(-1, given.workers["a"].current);
+
+    let (next, assignment) = TakeWork(given, "b", now.AddSeconds(2));   // long before the 30-second lease
+    AssertEqual(0, Given(assignment));
+    AssertEqual(0, next.retried);                                       // not a lease running out
+    AssertEqual(2, next.cells[0].attempts);
+    Assert(!GiveBack(next, "a", next.job, 0, now.AddSeconds(3)).given, "a gave it up, and b has it now");
+}
+
 /// Some chunks, in any order they might come back in.
 fn ChunksInAnyOrder() => PiperGen<List<int>> = PiperGen.Range(1, 8).SelectMany(chunks => PiperGen.Shuffled(Enumerable.Range(0, chunks)));
 

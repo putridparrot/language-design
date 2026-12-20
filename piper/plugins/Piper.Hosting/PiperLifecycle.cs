@@ -1,4 +1,6 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace Piper.Hosting;
 
@@ -21,6 +23,7 @@ public sealed class PiperLifecycle : IHostedLifecycleService
     private readonly PiperHost.LifecycleSettings _settings;
     private readonly TaskCompletionSource<bool> _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile bool _stopping;
+    private int _stoppedOnce;
 
     internal PiperLifecycle(IServiceProvider services, IHostApplicationLifetime lifetime, PiperHost.LifecycleSettings settings)
     {
@@ -85,9 +88,15 @@ public sealed class PiperLifecycle : IHostedLifecycleService
     /// <summary>Asked to stop: no longer ready, then the drain, then the <c>stopping</c> hooks.</summary>
     public async Task StoppingAsync(CancellationToken cancellationToken)
     {
+        // Once: a host stopped again (a test's, disposed after it's stopped) has done all this, and its services may be gone.
+        if (Interlocked.Exchange(ref _stoppedOnce, 1) == 1)
+            return;
         _stopping = true;
         // Workers waiting for the starting hooks don't start now.
         _started.TrySetResult(false);
+        var shutdown = _services.GetRequiredService<Shutdown>();
+        var timeout = _services.GetService<IOptions<HostOptions>>()?.Value.ShutdownTimeout ?? TimeSpan.FromSeconds(30);
+        shutdown.Begin(timeout, HandBack(timeout));
         if (_settings.Drain > TimeSpan.Zero)
         {
             try
@@ -99,6 +108,7 @@ public sealed class PiperLifecycle : IHostedLifecycleService
                 // Out of time: on to the hooks, which are told so by the same token.
             }
         }
+        shutdown.Request();
         foreach (var hook in _settings.Stopping)
         {
             try
@@ -111,6 +121,21 @@ public sealed class PiperLifecycle : IHostedLifecycleService
             }
         }
     }
+
+    /// <summary>
+    /// How long before the end of <paramref name="timeout"/> (the drain and <c>shutdown</c>) <see cref="Shutdown.Ending"/>
+    /// is cancelled: what <c>hand back</c> says, or 5 seconds, or half of <c>shutdown</c> if that's less.
+    /// </summary>
+    private TimeSpan HandBack(TimeSpan timeout)
+    {
+        if (_settings.HandBack is { } handBack)
+            return handBack;
+        var shutdown = timeout - _settings.Drain;
+        var half = shutdown / 2;
+        return half < FiveSeconds ? half : FiveSeconds;
+    }
+
+    private static readonly TimeSpan FiveSeconds = TimeSpan.FromSeconds(5);
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;

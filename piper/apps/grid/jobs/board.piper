@@ -114,6 +114,22 @@ fn Complete(board: Board, tally: Tally, now: DateTime) => (board: Board, kept: b
     (Finish(next, now, valuation, false), true)
 }
 
+/// A worker gives back a chunk it can't finish (its node is stopping): it's waiting again, so the next worker to ask
+/// is given it at once, rather than after its lease runs out. Only the worker that has it can give it back.
+fn GiveBack(board: Board, worker: string, job: int, chunk: int, now: DateTime) => (board: Board, given: bool) {
+    let known = Saw(board, worker, now);
+    let has = known.running && job == known.job && chunk >= 0 && chunk < known.cells.Count
+        && known.cells[chunk].state == "running" && known.cells[chunk].worker == worker;
+    if !has {
+        return (known, false);
+    }
+    let cell = known.cells[chunk];
+    let next = { ...known,
+        cells[chunk]: Cell("waiting", "", cell.attempts, cell.taken, 0L),
+        workers[worker].current: -1 };
+    (next, true)
+}
+
 /// Stops the running job: chunks still out are ignored when they come back.
 fn CancelJob(board: Board, now: DateTime) => (board: Board, cancelled: bool) {
     if !board.running {

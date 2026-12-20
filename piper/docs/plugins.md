@@ -1050,6 +1050,18 @@ async fn Main() => Task = await TrackerServer(Load(), SystemClock()).RunAsync();
   in hand, telling others it's going. A `CancellationToken` is cancelled when the time to stop runs out. `shutdown`
   says how long the hooks, workers and requests in flight have, ASP.NET Core's `ShutdownTimeout` (30 seconds without
   it), after any drain.
+- **`Shutdown`** (`using Piper.Hosting;`): a worker or hook can take one instead of a `CancellationToken`, to tell
+  "take no more work" from "time's up":
+  - `Requested` is cancelled once the drain is over, before the `stopping` hooks: take no more work, but finish what's
+    in hand.
+  - `Ending` is cancelled shortly before the time to stop runs out: give back what isn't finished, or save where it
+    got to, and return. That's 5 seconds before the end, or halfway through `shutdown` if that's sooner, or as
+    `shutdown 20 seconds hand back 8 seconds;` says (which must be shorter than `shutdown`).
+  - `Remaining` is the time left (`Timeout.InfiniteTimeSpan` until it's asked to stop).
+
+  A worker's plain `CancellationToken` is cancelled later than `Requested`, as workers are asked to stop, after the
+  `stopping` hooks. [apps/grid](../apps/grid/main.piper)'s workers finish the chunk in hand on `Requested`, and give
+  it back to the coordinator on `Ending`.
 - **The order,** with them all: listening; `starting` hooks; ready, and workers start. Asked to stop: unready; the
   drain; `stopping` hooks; workers asked to stop and requests finished; stopped.
 - **`worker`:** a handler run in the background as the app starts, whose parameters are services; a

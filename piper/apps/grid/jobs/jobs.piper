@@ -27,6 +27,7 @@ actor Jobs(id: string) persisted by id {
     event Taken(worker: string, at: DateTime) { board = TakeWork(board, worker, at).board; }
     event Completed(tally: Tally, at: DateTime) { board = Complete(board, tally, at).board; }
     event Cancelled(at: DateTime) { board = CancelJob(board, at).board; }
+    event GivenBack(worker: string, job: int, chunk: int, at: DateTime) { board = GiveBack(board, worker, job, chunk, at).board; }
 
     on Start(spec: JobSpec) => bool {
         let now = DateTime.UtcNow;
@@ -58,6 +59,15 @@ actor Jobs(id: string) persisted by id {
         kept
     }
 
+    on GiveBack(worker: string, job: int, chunk: int) => bool {
+        let now = DateTime.UtcNow;
+        let given = GiveBack(board, worker, job, chunk, now).given;
+        if given {
+            emit GivenBack(worker, job, chunk, now);
+        }
+        given
+    }
+
     on Cancel() => bool {
         let now = DateTime.UtcNow;
         let cancelled = CancelJob(board, now).cancelled;
@@ -71,20 +81,22 @@ actor Jobs(id: string) persisted by id {
 }
 
 /// Runs `count` workers on this node, called `name` (with a number after it, for more than one), each taking chunks
-/// from the coordinator at `coordinator` until `stop` is cancelled.
-async fn RunWorkers(system: ActorSystem, coordinator: string, name: string, count: int, stop: CancellationToken) {
+/// from the coordinator at `coordinator` until `stop` is cancelled. A chunk in hand is finished, unless `ending` is
+/// cancelled first, when it's given back for another worker to take at once.
+async fn RunWorkers(system: ActorSystem, coordinator: string, name: string, count: int, stop: CancellationToken, ending: CancellationToken) {
     let names = if count == 1 { [name] } else { [...Enumerable.Range(1, count).Select(i => $"{name}/{i}")] };
     await TaskScope.Run(stop) { scope =>
         for worker in names {
-            scope.Start { token => Work(system, coordinator, worker, token) }
+            scope.Start { token => Work(system, coordinator, worker, token, ending) }
         }
     }
 }
 
 /// One worker: asks for a chunk, simulates it (on the thread pool, as it's all computation), and sends back the
-/// sample. With nothing to do it asks again in half a second; if the coordinator can't be reached (it's restarting)
+/// sample; or, if `ending` is cancelled before it's done (its node has nearly run out of time to stop), gives the chunk
+/// back. With nothing to do it asks again in half a second; if the coordinator can't be reached (it's restarting)
 /// it tries again in a second, so workers can start before it, and carry on after it restarts.
-async fn Work(system: ActorSystem, coordinator: string, worker: string, stop: CancellationToken) {
+async fn Work(system: ActorSystem, coordinator: string, worker: string, stop: CancellationToken, ending: CancellationToken) {
     let jobs = Jobs.Connect(system, coordinator, "jobs");
     while !stop.IsCancellationRequested {
         mut pause = 0;
@@ -92,8 +104,14 @@ async fn Work(system: ActorSystem, coordinator: string, worker: string, stop: Ca
             match await jobs.Take(worker) {
                 Work(chunk) => {
                     let clock = Stopwatch.StartNew();
-                    let sample = await Task.Run(() => Simulate(chunk.scenarios, chunk.seed));
-                    await jobs.Done(Tally(chunk.job, chunk.id, worker, sample, clock.ElapsedMilliseconds));
+                    let simulation = Task.Run(() => Simulate(chunk.scenarios, chunk.seed));
+                    await Task.WhenAny(simulation, Task.Delay(Timeout.Infinite, ending));
+                    if simulation.IsCompleted {
+                        await jobs.Done(Tally(chunk.job, chunk.id, worker, await simulation, clock.ElapsedMilliseconds));
+                    } else {
+                        await jobs.GiveBack(worker, chunk.job, chunk.id);
+                        return;
+                    }
                 },
                 Wait => {
                     pause = 500;

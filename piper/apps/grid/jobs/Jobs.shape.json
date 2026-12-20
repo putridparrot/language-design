@@ -13,6 +13,15 @@
       },
       "output": "bool"
     },
+    "Jobs.GiveBack": {
+      "name": "Jobs.GiveBack",
+      "inputs": {
+        "chunk": "int",
+        "job": "int",
+        "worker": "string"
+      },
+      "output": "bool"
+    },
     "Jobs.Start": {
       "name": "Jobs.Start",
       "inputs": {

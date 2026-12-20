@@ -16,6 +16,16 @@
       },
       "output": null
     },
+    "GivenBack version 1": {
+      "name": "GivenBack version 1",
+      "inputs": {
+        "at": "DateTime",
+        "chunk": "int",
+        "job": "int",
+        "worker": "string"
+      },
+      "output": null
+    },
     "Started version 1": {
       "name": "Started version 1",
       "inputs": {

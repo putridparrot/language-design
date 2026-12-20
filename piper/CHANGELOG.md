@@ -4,6 +4,13 @@
 
 What an existing program may notice:
 
+- New (web and hosting plugins): a worker or hook can take a `Shutdown` (Piper.Hosting) instead of a
+  `CancellationToken`. Its `Requested` is cancelled once the drain is over (take no more work), and its `Ending`
+  shortly before the time to stop runs out (give back what's unfinished): 5 seconds before, or halfway through
+  `shutdown` if that's sooner, or as `shutdown 20 seconds hand back 8 seconds;` says. `Remaining` is the time left. A
+  server or host with a worker now has the lifecycle too, so its `ready` answers 503 once it's asked to stop. apps/grid's
+  workers give back their chunk when their pod is stopping, and the coordinator hands it out again at once (`GiveBack`,
+  a new message and event).
 - New (web and hosting plugins): `starting (db: Db) => …;` runs once a server is listening, before it's ready
   (`ready` answers 503 until it's done) and before its workers start; one that throws stops it with exit code 1.
   `drain 5 seconds;` makes `ready` answer 503 as soon as the app is asked to stop, while it goes on serving for that

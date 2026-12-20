@@ -169,6 +169,72 @@ public class HostingPluginTests
         Assert.Single(run.Results);
     }
 
+    /// <summary>
+    /// A worker taking a <c>Shutdown</c>: <c>Requested</c> is cancelled only once the drain is over, and <c>Ending</c>
+    /// its <c>hand back</c> before the time to stop (the drain and <c>shutdown</c>) runs out, with <c>Remaining</c>
+    /// counting down to it.
+    /// </summary>
+    [Fact]
+    public void A_shutdown_says_when_to_stop_taking_work_and_when_to_give_it_back()
+    {
+        var result = Compilation.Compile([new SourceText(""""
+            using System;
+            using System.Diagnostics;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Piper.Hosting;
+
+            class Times {
+                let gate = Lock();
+                mut requested = -1L;
+                mut ending = -1L;
+                mut remaining = TimeSpan.Zero;
+                fn Requested(at: long) { lock gate { requested = at; } }
+                fn Ending(at: long, left: TimeSpan) { lock gate { ending = at; remaining = left; } }
+                fn Read() => (long, long, TimeSpan) { lock gate { return (requested, ending, remaining); } }
+            }
+
+            host Worker(times: Times, clock: Stopwatch) {
+                logging off;
+                singleton Times = times;
+                worker async (shutdown: Shutdown, times: Times) => {
+                    AssertEqual(Timeout.InfiniteTimeSpan, shutdown.Remaining);
+                    try { await Task.Delay(Timeout.Infinite, shutdown.Requested); } catch (_: OperationCanceledException) {}
+                    times.Requested(clock.ElapsedMilliseconds);
+                    try { await Task.Delay(Timeout.Infinite, shutdown.Ending); } catch (_: OperationCanceledException) {}
+                    times.Ending(clock.ElapsedMilliseconds, shutdown.Remaining);
+                };
+                drain 300 milliseconds;
+                shutdown 2 seconds hand back 1 second;
+            }
+
+            fn Main() {}
+
+            async test "requested after the drain, ending a second before the end" {
+                let times = Times();
+                let clock = Stopwatch();
+                using let host = Worker(times, clock);
+                await host.StartAsync();
+                await Task.Delay(50);
+                clock.Start();
+                await host.StopAsync();
+                let (requested, ending, remaining) = times.Read();
+                Assert(requested >= 250L && requested < 1_000L, $"requested at {requested} ms, not after the 300 ms drain");
+                // The time to stop is 2.3 seconds (the drain and shutdown); ending a second before that.
+                Assert(ending >= 1_200L && ending < 2_200L, $"ending at {ending} ms, not about 1.3 seconds in");
+                Assert(remaining > TimeSpan.FromMilliseconds(500) && remaining <= TimeSpan.FromSeconds(1.1), $"{remaining} left at the end");
+            }
+            """", "main.piper")],
+            new CompilationOptions(LineDirectives: true, IncludeTests: true) { Plugins = Hosting.Value.Plugins, References = Hosting.Value.References });
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        // A Shutdown is given to a worker without being registered: the only warning is the host's drain.
+        Assert.Contains("Worker drains, but a host has no readiness probe", Assert.Single(result.Diagnostics).Message);
+        var run = Runner.RunTests(result.Files, references: result.References);
+        Assert.Empty(run.Errors);
+        Assert.True(run.Results.All(r => r.Passed), string.Join("\n", run.Results.Select(r => $"{r.Name}: {r.Failure}")));
+        Assert.Single(run.Results);
+    }
+
     [Fact]
     public void A_hosts_drain_is_a_warning_as_it_has_no_readiness()
     {
@@ -179,6 +245,7 @@ public class HostingPluginTests
 
     [Theory]
     [InlineData("host H { drain 1 second; drain 2 seconds; }", "drain 2", "'drain' is already given for H")]
+    [InlineData("host H { shutdown 5 seconds hand back 5 seconds; }", "hand", "'hand back' must be shorter than 'shutdown'")]
     [InlineData("host H { starting (db) => {}; }", "db", "Give 'db' a type")]
     [InlineData("host H { worker () => {}; urls \"x\"; }", "urls", "'urls' isn't a host clause")]
     [InlineData("host H { shutdown 1 second; shutdown 2 seconds; }", "shutdown 2", "'shutdown' is already given for H")]

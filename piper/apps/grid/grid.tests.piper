@@ -36,7 +36,7 @@ async test "workers on three nodes share a job; a worker cut off mid-chunk has i
     // Three workers until the job's done, then stopped; if waiting for it fails, they're stopped all the same.
     let view = await TaskScope.Run { scope =>
         for i in 2..4 {
-            scope.Start { stop => RunWorkers(cluster[i], coordinator.Address, $"w{i}", 1, stop) }
+            scope.Start { stop => RunWorkers(cluster[i], coordinator.Address, $"w{i}", 1, stop, CancellationToken.None) }
         }
         let view = await WaitForJob(jobs, 1);
         scope.Cancel();
@@ -57,6 +57,47 @@ async test "workers on three nodes share a job; a worker cut off mid-chunk has i
     AssertEqual(expected.var99, run.valuation.var99);
     AssertEqual(expected.mean, run.valuation.mean);
     Assert(expected.histogram.SequenceEqual(run.valuation.histogram));
+}
+
+async test "a worker whose node is stopping gives back its chunk, and another does it with no wait for the lease" simulate runs 5 {
+    let cluster = await SimulatedCluster.StartAsync(3, _ => {});
+    let coordinator = cluster[0];
+    let jobs = Jobs.Spawn(coordinator, "jobs", MemoryEventStore(), "grid");
+    Assert(await jobs.Start(JobSpec(6, 500, 3)));
+
+    // A worker on node 1 takes a chunk, and its node is told to stop before it's done: it gives the chunk back.
+    let leaving = Jobs.Connect(cluster[1], coordinator.Address, "jobs");
+    AssertEqual(0, Given(await leaving.Take("leaving")));
+    Assert(await leaving.GiveBack("leaving", 1, 0));
+    AssertEqual("waiting", (await jobs.Status()).cells[0].state);
+
+    let view = await TaskScope.Run { scope =>
+        scope.Start { stop => RunWorkers(cluster[2], coordinator.Address, "staying", 1, stop, CancellationToken.None) }
+        let view = await WaitForJob(jobs, 1);
+        scope.Cancel();
+        view
+    };
+    Assert(!view.running, "the job didn't finish within a minute");
+    let run = view.history.Single();
+    AssertEqual(0, run.retried);                  // given back, not waited out
+    AssertEqual("staying", view.cells[0].worker);
+    AssertEqual(2, view.cells[0].attempts);
+}
+
+/// A worker whose time to stop is nearly up (`ending` already cancelled) gives back the chunk it took, rather than
+/// starting work it couldn't finish.
+async test "a worker given a chunk as its time runs out gives it back" simulate runs 3 {
+    let cluster = await SimulatedCluster.StartAsync(2, _ => {});
+    let coordinator = cluster[0];
+    let jobs = Jobs.Spawn(coordinator, "jobs", MemoryEventStore(), "grid");
+    Assert(await jobs.Start(JobSpec(1, 200_000, 3)));
+    using let ending = CancellationTokenSource();
+    ending.Cancel();
+    await Work(cluster[1], coordinator.Address, "leaving", CancellationToken.None, ending.Token);
+    let view = await jobs.Status();
+    Assert(view.running);
+    AssertEqual("waiting", view.cells[0].state);
+    AssertEqual(1, view.cells[0].attempts);
 }
 
 /// What chunk `id` of a job with seed 4 and 50 scenarios sends back.

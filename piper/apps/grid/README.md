@@ -27,6 +27,12 @@ pieces have no state of their own, so any worker can do any one, and what matter
 - **A chunk is lent, not given** ([jobs/board.piper](jobs/board.piper)). If it hasn't come back within its lease
   (four times as long as chunks have been taking, and at least five seconds), the next worker to ask gets it again.
   Whichever copy comes back first is kept, and any later one ignored.
+- **A worker that's stopping gives its chunk back** ([main.piper](main.piper)). When Kubernetes stops a worker pod
+  (`kubectl scale` down, a rolling update, a node drained), the worker takes no more chunks and finishes the one in
+  hand. If it can't finish in time, it gives the chunk back 2 seconds before the pod is killed, and the next worker
+  to ask gets it straight away, without waiting for the lease to run out. Its host's `shutdown 4 seconds hand back
+  2 seconds;` fits inside the pod's 5-second grace period ([deploy.piper](deploy.piper)), and its worker takes a
+  `Shutdown` to tell the two moments apart.
 - **Same job, same answer** ([risk/risk.piper](risk/risk.piper)). A chunk's random numbers come from its own seed,
   and the samples are added up in chunk order, so a job gives exactly the same figures however the chunks were shared
   out, and however many were done twice. The dashboard's history shows this: rerun a job and it says "same as job N".

@@ -86,13 +86,15 @@ internal static class HostClauses
         ["transient"] = "Registers a new instance each time it's asked for: `AddTransient`.",
         ["configure"] = "Code run on the builder (`builder`) before it's built, for what the declaration doesn't say: `configure { builder.Services.AddHttpClient(); }`.",
         ["hosted"] = "Runs a .NET hosted service (an `IHostedService`, such as a `BackgroundService`) while it runs: `AddHostedService`.",
-        ["worker"] = "A handler run in the background while it runs, whose parameters are services; a `CancellationToken` is cancelled as it stops. With `every`, it's run once each period.",
+        ["worker"] = "A handler run in the background while it runs, whose parameters are services; a `CancellationToken` is cancelled as it stops, or take a `Shutdown` (Piper.Hosting) to tell `Requested` (take no more work) from `Ending` (time's nearly up: give back what's unfinished). With `every`, it's run once each period.",
         ["every"] = "Runs the worker as it starts, then once each period: `worker every 30 seconds (lots: Lots) => lots.CloseEnded();`, or a TimeSpan (`every tick`).",
         ["async"] = "The handler awaits, so it runs as an async lambda.",
         ["starting"] = "Run once it has started (a server is listening, so liveness passes), in order, before it's ready and before its workers start: `starting (db: Db) => await db.Migrate();`. One that throws stops it, with exit code 1.",
         ["drain"] = "Once asked to stop, it's no longer ready but goes on serving for this long, so a load balancer or Kubernetes Service can stop sending it requests first: `drain 5 seconds;`. Then the `stopping` hooks run. It comes on top of `shutdown`'s time.",
         ["stopping"] = "Run when it's asked to stop (Ctrl+C, or SIGTERM from Kubernetes), after any `drain`, and waited for, before its workers stop: a handler whose parameters are services.",
-        ["shutdown"] = "How long workers, `stopping` hooks (and a server's requests) have to finish once it's asked to stop, after any `drain`: `shutdown 30 seconds;`.",
+        ["shutdown"] = "How long workers, `stopping` hooks (and a server's requests) have to finish once it's asked to stop, after any `drain`: `shutdown 30 seconds;`. `shutdown 20 seconds hand back 8 seconds;` says when a `Shutdown`'s `Ending` is cancelled.",
+        ["hand"] = "`hand back 8 seconds`: how long before the time to stop runs out a `Shutdown`'s `Ending` is cancelled, for workers to give back what they can't finish. 5 seconds without it, or half of `shutdown` if that's less.",
+        ["back"] = "`hand back 8 seconds`: how long before the time to stop runs out a `Shutdown`'s `Ending` is cancelled.",
         ["bus"] = "The messaging plugin's bus, over the transport the configuration chooses (`bus from \"Messaging\";` reads Messaging:Provider: memory, rabbitmq…), registered as `Bus` (and its transport as `IMessageTransport`), for endpoints and workers and the `consume` and `relay` clauses after. Needs the messaging plugin.",
         ["consume"] = "Runs a `consumer` for as long as it runs, on the `bus`: `consume Billing(db);`, with the consumer's arguments. Stopped as it stops.",
         ["workflows"] = "Runs durable workflows over an event store for as long as it runs: `workflows Fulfil(shop), Returns(shop) from store;` registers each (with its dependencies) on a `WorkflowEngine`, registered for handlers to start them (`Fulfil.Start(engine, id, …)`), resumes the unfinished as it starts, and stops them as it stops. Needs the workflows plugin.",
@@ -324,6 +326,16 @@ internal static class HostClauses
                 var timeout = Duration(p, countOptional: false, out var seconds);
                 parts.Building.Add(p.Template.Statement($"{Host}.ShutdownTimeout(builder, $timeout);", ("timeout", timeout)));
                 parts.ShutdownSeconds = seconds;
+                // `hand back 8 seconds`: when, before the time's up, a Shutdown's `Ending` is cancelled.
+                if (p.AtWord("hand"))
+                {
+                    var hand = p.ReadWord();
+                    p.ExpectWord("back");
+                    var handBack = Duration(p, countOptional: false, out var handSeconds);
+                    if (handSeconds is { } back && seconds is { } total && back >= total)
+                        p.Report(hand.Span, $"'hand back' must be shorter than 'shutdown' ({back:0.###} seconds isn't less than {total:0.###}): it's how long before the end there is to give back unfinished work.");
+                    parts.Building.Add(p.Template.Statement($"{Host}.HandBack(builder, $handBack);", ("handBack", handBack)));
+                }
                 p.Expect(TokenKind.Semicolon);
                 return true;
             }

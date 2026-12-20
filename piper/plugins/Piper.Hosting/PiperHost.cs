@@ -60,6 +60,12 @@ public static class PiperHost
         builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = timeout);
 
     /// <summary>
+    /// <c>shutdown 20 seconds hand back 8 seconds;</c>: how long before the time to stop runs out a
+    /// <see cref="Shutdown"/>'s <c>Ending</c> is cancelled (5 seconds without it, or half of <c>shutdown</c> if that's less).
+    /// </summary>
+    public static void HandBack(IHostApplicationBuilder builder, TimeSpan handBack) => Lifecycle(builder.Services).HandBack = handBack;
+
+    /// <summary>
     /// <c>drain 5 seconds;</c>: once asked to stop, it's no longer ready (a server's <c>ready</c> answers 503) but goes
     /// on serving for this long, so whatever routes requests to it (a Kubernetes Service, a load balancer) can catch up;
     /// then its <c>stopping</c> hooks run. The time comes on top of <c>shutdown</c>'s, so .NET's
@@ -88,16 +94,22 @@ public static class PiperHost
     /// parameter is cancelled as the host stops, and the host waits for it to finish (up to <c>shutdown</c>'s time).
     /// If it throws, the host logs it and stops, as .NET's hosted services do, rather than carrying on without it.
     /// </summary>
-    public static void Worker(IHostApplicationBuilder builder, Delegate worker) =>
+    public static void Worker(IHostApplicationBuilder builder, Delegate worker)
+    {
+        Lifecycle(builder.Services);
         builder.Services.AddSingleton<IHostedService>(services => new HandlerWorker(services, worker, null));
+    }
 
     /// <summary>
     /// <c>worker every 1 second (auction: Auctioneer) =&gt; auction.Tick(DateTime.UtcNow);</c>: run as the host starts,
     /// then once each period (a run taking longer than the period skips the ticks it missed), each run with services
     /// from a scope of its own. If a run throws, it's logged, and the next runs as usual.
     /// </summary>
-    public static void Worker(IHostApplicationBuilder builder, TimeSpan every, Delegate worker) =>
+    public static void Worker(IHostApplicationBuilder builder, TimeSpan every, Delegate worker)
+    {
+        Lifecycle(builder.Services);
         builder.Services.AddSingleton<IHostedService>(services => new HandlerWorker(services, worker, every));
+    }
 
     /// <summary>
     /// <c>stopping (jobs: Jobs) =&gt; await jobs.Finish();</c>: run when the host is asked to stop (Ctrl+C, or SIGTERM
@@ -123,6 +135,7 @@ public static class PiperHost
             return settings;
         settings = new LifecycleSettings();
         services.AddSingleton(settings);
+        services.AddSingleton<Shutdown>();
         services.AddSingleton(provider => new PiperLifecycle(provider, provider.GetRequiredService<IHostApplicationLifetime>(), settings));
         services.AddSingleton<IHostedService>(provider => provider.GetRequiredService<PiperLifecycle>());
         return settings;
@@ -174,6 +187,7 @@ public static class PiperHost
         public List<Delegate> Starting { get; } = [];
         public List<Delegate> Stopping { get; } = [];
         public TimeSpan Drain { get; set; }
+        public TimeSpan? HandBack { get; set; }
     }
 
     private sealed class HandlerWorker(IServiceProvider services, Delegate worker, TimeSpan? every) : BackgroundService
