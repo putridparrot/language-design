@@ -1396,13 +1396,48 @@ let store = PiperHost.Provider<IEventStore>(configuration, "Events");
 | `IEventStore` (persisted actors) | `memory` | `sqlite`, `sqlserver`, `postgres` (the data plugin; each with its EF Core package) |
 | `IMessageTransport` (messaging) | `memory` | `rabbitmq` (the rabbitmq plugin); adapters to come for Azure Service Bus, Amazon SQS and Google Pub/Sub |
 | `IActorTransport` (remote actors) | `memory` | `http` (HTTP/2); both come with the remote-actors plugin. `proto` (Proto.Actor's gRPC remoting, the proto-actor plugin) |
+| `IFeatureFlags` (feature flags) | `config` (the section's own values) | to come: a flag service, OpenFeature's providers |
 
 - **Code doesn't depend on this:** an actor, a function or a test takes the service as a value
   (`Shelf.Spawn(store, …)`), so nothing outside a program's startup knows about configuration or dependency injection;
   a server's or host's `provider` clause also registers it, for code that's injected.
 - **Writing one:** register it with `PiperProviders.Register<IEventStore>("name", settings => …, local: false)` from a
   static method your plugin lists in `Providers` (see [Writing a plugin](#writing-a-plugin)); `settings["Key"]`,
-  `settings.Required("Key")` and `settings.RequiredSecret("Key")` read its settings.
+  `settings.Required("Key")` and `settings.RequiredSecret("Key")` read its settings, and `settings.All` lists them.
+
+### Feature flags
+
+Piper.Runtime's `IFeatureFlags` says whether a feature is on, for everyone or for a key (a user, a tenant, an order),
+and which of a flag's variants a key gets. It's a service like the others above, so the flags can come from
+configuration locally and from a flag service in the cloud, with no change to the code.
+
+```json
+"Features": { "dark-mode": true, "new-checkout": 10, "banner": { "blue": 50, "green": 50 } }
+```
+
+```piper
+server Shop {
+    provider flags: IFeatureFlags from "Features";
+    …
+}
+
+if flags.IsOn("new-checkout", user.id) { … }           // on for 10% of users, each always getting the same answer
+match flags.Variant("banner", user.id) { Some("blue") => …, Some(_) => …, None => … }
+```
+
+- **The local provider, `config`,** reads the section's values: `true` or `"on"`, `false` or `"off"`, a share of keys
+  (`10` or `"10%"`), or an object of variants with their shares, each key getting one, or none (off) for the share
+  left over. A key's place is a hash of the flag's name and the key, so its answer is the same on every node and after
+  a restart, and raising a share only adds keys. A flag that isn't set is off; `IsOn(flag)` with no key is on only for
+  a flag on for everyone. A value it can't read, or shares over 100%, stops the program as it starts. It reads the
+  configuration once, so a change takes effect on a restart. `ConfiguredFeatureFlags([("dark-mode", "on")])` makes one
+  in code, for a test.
+- **In a simulation** (a `simulate` test), each flag's answer for each key is one of the run's choices, kept for the
+  rest of the run: so runs try both sides of every flag, and a failing run shrinks towards the configured answers,
+  leaving changed only the flags that cause it. The timeline says which answer each run took
+  (`flag new-checkout for ada: on (configured off)`). A provider of its own does the same through `FeatureFlagRuns`.
+- **In a workflow,** reading a flag is an error (PIP0513), as its answer could change before a replay:
+  `await flow.IsOn(flags, "new-checkout", key)` and `flow.Variant(…)` record it as a step.
 
 ### `telemetry` (OpenTelemetry)
 
@@ -2397,8 +2432,8 @@ consumer Payments(engine: WorkflowEngine) {                                 // a
 - **Checked to replay the same (PIP0513, an error):** a workflow decides only by its input and its steps' results. In
   its `start` block, and anything it calls, these are errors, each saying what to use instead: reading the clock
   (`await flow.Now()` records it), `Task.Delay` and `Thread.Sleep` (`timer`), random numbers
-  (`await flow.Record("roll", () => Random.Shared.Next(6))`), new GUIDs (`await flow.NewGuid()`), background work,
-  threads, timers and blocking, the environment, and I/O (files, the network, EF Core: in an activity). A function the
+  (`await flow.Record("roll", () => Random.Shared.Next(6))`), new GUIDs (`await flow.NewGuid()`; a newtype's `New()` too),
+  [feature flags](#feature-flags) (`await flow.IsOn(flags, "new-checkout", key)`), background work, threads, timers and blocking, the environment, and I/O (files, the network, EF Core: in an activity). A function the
   block calls is followed, and the error says the way there (`reached through Stamp`). What's in an `activity` isn't
   checked, as it runs once and is recorded. The check works for any function marked
   `[Piper.Runtime.PiperDeterministic]`, skipping what's passed to a `[PiperEffects]` parameter.

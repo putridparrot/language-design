@@ -202,6 +202,13 @@ public sealed class WorkflowContext
     /// <summary>A new id, recorded.</summary>
     public Task<Guid> NewGuid() => Record("guid", PiperRouting.NewGuid);
 
+    /// <summary>Whether a feature flag is on for <paramref name="key"/>, recorded, so a replay sees the answer the first run did.</summary>
+    public Task<bool> IsOn(IFeatureFlags flags, string flag, string key) => Record($"flag {flag}", () => flags.IsOn(flag, key));
+
+    /// <summary>Which of a feature flag's variants <paramref name="key"/> gets (None if it's off), recorded.</summary>
+    public async Task<Option<string>> Variant(IFeatureFlags flags, string flag, string key) =>
+        await Record($"flag {flag}", () => flags.Variant(flag, key) is { } variant ? Option<string>.Some(variant) : Option<string>.None);
+
     /// <summary>The step's first event, if the history has it, checked to be what the code asks for now.</summary>
     private HistoryEvent? Recorded(int step, string name, params string[] kinds)
     {

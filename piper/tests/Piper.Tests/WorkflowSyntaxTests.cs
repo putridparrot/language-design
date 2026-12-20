@@ -444,6 +444,27 @@ public class WorkflowSyntaxTests
         Assert.Contains("a new id differs", error.Message);
     }
 
+    [Fact]
+    public void A_feature_flag_read_in_a_workflow_is_an_error_and_one_recorded_isnt()
+    {
+        var program = Shop + """
+            workflow Gated(shop: Shop, flags: Piper.Runtime.IFeatureFlags) {
+                start (order: Order) => string {
+                    let direct = flags.IsOn("fast-ship", order.id);
+                    let recorded = await flow.IsOn(flags, "fast-ship", order.id);
+                    let variant = await flow.Variant(flags, "banner", order.id);
+                    $"{direct} {recorded} {variant}"
+                }
+            }
+
+            fn Main() {}
+            """;
+        var result = Compile(program);
+        var error = Assert.Single(result.Diagnostics, d => d.Code == "PIP0513");
+        Assert.StartsWith("flags.IsOn(\"fast-ship\"", program[error.Span.Start..]);
+        Assert.Contains("a feature flag can change", error.Message);
+    }
+
     [Theory]
     [InlineData("async fn Main() { activity x = Charge(); }", "Charge()", "An activity is a step of a workflow")]
     [InlineData("async fn Main() { timer TimeSpan.FromDays(1); }", "TimeSpan.FromDays(1)", "A timer is a step of a workflow")]

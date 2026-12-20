@@ -199,10 +199,16 @@ public sealed partial class Binder
             "it blocks, rather than awaiting; `await` it",
         (_, "System.Environment", "GetEnvironmentVariable" or "GetEnvironmentVariables") =>
             "the environment can change between runs; read it in an activity, or pass it in",
+        ({ DeclaringType: { } type }, _, "IsOn" or "Variant") when IsFeatureFlags(type) =>
+            "a feature flag can change between a run and its replay; `await flow.IsOn(flags, \"…\", key)` records its answer",
         (_, var type, _) when IsInputOutput(type) =>
             "it does I/O, whose result can differ when it's replayed and whose effects would happen again; put it in an activity (`activity x = …;`)",
         _ => null,
     };
+
+    /// <summary>Piper.Runtime's <c>IFeatureFlags</c>, or a provider of it.</summary>
+    private static bool IsFeatureFlags(Type type) =>
+        type.FullName == "Piper.Runtime.IFeatureFlags" || type.GetInterfaces().Any(i => i.FullName == "Piper.Runtime.IFeatureFlags");
 
     /// <summary>A type whose members read or write outside the program: files, the network, a database, a process.</summary>
     private static bool IsInputOutput(string type) =>

@@ -32,6 +32,9 @@ public sealed class ProviderSettings
     /// <summary>The value of <paramref name="key"/>, or null (None) if it isn't set.</summary>
     public string? this[string key] => _values.TryGetValue(key, out var value) && !string.IsNullOrEmpty(value) ? value : null;
 
+    /// <summary>Every key and its value, for a provider whose settings are a list (feature flags) rather than known keys.</summary>
+    public IEnumerable<KeyValuePair<string, string?>> All => _values;
+
     /// <summary>The value of <paramref name="key"/>, which the provider needs: a <see cref="ProviderException"/> if it isn't set.</summary>
     public string Required(string key) =>
         this[key] ?? throw new ProviderException($"{Section}:{key} isn't set, and the {this["Provider"] ?? "chosen"} provider needs it.");
@@ -59,7 +62,11 @@ public static class PiperProviders
     private static readonly ConcurrentDictionary<Type, ConcurrentDictionary<string, Func<ProviderSettings, object>>> Registered = new();
     private static readonly ConcurrentDictionary<Type, string> Locals = new();
 
-    static PiperProviders() => Register<IEventStore>("memory", _ => new MemoryEventStore(), local: true);
+    static PiperProviders()
+    {
+        Register<IEventStore>("memory", _ => new MemoryEventStore(), local: true);
+        Register<IFeatureFlags>("config", settings => new ConfiguredFeatureFlags(settings), local: true);
+    }
 
     /// <summary>
     /// Makes <paramref name="name"/> a provider of <typeparamref name="T"/>; a <paramref name="local"/> one is used when

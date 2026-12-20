@@ -228,6 +228,9 @@ public sealed class WorkflowsPlugin : IPiperPlugin
                     "Record" => $"recorded {named}",
                     "Now" => "recorded now",
                     "NewGuid" => "recorded guid",
+                    // flow.IsOn(flags, "new-checkout", key): the flag's name is the second argument.
+                    "IsOn" or "Variant" => call.Arguments.Skip(1).FirstOrDefault() is LiteralExpressionSyntax { Value: string flag }
+                        ? $"recorded flag {flag}" : "recorded flag",
                     _ => null,
                 };
             })

@@ -4,6 +4,10 @@
 
 What an existing program may notice:
 
+- New: feature flags, Piper.Runtime's `IFeatureFlags` (`IsOn(flag)`, `IsOn(flag, key)`, `Variant(flag, key)`), with a
+  local provider, `config`, reading them from configuration (`provider flags: IFeatureFlags from "Features";`): on,
+  off, a share of keys, or variants. In a simulation each flag's answer is one of the run's choices; in a workflow
+  reading one is PIP0513, and `flow.IsOn` and `flow.Variant` record it. `ProviderSettings.All` lists a section's settings.
 - New: a newtype of a `Guid` has `New()`, a new time-ordered id (`OrderId.New()`, a version 7 UUID), unless it
   declares its own `New`; the data plugin stores a key of one as it was made. `Guid.CreateVersion7()` is routed
   through Piper.Runtime as `Guid.NewGuid()` is, so in a simulation it's at the simulated time and repeats by seed.
