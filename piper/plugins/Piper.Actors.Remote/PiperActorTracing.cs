@@ -8,8 +8,8 @@ namespace Piper.Actors.Remote;
 /// <see cref="Activity"/> and <see cref="Meter"/>, so whatever collects them (OpenTelemetry, through the telemetry plugin;
 /// Aspire's dashboard; a test's listener) sees one request as one trace: through HTTP, node A, and the actor on node B
 /// it asked. The sender puts its trace context (<c>traceparent</c>, W3C's) in the message's headers, so the messages
-/// themselves don't change; each handler runs in a span that continues it. With nothing listening, a span costs nothing
-/// and no header is sent.
+/// themselves don't change; each tell and ask is sent in a span of its own, which the handler's continues. With nothing
+/// listening, a span costs nothing and no header is sent. Each handler is timed, and each actor's mailbox measured.
 /// </summary>
 public static class PiperActorTracing
 {
@@ -25,15 +25,57 @@ public static class PiperActorTracing
     private static readonly Histogram<double> HandlerTime = Meter.CreateHistogram<double>(
         "piper.actor.handler.duration", "s", "How long an actor's handler took, from taking the message to finishing it.");
 
-    /// <summary>Tells <paramref name="target"/> <paramref name="message"/>, with the trace it's part of.</summary>
-    public static void Send<TMessage>(ActorSystem system, ActorRef target, TMessage message) => system.Send(target, message, Headers());
+    private static readonly UpDownCounter<long> MailboxDepth = Meter.CreateUpDownCounter<long>(
+        "piper.actor.mailbox.depth", "{message}", "Messages waiting in actors' mailboxes on this node, by actor.");
 
     /// <summary>
-    /// Asks <paramref name="target"/>, with the trace it's part of, waiting up to <paramref name="timeout"/>: its answer,
-    /// a <see cref="TimeoutException"/> without one, or a <see cref="DeadLetterException"/> at once if there's no such actor.
+    /// Tells <paramref name="target"/> (an <paramref name="actor"/>) <paramref name="message"/>, in a span of its own (kind
+    /// Producer) that the handler's continues, so a tell that's never handled (lost, or to an actor that's gone) still shows.
     /// </summary>
-    public static Task<TReply> RequestAsync<TMessage, TReply>(ActorSystem system, ActorRef target, TMessage message, TimeSpan timeout) =>
-        system.RequestAsync<TMessage, TReply>(target, message, timeout, Headers());
+    public static void Send<TMessage>(ActorSystem system, ActorRef target, TMessage message, string actor)
+    {
+        using var span = Sending(target, message!, actor, ActivityKind.Producer);
+        system.Send(target, message, Headers());
+    }
+
+    /// <summary>
+    /// Asks <paramref name="target"/> (an <paramref name="actor"/>), waiting up to <paramref name="timeout"/>: its answer,
+    /// a <see cref="TimeoutException"/> without one, or a <see cref="DeadLetterException"/> at once if there's no such actor.
+    /// In a span of its own (kind Client), from asking to the answer, failed if the ask is.
+    /// </summary>
+    public static async Task<TReply> RequestAsync<TMessage, TReply>(ActorSystem system, ActorRef target, TMessage message, TimeSpan timeout, string actor)
+    {
+        using var span = Sending(target, message!, actor, ActivityKind.Client);
+        try
+        {
+            return await system.RequestAsync<TMessage, TReply>(target, message, timeout, Headers());
+        }
+        catch (Exception error) when (span is not null)
+        {
+            span.SetStatus(ActivityStatusCode.Error, error.Message);
+            span.AddException(error);
+            throw;
+        }
+    }
+
+    /// <summary>The span a tell or ask is sent in, <c>Back.Note send</c> or <c>Back.Where ask</c>; null with nothing listening.</summary>
+    private static Activity? Sending(ActorRef target, object message, string actor, ActivityKind kind)
+    {
+        var name = message.GetType().Name;
+        var activity = Source.StartActivity($"{actor}.{name} {(kind == ActivityKind.Producer ? "send" : "ask")}", kind);
+        activity?.SetTag("actor.name", actor);
+        activity?.SetTag("actor.message", name);
+        activity?.SetTag("actor.id", target.Name);
+        activity?.SetTag("actor.node", target.Address);
+        return activity;
+    }
+
+    /// <summary>A message put in, or taken from, an <paramref name="actor"/>'s mailbox: <paramref name="change"/> is 1 or -1.</summary>
+    internal static void Queued(string? actor, int change)
+    {
+        if (actor is not null && MailboxDepth.Enabled)
+            MailboxDepth.Add(change, new KeyValuePair<string, object?>("actor.name", actor));
+    }
 
     /// <summary>The current trace's context, as message headers; null outside a trace (or with nothing listening).</summary>
     private static Dictionary<string, string>? Headers()

@@ -4,6 +4,13 @@
 
 What an existing program may notice:
 
+- New (remote actors plugin): each tell is sent in a span of its own (`Back.Note send`, kind Producer) and each ask
+  in one (`Back.Where ask`, kind Client, failed if the ask fails), which the handler's span now continues: a trace has
+  one more span per message, and a handler's parent is that span rather than the sender's. `piper.actor.mailbox.depth`
+  counts the messages waiting, by actor.
+- New: `PiperTracing.Start("name")` (Piper.Runtime) makes a span of the program's own, and `PiperTracing.StartTrace`
+  one starting a trace of its own, linked to the current span; `telemetry;` exports them (the `Piper.App` source).
+  apps/grid's workers trace each chunk on its own, from its simulation to the coordinator handling its result.
 - Changed (web plugin): a server's `health` and `ready` probes are no longer traced, or counted in ASP.NET Core's
   request metrics (`http.server.request.duration`), with `telemetry;` or any OpenTelemetry setup. Kubernetes calls
   them every few seconds, which buried the requests that matter.

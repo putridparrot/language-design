@@ -278,6 +278,9 @@ public class RemoteActorPluginTests
         };
         meters.SetMeasurementEventCallback<double>((instrument, _, tags, _) =>
             timed.Enqueue($"{instrument.Name} {tags.ToArray().FirstOrDefault(t => t.Key == "actor.name").Value}"));
+        var depths = new System.Collections.Concurrent.ConcurrentDictionary<string, long>();
+        meters.SetMeasurementEventCallback<long>((instrument, change, tags, _) =>
+            depths.AddOrUpdate($"{instrument.Name} {tags.ToArray().FirstOrDefault(t => t.Key == "actor.name").Value}", change, (_, total) => total + change));
         meters.Start();
 
         var result = Compile(Node + """
@@ -329,15 +332,31 @@ public class RemoteActorPluginTests
         var hops = lines[0].Split('|').Select(hop => hop.Split(' ')).ToArray();
         Assert.Equal(3, hops.Length);
         Assert.All(hops, hop => Assert.Equal(hops[0][0], hop[0]));
-        Assert.Equal(hops[0][2], hops[1][1]);
-        Assert.Equal(hops[1][2], hops[2][1]);
 
+        // Each ask is a span of its own (Client) between the asker's and the handler's.
         var ours = spans.Where(s => s.TraceId.ToHexString() == hops[0][0] && s.Source.Name == "Piper.Actors").ToList();
+        var askFront = Assert.Single(ours, s => s.DisplayName == "Front.Where ask");
+        Assert.Equal(System.Diagnostics.ActivityKind.Client, askFront.Kind);
+        Assert.Equal(hops[0][2], askFront.ParentSpanId.ToHexString());
+        Assert.Equal(askFront.SpanId.ToHexString(), hops[1][1]);
+        var askBack = Assert.Single(ours, s => s.DisplayName == "Back.Where ask" && s.Status != System.Diagnostics.ActivityStatusCode.Error);
+        Assert.Equal(hops[1][2], askBack.ParentSpanId.ToHexString());
+        Assert.Equal(askBack.SpanId.ToHexString(), hops[2][1]);
+
         Assert.Contains(ours, s => s.DisplayName == "Front.Where" && s.Kind == System.Diagnostics.ActivityKind.Server && (string?)s.GetTagItem("actor.name") == "Front");
         Assert.Contains(ours, s => s.DisplayName == "Back.Where" && s.Kind == System.Diagnostics.ActivityKind.Server);
-        Assert.Contains(ours, s => s.DisplayName == "Back.Note" && s.Kind == System.Diagnostics.ActivityKind.Consumer);
+        // A tell is sent in a Producer span, which its handler's (Consumer) continues.
+        var send = Assert.Single(ours, s => s.DisplayName == "Back.Note send");
+        Assert.Equal(System.Diagnostics.ActivityKind.Producer, send.Kind);
+        Assert.Equal("back", (string?)send.GetTagItem("actor.id"));
+        Assert.Contains(ours, s => s.DisplayName == "Back.Note" && s.Kind == System.Diagnostics.ActivityKind.Consumer && s.ParentSpanId == send.SpanId);
+        // An ask of an actor that isn't there fails, and its span says so.
+        Assert.Contains(ours, s => s.DisplayName == "Back.Where ask" && s.Status == System.Diagnostics.ActivityStatusCode.Error);
         Assert.Contains("piper.actor.handler.duration Front", timed);
         Assert.Contains("piper.actor.handler.duration Back", timed);
+        // Every message put in a mailbox was taken out.
+        Assert.Equal(0, depths["piper.actor.mailbox.depth Back"]);
+        Assert.Equal(0, depths["piper.actor.mailbox.depth Front"]);
     }
 
     /// <summary>

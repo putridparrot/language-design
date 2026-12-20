@@ -1198,10 +1198,15 @@ finishing it), container publishing, and hosted workers; and of actor clustering
    continuing it, timed as `piper.actor.handler.duration` (Piper.Actors.Remote, on .NET's `Activity` and `Meter`). The
    new `telemetry` plugin's `telemetry;` (in a `server` or `host`) exports traces, metrics and logs over OTLP;
    apps/stock and apps/grid use it, and a request to stock is one trace through HTTP, the warehouse and the product.
-   Still to come:
-   - mailbox depth, and spans for sends too (Producer and Client), so a tell that's
-     lost still shows;
-   - a grid chunk as a trace of its own, from the coordinator lending it to the worker's result, with links between them;
+   Since done too, so nothing here is still to come:
+   - ~~mailbox depth, and spans for sends too (Producer and Client)~~, done: each tell is sent in a Producer span
+     (`Back.Note send`) and each ask in a Client span (`Back.Where ask`, failed if the ask is), which the handler's
+     continues, so a tell never handled still shows; `piper.actor.mailbox.depth` counts the messages waiting, by actor;
+   - ~~a grid chunk as a trace of its own~~, done: a program's own spans come from Piper.Runtime's `PiperTracing`
+     (the `Piper.App` source, which `telemetry;` exports), and `PiperTracing.StartTrace` begins a trace of its own,
+     linked to the current span. Each grid chunk is one, from the worker's simulation to the coordinator handling its
+     result. Not linked to its lending: the coordinator's answer to `Take` doesn't carry its trace, and the worker's
+     ask is between polls, in no span of its own. That needs a reply's headers given back to the asker;
    - ~~leaving health probes (`/healthz`, `/ready`) out of the traces~~, done: a server's `health` and `ready`
      endpoints mark their requests' spans not recorded, and leave ASP.NET Core's request metrics, so it works with any
      OpenTelemetry setup, not only `telemetry;`'s;

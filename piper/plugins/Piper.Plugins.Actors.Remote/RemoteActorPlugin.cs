@@ -193,7 +193,7 @@ public sealed class RemoteActorPlugin : IPiperPlugin
                     """);
                 methods.Add($$"""
                     fn {{hole[handler.Name]}}({{hole[handler.Parameters]}}: unit) {
-                        {{Tracing}}.Send<{{message}}>(this.__system, this.__ref, {{message}}.{{handler.Name.Text}}{{arguments}});
+                        {{Tracing}}.Send<{{message}}>(this.__system, this.__ref, {{message}}.{{handler.Name.Text}}{{arguments}}, "{{actor}}");
                     }
                     """);
             }
@@ -217,7 +217,7 @@ public sealed class RemoteActorPlugin : IPiperPlugin
                 methods.Add($$"""
                     async fn {{hole[handler.Name]}}({{hole[handler.Parameters]}}: unit) => {{Tasks}}.Task<{{hole[handler.Result]}}> {
                         await {{Tracing}}.RequestAsync<{{message}}, {{hole[handler.Result]}}>(
-                            this.__system, this.__ref, {{message}}.{{handler.Name.Text}}{{arguments}}, this.__timeout)
+                            this.__system, this.__ref, {{message}}.{{handler.Name.Text}}{{arguments}}, this.__timeout, "{{actor}}")
                     }
                     """);
             }
@@ -246,7 +246,7 @@ public sealed class RemoteActorPlugin : IPiperPlugin
                     {{hole[declaration.State]}};
                     {{eventSetup}}
                     {{setup}}
-                    {{actor}}(system, system.Spawn<{{message}}>(name, {{receive}}), System.TimeSpan.FromSeconds(10))
+                    {{actor}}(system, system.Spawn<{{message}}>(name, {{receive}}, "{{actor}}"), System.TimeSpan.FromSeconds(10))
                 }
 
                 /// The actor called `name` on the node at `address` (host:port), which may be this one.

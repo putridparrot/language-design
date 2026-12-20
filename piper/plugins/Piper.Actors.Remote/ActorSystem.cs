@@ -148,16 +148,17 @@ public sealed class ActorSystem : IAsyncDisposable
     /// <summary>
     /// Starts an actor here called <paramref name="name"/>, which other nodes reach as <c>Address/name</c>, taking
     /// <typeparamref name="TMessage"/>s: <paramref name="receive"/> handles each, one at a time, after <see cref="Started"/>.
+    /// <paramref name="actor"/>, the kind of actor it is (<c>Product</c>), names its mailbox in the depth it's measured by.
     /// </summary>
-    public ActorRef Spawn<TMessage>(string name, Func<ActorContext, Task> receive)
+    public ActorRef Spawn<TMessage>(string name, Func<ActorContext, Task> receive, string? actor = null)
     {
         var self = new ActorRef(Address, name);
-        var actor = new LocalActor(this, self, bytes => JsonSerializer.Deserialize<TMessage>(bytes.Span, Json)!, receive);
+        var local = new LocalActor(this, self, bytes => JsonSerializer.Deserialize<TMessage>(bytes.Span, Json)!, receive, actor);
         if (Volatile.Read(ref _stopped) != 0)
             throw new InvalidOperationException($"The node at {Address} has stopped.");
-        if (!_actors.TryAdd(name, actor))
+        if (!_actors.TryAdd(name, local))
             throw new InvalidOperationException($"There's already an actor called '{name}' at {Address}.");
-        actor.Start();
+        local.Start();
         return self;
     }
 
@@ -447,7 +448,7 @@ public sealed class ActorSystem : IAsyncDisposable
     }
 
     /// <summary>An actor hosted on this node: its mailbox, and the loop handling what's in it one message at a time.</summary>
-    internal sealed class LocalActor(ActorSystem system, ActorRef self, Func<ReadOnlyMemory<byte>, object> read, Func<ActorContext, Task> receive)
+    internal sealed class LocalActor(ActorSystem system, ActorRef self, Func<ReadOnlyMemory<byte>, object> read, Func<ActorContext, Task> receive, string? kind = null)
     {
         private readonly Channel<Envelope> _mailbox = Channel.CreateUnbounded<Envelope>(new UnboundedChannelOptions { SingleReader = true });
         private volatile bool _stopped;
@@ -462,7 +463,13 @@ public sealed class ActorSystem : IAsyncDisposable
         public void Start() => Completion = system.Runtime.Start(RunAsync);
 
         /// <summary>Puts a message in the mailbox: false if the actor has stopped.</summary>
-        public bool Post(Envelope envelope) => !_stopped && _mailbox.Writer.TryWrite(envelope);
+        public bool Post(Envelope envelope)
+        {
+            if (_stopped || !_mailbox.Writer.TryWrite(envelope))
+                return false;
+            PiperActorTracing.Queued(kind, 1);
+            return true;
+        }
 
         public void Stop()
         {
@@ -479,6 +486,7 @@ public sealed class ActorSystem : IAsyncDisposable
             {
                 while (_mailbox.Reader.TryRead(out var envelope))
                 {
+                    PiperActorTracing.Queued(kind, -1);
                     // Stopped while these waited: asks among them fail rather than wait for ever.
                     if (_stopped)
                         envelope.Reply?.DeadLetter();

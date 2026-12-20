@@ -103,6 +103,11 @@ async fn Work(system: ActorSystem, coordinator: string, worker: string, stop: Ca
         try {
             match await jobs.Take(worker) {
                 Work(chunk) => {
+                    // Each chunk is a trace of its own: worked out here, and its result handled by the coordinator.
+                    using let span = PiperTracing.StartTrace($"Chunk {chunk.job}/{chunk.id}");
+                    span?.SetTag("grid.job", chunk.job);
+                    span?.SetTag("grid.chunk", chunk.id);
+                    span?.SetTag("grid.worker", worker);
                     let clock = Stopwatch.StartNew();
                     let simulation = Task.Run(() => Simulate(chunk.scenarios, chunk.seed));
                     await Task.WhenAny(simulation, Task.Delay(Timeout.Infinite, ending));

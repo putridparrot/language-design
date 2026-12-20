@@ -1382,11 +1382,13 @@ server StockServer(shards: Shards, url: string) {
   Then open http://localhost:18888. The dashboard prints a sign-in token in its own log.
 - **What's in it:**
   - Traces: ASP.NET Core's requests (`POST /stock/{sku}/receive`, with the route and status), HttpClient's calls, and
-    Piper's own sources (`Piper.*`): [remote actors' handlers](#actor-across-processes-and-machines), each continuing
+    Piper's own sources (`Piper.*`): the program's own spans (`PiperTracing.Start("Price")`, or
+    `PiperTracing.StartTrace("Chunk 3/7")` for a unit of work that's a trace of its own, linked to the span it began
+    in), and [remote actors' sends and handlers](#actor-across-processes-and-machines), each continuing
     the trace that sent it. So one request is one trace, through HTTP, node A, and the actor on node B. Not the
     `health` and `ready` probes, which Kubernetes calls every few seconds.
   - Metrics: ASP.NET Core's, Kestrel's, HttpClient's, .NET's runtime (memory, GC, threads) and Piper's
-    (`piper.actor.handler.duration`).
+    (`piper.actor.handler.duration`, `piper.actor.mailbox.depth`).
   - Logs: whatever is written through `ILogger`, each line with its trace.
 - **Needs ASP.NET Core:** the instrumentation does, so a `host` with `telemetry` runs on the aspnet runtime, as a
   server does. [apps/stock](../apps/stock/README.md) and [apps/grid](../apps/grid/README.md) use it.
@@ -2009,11 +2011,13 @@ What's different from in-process actors:
   needs, a reply of another type, or a field the other side reads that's gone is an error, unless you build with
   `--accept-breaking`. A new handler, or a new optional value, is compatible.
   [apps/stock](../apps/stock/actors/Product.shape.json) and apps/grid record theirs.
-- **Traced:** a message sent within a trace (an HTTP request's, or another handler's) carries its trace context
-  (`traceparent`) in the message's headers, so the message itself doesn't change. Each handler runs in a span
-  continuing that trace: `Product.Receive`, kind Server for an ask and Consumer for a tell, tagged with the actor, the
-  message and the node, and marked failed if it throws. So one request is one trace across nodes. Each handler's time
-  is the `piper.actor.handler.duration` metric. This uses .NET's own `Activity` and `Meter` (the `Piper.Actors`
+- **Traced:** each tell is sent in a span of its own (`Product.Receive send`, kind Producer), and each ask
+  (`Product.Level ask`, kind Client, from asking to the answer, and failed if the ask fails or times out). The message
+  carries that span's trace context (`traceparent`) in its headers, so the message itself doesn't change. Each handler
+  runs in a span continuing it: `Product.Receive`, kind Server for an ask and Consumer for a tell, tagged with the
+  actor, the message and the node, and marked failed if it throws. So one request is one trace across nodes, and a
+  tell that's never handled still shows. Each handler's time is the `piper.actor.handler.duration` metric, and the
+  messages waiting in each kind of actor's mailboxes on a node `piper.actor.mailbox.depth`. This uses .NET's own `Activity` and `Meter` (the `Piper.Actors`
   source), so it costs nothing unless something listens, such as the [telemetry plugin](#telemetry-opentelemetry), or
   a test's `ActivityListener`.
 
