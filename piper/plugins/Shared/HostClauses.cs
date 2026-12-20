@@ -99,11 +99,12 @@ internal static class HostClauses
         ["consume"] = "Runs a `consumer` for as long as it runs, on the `bus`: `consume Billing(db);`, with the consumer's arguments. Stopped as it stops.",
         ["workflows"] = "Runs durable workflows over an event store for as long as it runs: `workflows Fulfil(shop), Returns(shop) from store;` registers each (with its dependencies) on a `WorkflowEngine`, registered for handlers to start them (`Fulfil.Start(engine, id, …)`), resumes the unfinished as it starts, and stops them as it stops. Needs the workflows plugin.",
         ["database"] = "A `database` declaration's class, on the database the configuration chooses, registered as a scoped service (one per request): `database TrackerDb from \"Database\";` reads Database:Provider (sqlite, the local one, if unset; sqlserver; postgres) and Database:Connection. `database db: TrackerDb from \"Database\";` also names `db`, a function making one, for the clauses after: `relay DatabaseOutbox.Store(db);`. `migrate` at the end (`database TrackerDb from \"Database\" migrate;`) applies its waiting migrations as the program starts. Needs the data plugin, and the provider's EF Core package.",
+        ["projections"] = "Runs projections for as long as it runs: `projections StockLevels, LowStock from store into views;` catches each up with the store's events every second (`every 5 seconds`), into the database `views` makes (a function, as `database views: StockViews from \"Database\";` names), one node at a time. Stopped as it stops. Needs the data plugin.",
         ["relay"] ="Sends an outbox's saved messages on the `bus` for as long as it runs: `relay DatabaseOutbox.Store(() => Shop(options));`. Stopped as it stops.",
     };
 
     /// <summary>The shared clauses' words, for a message listing what may be written.</summary>
-    public const string Listed = "'config', 'sources', 'provider', 'database', 'services', 'singleton', 'scoped', 'transient', 'configure', 'logging', 'telemetry', 'hosted', 'worker', 'starting', 'drain', 'stopping', 'shutdown', 'bus', 'consume', 'relay' or 'workflows'";
+    public const string Listed = "'config', 'sources', 'provider', 'database', 'services', 'singleton', 'scoped', 'transient', 'configure', 'logging', 'telemetry', 'hosted', 'worker', 'starting', 'drain', 'stopping', 'shutdown', 'bus', 'consume', 'relay', 'workflows' or 'projections'";
 
     private const string Messaging = "Piper.Messaging";
 
@@ -414,6 +415,40 @@ internal static class HostClauses
                     $"{Host}.Worker(builder, async (stopping: System.Threading.CancellationToken) => await $engine.RunUntil(stopping));",
                     ("engine", engine)));
                 parts.Hosted++;
+                return true;
+            }
+
+            case "projections":
+            {
+                // `projections StockLevels, LowStock from store into views [every 5 seconds];`: each projection run while
+                // it runs, catching up with the store's events, into the database `views` makes, one node at a time.
+                p.ReadWord();
+                var projections = new List<Token> { p.Expect(TokenKind.Identifier) };
+                while (p.Current.Kind == TokenKind.Comma)
+                {
+                    p.NextToken();
+                    projections.Add(p.Expect(TokenKind.Identifier));
+                }
+                p.ExpectWord("from");
+                var store = p.ParseExpression();
+                p.ExpectWord("into");
+                var open = p.ParseExpression();
+                ExpressionSyntax? every = null;
+                if (p.AtWord("every"))
+                {
+                    p.ReadWord();
+                    every = Duration(p, countOptional: true);
+                }
+                p.Expect(TokenKind.Semicolon);
+                foreach (var projection in projections)
+                {
+                    parts.Building.Add(every is null
+                        ? p.Template.Statement($"{Host}.Worker(builder, async (stopping: System.Threading.CancellationToken) => await $projection.Run($store, $open, stopping));",
+                            ("projection", projection), ("store", store), ("open", open))
+                        : p.Template.Statement($"{Host}.Worker(builder, async (stopping: System.Threading.CancellationToken) => await $projection.Run($store, $open, stopping, Some($every)));",
+                            ("projection", projection), ("store", store), ("open", open), ("every", every)));
+                    parts.Hosted++;
+                }
                 return true;
             }
 

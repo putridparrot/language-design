@@ -148,11 +148,11 @@ internal static class ProjectionSyntax
         return p.Template.Declarations($$"""
             /// The projection {{name.Text}}: {{actor.Text}}'s events, applied to {{database.Text}}'s {{string.Join(", ", tables.Select(t => t.Text))}}.
             class {{holes[name]}} {
-                /// The runner: Piper.Data's PiperProjection.
-                static fn Projection() => Piper.Data.PiperProjection<{{type}}, {{view}}> =
+                /// The runner: Piper.Data's PiperProjection, looking for new events `every` so often (a second without it).
+                static fn Projection(every: System.TimeSpan? = None) => Piper.Data.PiperProjection<{{type}}, {{view}}> =
                     Piper.Data.PiperProjection<{{type}}, {{view}}>("{{name.Text}}", {{version}}, "{{actor.Text}}", {{type}}.Format(),
                         (db: {{view}}, key: string, e: {{type}}) => Apply(db, key, e),
-                        (db: {{view}}) => Clear(db));
+                        (db: {{view}}) => Clear(db), Piper.Data.ProjectionOptions(every));
 
                 /// Applies every event saved so far that isn't applied yet, each database made by `open`; how many.
                 static fn CatchUp(store: Piper.Runtime.IEventStore, open: () => {{view}}) => {{tasks}}.Task<int> =
@@ -161,9 +161,9 @@ internal static class ProjectionSyntax
                 /// Whether the view has caught up with the events since it was made, or last rebuilt.
                 static fn IsCaughtUp(db: {{view}}) => {{tasks}}.Task<bool> = Projection().IsCaughtUpAsync(db);
 
-                /// Runs the projection until `stop`, catching up every second while this runner holds its lease.
-                static fn Run(store: Piper.Runtime.IEventStore, open: () => {{view}}, stop: System.Threading.CancellationToken) => {{tasks}}.Task =
-                    Projection().RunAsync(store, open, stop);
+                /// Runs the projection until `stop`, catching up every second (or `every`) while this runner holds its lease.
+                static fn Run(store: Piper.Runtime.IEventStore, open: () => {{view}}, stop: System.Threading.CancellationToken, every: System.TimeSpan? = None) => {{tasks}}.Task =
+                    Projection(every).RunAsync(store, open, stop);
 
                 /// Empties the view's tables, for a rebuild.
                 static async fn Clear(db: {{view}}) {

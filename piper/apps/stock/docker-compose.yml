@@ -17,6 +17,8 @@ x-node: &node
     # How the nodes find each other: leases in the same database, so none lists the others.
     Cluster__Provider: postgres
     Cluster__Connection: Host=stock-db;Database=stock;Username=stock;Password=stock
+    Views__Provider: postgres
+    Views__Connection: Host=stock-db;Database=stock;Username=stock;Password=stock
   build:
     context: ../..
     dockerfile: apps/stock/Dockerfile

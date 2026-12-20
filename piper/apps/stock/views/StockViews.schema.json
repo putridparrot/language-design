@@ -1,0 +1,28 @@
+{
+  "name": "StockViews",
+  "tables": {
+    "Levels": {
+      "entity": "Stocked",
+      "key": [
+        "sku"
+      ],
+      "columns": {
+        "sku": {
+          "type": "string",
+          "stored": "string"
+        },
+        "onHand": {
+          "type": "int",
+          "stored": "int"
+        },
+        "reserved": {
+          "type": "int",
+          "stored": "int"
+        }
+      }
+    }
+  },
+  "piper": [
+    "projections"
+  ]
+}

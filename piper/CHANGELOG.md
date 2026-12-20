@@ -11,6 +11,9 @@ What an existing program may notice:
   into Views(Levels) { on Received(quantity) { … } ignore Released; }`) makes one, checked: every event handled or
   ignored, only its own tables used, and nothing a rebuild would do differently (PIP0513, now also for a function
   marked `[PiperProjected]`). A persisted actor's event type gains `KeyOf(text)`, its identity from a stream's name.
+  A server's or host's `projections StockLevels from store into views [every 5 seconds];` runs them. apps/stock keeps
+  its products' levels in a view (`GET /low?below=10`); its `StockServer` takes the event store and the view's
+  database, configured by `Views:Provider` and `Views:Connection` (a SQLite file if they're not set).
 - Changed (actor plugins): a persisted actor's event format is `{Actor}Event.Format()` (Piper.Runtime's
   `PiperEventFormat`), so an `upgrade` is written outside `Spawn` and can no longer use the actor's parameters.
   `DatabaseEventStore` stamps events with the runtime's clock (simulated in a simulation).

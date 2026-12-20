@@ -41,10 +41,11 @@ async fn Serve(options: Options) => Task<int> {
         Some(list) => StaticClusterMembership(list.Split(',')),
         None => PiperHost.Provider<IClusterMembership>(configuration, "Cluster"),
     };
-    let node = await StartNode(options.host, options.port, membership, PiperHost.Provider<IEventStore>(configuration, "Events"));
+    let store = PiperHost.Provider<IEventStore>(configuration, "Events");
+    let node = await StartNode(options.host, options.port, membership, store);
     let local = options.host == "127.0.0.1" || options.host == "localhost";
     let url = if local { $"http://127.0.0.1:{options.http}" } else { $"http://*:{options.http}" };
-    let app = StockServer(Shards(node), url);
+    let app = StockServer(Shards(node), url, store, OpenViews(configuration));
     PrintLine($"Node {node.Address}, one of {node.Cluster.Members.Count} up, HTTP on {url}");
     await app.RunAsync();
     // Leaves the cluster first, handing its products to the others.
@@ -63,6 +64,8 @@ async fn Load(options: Options, urls: List<string>) => Task<int> {
 /// (`Events:Provider` and its settings: `Events__Provider=postgres`, `Events__Connection=…`; or `sqlite`, `sqlserver`;
 /// in memory if it says nothing), which every node must share, as products move between them; and, without
 /// --nodes, how the nodes find each other (`Cluster:Provider`: `postgres`, `sqlite` or `sqlserver`, with `Cluster__Connection`,
-/// each node holding a lease in a database they share, as deployed; or `static`, with `Cluster__Members`, the seed nodes).
+/// each node holding a lease in a database they share, as deployed; or `static`, with `Cluster__Members`, the seed nodes);
+/// and where the view of the products' levels is kept (`Views:Provider` and `Views:Connection`; stock-views.db, a SQLite
+/// file, if it says nothing).
 fn Configuration() => IConfiguration =
     ConfigurationBuilder().AddJsonFile("appsettings.json", true).AddEnvironmentVariables().Build();

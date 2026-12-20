@@ -122,6 +122,13 @@ spec:
                 secretKeyRef:
                   name: stock-db
                   key: connection
+            - name: Views__Provider
+              value: postgres
+            - name: Views__Connection
+              valueFrom:
+                secretKeyRef:
+                  name: stock-db
+                  key: connection
           ports:
             - name: http
               containerPort: 8080

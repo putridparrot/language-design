@@ -23,6 +23,9 @@ deploy Stock to "k8s/stock.yaml" {
         env Events__Connection = secret "stock-db" "connection";
         env Cluster__Provider = "postgres";
         env Cluster__Connection = secret "stock-db" "connection";
+        // And the view of the products' levels (GET /low), kept by whichever pod holds its projection's lease.
+        env Views__Provider = "postgres";
+        env Views__Connection = secret "stock-db" "connection";
         // The server's drain and shutdown need 20 seconds; the rest is time to leave the cluster once it has stopped,
         // handing its products to the others, before Kubernetes kills it.
         stopping 30 seconds;

@@ -1,0 +1,52 @@
+// The read side: every product's level as a table, kept from the products' events by a projection, so a question
+// across products (which are running low?) is a query rather than a message to each product's actor.
+namespace StockApp;
+
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
+
+/// A product's level as the view keeps it, a little behind its actor (by up to a second, the projection's pace).
+record Stocked(sku: string, onHand: int, reserved: int);
+
+/// The view's database: `Views:Provider` and `Views:Connection` in configuration, PostgreSQL deployed (the one the
+/// nodes share) and a SQLite file locally. `projections;` keeps where each projection has read to, and the lease that
+/// lets one node at a time run it.
+database StockViews {
+    table Levels: Stocked key sku;
+    projections;
+}
+
+/// Each product's level, from its Received and Reserved events. Every node runs it (StockServer's `projections`
+/// clause), but only the one holding its lease applies events, so each is applied once.
+projection StockLevels from Product into StockViews(Levels) {
+    on Received(quantity) { await Change(db, key, quantity, 0); }
+    on Reserved(quantity) { await Change(db, key, -quantity, quantity); }
+}
+
+async fn Change(db: StockViews, sku: string, onHand: int, reserved: int) {
+    let found = await db.Levels.Where(l => l.sku == sku).FirstOrDefaultAsync();
+    if found is Some(level) {
+        db.Entry(level).CurrentValues.SetValues(Stocked(sku, level.onHand + onHand, level.reserved + reserved));
+    } else {
+        db.Levels.Add(Stocked(sku, onHand, reserved));
+    }
+}
+
+/// The products with fewer than `below` on hand, fewest first: what `GET /low?below=10` shows.
+async fn Low(db: StockViews, below: int) => Task<List<Stocked>> =
+    await db.Levels.Where(l => l.onHand < below).OrderBy(l => l.onHand).ThenBy(l => l.sku).ToListAsync();
+
+/// A function making the view's database, as `Views` in `configuration` says, its tables made if they aren't there.
+fn OpenViews(configuration: Microsoft.Extensions.Configuration.IConfiguration) => () => StockViews {
+    let settings = Piper.Hosting.PiperHost.Settings(configuration, "Views");
+    let open = if settings["Provider"] is None && settings["Connection"] is None {
+        Piper.Data.PiperDatabase.Factory<StockViews>("sqlite", "Data Source=stock-views.db")
+    } else {
+        Piper.Data.PiperDatabase.Factory<StockViews>(settings)
+    };
+    using let db = open();
+    db.Database.EnsureCreated();
+    open
+}

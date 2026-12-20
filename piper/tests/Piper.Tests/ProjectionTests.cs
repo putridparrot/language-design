@@ -25,6 +25,20 @@ public class ProjectionTests
         return (plugins, references);
     });
 
+    private static readonly Lazy<(ImmutableArray<IPiperPlugin> Plugins, ProgramReferences References)> WithHosting = new(() =>
+    {
+        var (plugins, errors) = PluginLoader.Load(PluginsDirectory(),
+            ["Piper.Plugins.Data/bin/plugin/Piper.Plugins.Data.dll", "Piper.Plugins.Actors/bin/plugin/Piper.Plugins.Actors.dll",
+             "Piper.Plugins.Hosting/bin/plugin/Piper.Plugins.Hosting.dll"]);
+        Assert.Empty(errors);
+        var packages = plugins.SelectMany(p => p.Packages).ToDictionary(p => p.Key, p => p.Value);
+        packages["Microsoft.EntityFrameworkCore.Sqlite"] = "10.0.14";
+        var (references, referenceErrors) = ProgramReferences.Resolve(
+            Path.Combine(Path.GetTempPath(), "piper-data-tests"), packages, [], [.. plugins.SelectMany(PluginLoader.References)]);
+        Assert.Empty(referenceErrors);
+        return (plugins, references);
+    });
+
     private static string PluginsDirectory([CallerFilePath] string thisFile = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(thisFile)!, "..", "..", "plugins"));
 
@@ -113,13 +127,14 @@ public class ProjectionTests
         }
         """;
 
-    private static string Run(string main, string program = Stock)
+    private static string Run(string main, string program = Stock, bool hosting = false)
     {
         var path = Path.Combine(Path.GetTempPath(), $"piper-projection-{Guid.NewGuid():N}.db");
+        var (plugins, references) = hosting ? WithHosting.Value : Plugins.Value;
         try
         {
             var result = Compilation.Compile([new SourceText(program + main.Replace("$PATH", path.Replace("\\", "/")), "main.piper")],
-                new CompilationOptions { Plugins = Plugins.Value.Plugins, References = Plugins.Value.References });
+                new CompilationOptions { Plugins = plugins, References = references });
             Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
             var run = Runner.Run(result.Files, references: result.References);
             Assert.True(run.Success, string.Join("\n", run.Errors));
@@ -244,6 +259,13 @@ public class ProjectionTests
 
         """;
 
+    private const string Hosted = """
+        using Microsoft.Extensions.Configuration;
+        using Microsoft.Extensions.DependencyInjection;
+        using Microsoft.Extensions.Hosting;
+
+        """ + Declared;
+
     [Fact]
     public void A_projection_declaration_keeps_its_view()
     {
@@ -274,6 +296,53 @@ public class ProjectionTests
             }
             """, Declared);
         Assert.Equal("False 4 True\ncoffee 3, tea 6\ntea 10.0\n", output);
+    }
+
+    /// <summary>A host's `projections` clause runs each projection while it runs, into the database its clause makes.</summary>
+    [Fact]
+    public void A_host_runs_its_projections()
+    {
+        var output = Run("""
+            projection StockLevels from Product into Views(Levels) {
+                on Received(quantity) { await Change(db, key, quantity); }
+                on Sold(quantity, _) { await Change(db, key, -quantity); }
+                ignore Counted;
+            }
+
+            fn Settings(configuration: IConfigurationBuilder) => IConfigurationBuilder =
+                configuration.AddJsonStream(System.IO.MemoryStream(System.Text.Encoding.UTF8.GetBytes(
+                    "{ \"Database\": { \"Provider\": \"sqlite\", \"Connection\": \"Data Source=$PATH;Pooling=False\" } }")));
+
+            host Node {
+                logging off;
+                sources (configuration: IConfigurationBuilder) => Settings(configuration);
+                provider store: IEventStore from "Events";
+                database views: Views from "Database";
+                projections StockLevels from store into views every 20 milliseconds;
+            }
+
+            async fn Main() {
+                let options = DbContextOptionsBuilder<Views>().UseSqlite("Data Source=$PATH;Pooling=False").Options;
+                fn Open() => Views = Views(options);
+                {
+                    using let db = Open();
+                    db.Database.EnsureCreated();
+                }
+                let node = Node();
+                await node.StartAsync();
+                let tea = Product.Spawn(node.Services.GetRequiredService<IEventStore>(), Sku("tea"));
+                await tea.Receive(10);
+                await tea.Sell(3);
+                mut waited = 0;
+                while Levels(Open) != "tea 7" && waited < 250 {
+                    await Task.Delay(20);
+                    waited += 1;
+                }
+                await node.StopAsync();
+                PrintLine(Levels(Open));
+            }
+            """, Hosted, hosting: true);
+        Assert.Equal("tea 7\n", output);
     }
 
     [Fact]

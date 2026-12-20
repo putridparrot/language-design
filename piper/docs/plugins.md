@@ -970,6 +970,7 @@ server TrackerServer(settings: Settings, clock: Clock) {
     bus from "Messaging";                           // messaging: a bus over the configured transport, then
     consume Billing(settings);                      // consumers and outbox relays for the app's life
     relay DatabaseOutbox.Store(() => Db(settings));
+    projections StockLevels from store into views;  // projections run, with the data plugin (below)
     shutdown 30 seconds;
 }
 
@@ -999,6 +1000,11 @@ async fn Main() => Task = await TrackerServer(Load(), SystemClock()).RunAsync();
   connection or a missing package stops the app as it starts, saying which. `migrate` at the end
   (`database db: TrackerDb from "Database" migrate;`) applies the database's waiting
   [migrations](#migrations-a-databases-shape-and-the-sql-that-changes-it) as the app starts. A `host` has it too; it
+  needs the data plugin.
+- **`projections`:** `projections StockLevels, LowStock from store into views;` runs each
+  [projection](#projections-the-read-side) while the app runs, reading `store`'s events (an `IEventStore`) into the
+  database `views` makes (a function, as `database views: Views from "Views";` names one), every second or
+  `every 5 seconds`. Every node runs it, and one at a time applies events, through its lease. A `host` has it too; it
   needs the data plugin.
 - **`sources`:** `sources (configuration: IConfigurationBuilder) => configuration.AddAzureKeyVault(…);` adds where
   configuration comes from beyond appsettings.json and the environment, from any provider (a key vault, a cloud's
@@ -2049,8 +2055,14 @@ projection StockLevels from Shelf into Views(Levels) version 1 {
     ignore Counted;
 }
 
+host Node {                                                   // or a server
+    provider store: IEventStore from "Events";
+    database views: Views from "Views";
+    projections StockLevels from store into views;            // run while it runs: every second, or `every 5 seconds`
+}
+
 await StockLevels.CatchUp(store, () => Views(options));       // everything saved so far: for a test
-await StockLevels.Run(store, () => Views(options), stop);     // every second, until stopped
+await StockLevels.Run(store, () => Views(options), stop);     // what the clause runs, until stopped
 let ready = await StockLevels.IsCaughtUp(views);              // since it was made, or last rebuilt
 
 let low = await views.Levels.Where(l => l.onHand < 10).ToListAsync();   // read like any table
@@ -2067,6 +2079,10 @@ let low = await views.Levels.Where(l => l.onHand < 10).ToListAsync();   // read 
     empties those and makes them again, and any other would keep what was done to it;
   - a handler can't read the clock, random numbers, new ids or flags, wait, start other work, or do I/O beyond its
     database (PIP0513, followed through what it calls): a rebuild applies every event again, and must do the same.
+- **Running:** a server's or host's `projections A, B from store into views [every <duration>];` runs each
+  projection while it runs, `store` an `IEventStore` and `views` a function making the database (as the `provider`
+  and `database` clauses' names are). [apps/stock](../apps/stock/views/views.piper) keeps its products' levels this
+  way, for `GET /low`.
 - **Made of:** a class with `CatchUp`, `IsCaughtUp`, `Run` and `Projection()`, Piper.Data's `PiperProjection`
   (`ProjectionOptions` for how often and how far back it looks, and its lease). The rest of this is the runtime's.
 - **Exactly once, in order for each actor:** a batch's changes to the view and how many of each stream's events are

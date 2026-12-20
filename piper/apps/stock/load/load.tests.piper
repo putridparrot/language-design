@@ -10,15 +10,25 @@ using Piper.Actors.Remote;
 using Piper.Runtime;
 
 /// Three nodes in real time (PiperCluster), as the load runs real HTTP servers and clients against them.
-async fn StartRealCluster() => Task<(PiperCluster, List<Shards>)> {
-    let store = MemoryEventStore();
+async fn StartRealCluster(store: IEventStore) => Task<(PiperCluster, List<Shards>)> {
     let cluster = await PiperCluster.StartAsync(3, node => { Host(node, store); });
     (cluster, [...cluster.Nodes.Select(node => Shards(node))])
 }
 
+/// The view's database, shared by the three servers as a deployed one is: a SQLite file of its own for each run.
+fn TestViews() => () => StockViews {
+    let path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"stock-views-{System.Guid.NewGuid():N}.db");
+    let open = Piper.Data.PiperDatabase.Factory<StockViews>("sqlite", $"Data Source={path};Pooling=False");
+    using let db = open();
+    db.Database.EnsureCreated();
+    open
+}
+
 async test "the load run through every node's API reserves each unit exactly once" {
-    let (nodes, cluster) = await StartRealCluster();
-    let apps = cluster.Select(shards => StockServer(shards, "http://127.0.0.1:0")).ToList();
+    let store = MemoryEventStore();
+    let views = TestViews();
+    let (nodes, cluster) = await StartRealCluster(store);
+    let apps = cluster.Select(shards => StockServer(shards, "http://127.0.0.1:0", store, views)).ToList();
     for app in apps { await app.StartAsync(); }
     let urls: List<string> = [...apps.Select(app => app.Urls.First())];
 
@@ -38,6 +48,15 @@ async test "the load run through every node's API reserves each unit exactly onc
         AssertEqual("Healthy", await http.GetStringAsync($"{url}/healthz"));
         AssertEqual("Healthy", await http.GetStringAsync($"{url}/ready"));
     }
+
+    // The view catches up with the reservations (a projection run by whichever server holds its lease): gear is out.
+    mut low = "";
+    for _ in Enumerable.Range(0, 100) {
+        low = await http.GetStringAsync($"{urls[1]}/low?below=1");
+        if low.Contains("\"onHand\":0") { break; }
+        await Task.Delay(50);
+    }
+    Assert(low.Contains("{\"sku\":\"gear\",\"onHand\":0,\"reserved\":40}"), low);
 
     for app in apps { await app.StopAsync(); }
     await nodes.StopAsync();

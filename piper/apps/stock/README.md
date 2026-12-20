@@ -38,6 +38,11 @@ it, with no locks and no database transaction.
   products over first; one that crashes is found down, and its products start elsewhere. While the nodes disagree (a
   split network), two may each start a product; the store refuses the second writer, which stops, so a count is never
   written twice.
+- **The view** ([views/views.piper](views/views.piper)): every product's level as a table, for questions across
+  products (which are running low?) that would otherwise ask every product's actor. A `projection` keeps it from the
+  products' events: every node runs it (the server's `projections` clause), but only the one holding its lease applies
+  events, so each is applied once, a second or so behind the actors. It's kept in `Views:Provider`'s database: the
+  PostgreSQL the nodes share, deployed; a SQLite file, `stock-views.db`, if nothing says.
 - **The API** ([api/api.piper](api/api.piper)): any node answers for any product. Each answer says which node served
   it (`servedBy`) and which node keeps the product (`result.node`).
 
@@ -47,6 +52,7 @@ it, with no locks and no database transaction.
   | `GET /stock/{sku}` | The product's level |
   | `POST /stock/{sku}/receive?quantity=10` | Adds to it |
   | `POST /stock/{sku}/reserve?quantity=1` | Takes from it, or 409 if there aren't enough |
+  | `GET /low?below=10` | The products with fewer than 10 on hand, fewest first, from the view |
   | `GET /nodes` | This node, the nodes up, and the products this node keeps |
   | `GET /cluster` | Every node it knows, whether it answered, and the products each keeps, with their levels |
   | `GET /dashboard` | All of that in a browser, with buttons to try it (see below) |
@@ -76,6 +82,7 @@ PowerShell, set `$env:Events__Provider` and the others first):
 ```
 export Events__Provider=sqlite Events__Connection="Data Source=stock.db"
 export Cluster__Provider=sqlite Cluster__Connection="Data Source=stock.db"
+export Views__Provider=sqlite Views__Connection="Data Source=stock.db"
 piper run apps/stock -- --port 8001 --http 8081
 piper run apps/stock -- --port 8002 --http 8082
 piper run apps/stock -- --port 8003 --http 8083
@@ -119,7 +126,8 @@ app with no SDK in the image.
 messages on a simulated clock and network, each test over several seeds), and checks that every node agrees on who
 keeps a product, that a node cut off or stopped has its products served by the others, and that reservations from all
 three never oversell, even while the run crashes and cuts off nodes as it chooses. One test runs three real nodes, with
-their HTTP APIs, and checks that the load run through them reserves each unit exactly once.
+their HTTP APIs, and checks that the load run through them reserves each unit exactly once, and that the view then
+shows the product with none left.
 
 **Stopping it:**
 - **Processes:** Ctrl+C in each terminal.

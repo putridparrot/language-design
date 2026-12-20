@@ -25,6 +25,7 @@ fn Usage(address: string) => string = $"""
     GET  /stock/{"{sku}"}                        the product's level, and the node keeping it
     POST /stock/{"{sku}"}/receive?quantity=10    add to it
     POST /stock/{"{sku}"}/reserve?quantity=1     take from it (409 if there aren't enough)
+    GET  /low?below=10                       the products running low, from the view
     GET  /nodes                              this node, all of them, and the products this node keeps
     GET  /cluster                            every node, and the products each keeps
 
@@ -36,6 +37,7 @@ fn Usage(address: string) => string = $"""
 /// - `GET /stock/{sku}`: the product's level
 /// - `POST /stock/{sku}/receive?quantity=10`: adds to it
 /// - `POST /stock/{sku}/reserve?quantity=1`: takes from it, or 409 if there aren't enough
+/// - `GET /low?below=10`: the products with fewer than 10 on hand, from the view (views.piper), not their actors
 /// - `GET /nodes`: this node, all of them, and the products this node keeps
 /// - `GET /cluster`: every node, and the products each keeps, with their levels
 /// - `GET /dashboard`: all of that in a browser, with buttons to try it
@@ -57,6 +59,8 @@ endpoints StockApi {
         if reservation.granted { Results.Ok(Served(shards.address, reservation)) } else { Results.Conflict(Served(shards.address, reservation)) }
     }
 
+    get "/low" async (below: int, shards: Shards, views: StockViews) => Served(shards.address, await Low(views, below));
+
     get "/nodes" async (shards: Shards) => NodeInfo(shards.address, shards.Nodes(), await shards.Products());
 
     get "/cluster" async (shards: Shards) => Served(shards.address, await shards.Cluster());
@@ -66,14 +70,18 @@ endpoints StockApi {
     get "/dashboard" () => Results.Content(DashboardPage(), "text/html");
 }
 
-/// A node's API, set up but not started, listening on `url`. Becomes `fn StockServer(shards, url) => WebApplication`.
-server StockServer(shards: Shards, url: string) {
+/// A node's API, set up but not started, listening on `url`, with its view of the products' levels kept from the
+/// events in `store`, in the database `views` makes. Becomes `fn StockServer(shards, url, store, views) => WebApplication`.
+server StockServer(shards: Shards, url: string, store: Piper.Runtime.IEventStore, views: () => StockViews) {
     urls url;
     logging off;
     // Traces (a request through the nodes and the product actor it reaches), metrics and logs, when
     // OTEL_EXPORTER_OTLP_ENDPOINT says where: Aspire's dashboard, Jaeger, a collector.
     telemetry "stock";
     singleton Shards = shards;
+    scoped StockViews = views();
+    // The view kept while the server runs: every node runs it, the one holding its lease applying the events.
+    projections StockLevels from store into views;
 
     // A product's node that doesn't answer (stopped, restarting, or too slow) is a 503, which a client can retry,
     // rather than a 500: the node serving the request is fine.

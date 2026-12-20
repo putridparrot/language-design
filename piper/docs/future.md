@@ -1538,11 +1538,11 @@ an option to read and write it.
 
 ### Projections, the read side: a design
 
-**Status:** steps 1 and 2 are built (see [plugins](plugins.md#projections-the-read-side)): the runtime (Piper.Data's
-`PiperProjection`, with a database's `projections;` for its tables), and the `projection` declaration with its
-checks. Two changes from the design: a handler uses only its tables, reading as well as changing (one it read could
-hold something else by the time the view is rebuilt), and `CatchUp` and `Run` take a function making the database,
-as they open one for each batch. Step 3 is to come. Still to come from step 1: an index on the event table's `Saved` column, which reading a kind's events by
+**Status:** built (see [plugins](plugins.md#projections-the-read-side)): the runtime (Piper.Data's `PiperProjection`,
+with a database's `projections;` for its tables), the `projection` declaration with its checks, and a server's or
+host's `projections` clause, which apps/stock uses for `GET /low`. Two changes from the design: a handler uses only
+its tables, reading as well as changing (one it read could hold something else by the time the view is rebuilt), and
+`CatchUp` and `Run` take a function making the database, as they open one for each batch. Still to come from step 1: an index on the event table's `Saved` column, which reading a kind's events by
 time would use (a table made before has none, and Piper's own tables are made by `EnsureCreated`, so it needs a
 version of the event table, as the [versioning](#one-versioning-system-a-design) design leaves for later).
 
@@ -1627,7 +1627,7 @@ let low = await views.Levels.Where(l => l.onHand < 10).ToListAsync();
    Piper.Data's projection runner (per-stream counts and the lease in `PiperProjections`, each batch one
    transaction, `CatchUp`, `IsCaughtUp`, rebuilding on a new version).
 2. ~~The `projection` declaration, with its checks~~, done.
-3. The `projections` clause in a server or host, and apps/stock using it: a page of products low on stock, read from
+3. ~~The `projections` clause in a server or host, and apps/stock using it~~, done: `GET /low?below=10`, read from
    the view rather than asking every actor.
 
 **Later, if wanted:** a projection of several actors' events (`from Product, Order`); an event's saved time given to
