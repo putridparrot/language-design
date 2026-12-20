@@ -33,8 +33,9 @@ What an existing program may notice:
   and under it the report says whether the run then passes, fails otherwise, or fails the same way (so it may not be
   needed), and the first line at which the two runs' timelines part: "with it: … LOST", "without it: …"
   (`SimulationFailedException.Differences`). Past that line, often the choice's own doing, it shows where their
-  notable lines part too: what came of the choice ("Ask Visits/home "Add"  LOST in flight" after a crash). One more
-  run per choice, only when a test fails.
+  notable lines part too: what came of the choice ("Ask Visits/home "Add"  LOST in flight" after a crash), and the
+  run without it's line within a second of that, or "nothing notable within 1 s (next: …)". One more run per choice,
+  only when a test fails.
 - New (actor plugins): an ask's handler takes failure policies, `[Retry(3, 200ms)] [Timeout(2s)]
   [CircuitBreaker(5, 30s)] [Bulkhead(10)] on Show() => Level { … }`, applied where it's asked (Retry outermost,
   then CircuitBreaker, Bulkhead and Timeout, whatever order they're written in), with Piper.Runtime's new

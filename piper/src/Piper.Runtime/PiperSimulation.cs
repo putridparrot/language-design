@@ -903,8 +903,16 @@ public sealed class SimulationFailedException(int? seed, Exception error, IReadO
             yield break;
         yield return Indent + "Then their notable lines part at:";
         yield return Indent + "  with it:     " + Line(difference.NotableWith);
-        yield return Indent + "  without it:  " + Line(difference.NotableWithout);
+        // The run without it may have nothing notable for a long while (nothing went wrong): its next notable line, far
+        // off, would read as a counterpart. So it's shown as one only near the parting.
+        yield return Indent + "  without it:  " + (difference is { NotableWith: { } with, NotableWithout: { } without } && (without.At - with.At).Duration() > NearParting
+            ? $"nothing notable within {PiperSimulation.Duration(NearParting)} (next: {Line(without)})"
+            : Line(difference.NotableWithout));
     }
+
+    /// <summary>How near in simulated time the run without a choice's notable line must be to the run with it's to be
+    /// shown as what it did instead.</summary>
+    private static readonly TimeSpan NearParting = TimeSpan.FromSeconds(1);
 
     /// <summary>An exception's message as one line, with its type unless it's an assertion's.</summary>
     private static string FirstLine(Exception error)

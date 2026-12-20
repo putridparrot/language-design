@@ -258,6 +258,35 @@ public class SimulationChoiceTests
             """.ReplaceLineEndings("\n"), failed.Report() + "\n");
     }
 
+    /// <summary>
+    /// The run without the choice's notable line is shown as what it did instead only near the parting: one a while
+    /// after, when nothing went wrong, is named as next, not shown as the counterpart.
+    /// </summary>
+    [Theory]
+    [InlineData(500, "without it:  1.500s  all well")]
+    [InlineData(5000, "without it:  nothing notable within 1 s (next: 6.000s  all well)")]
+    public void The_run_withouts_notable_line_is_its_counterpart_only_near_the_parting(int laterMs, string expected)
+    {
+        var failed = Failed(async simulation =>
+        {
+            var lost = simulation.Chance(0.9, () => "lost: the reply", "network");
+            simulation.Log(lost ? "the reply LOST" : "the reply delivered");
+            await simulation.Delay(TimeSpan.FromSeconds(1));
+            if (lost)
+            {
+                simulation.Log("retrying");
+                throw new TimeoutException("gave up");
+            }
+            await simulation.Delay(TimeSpan.FromMilliseconds(laterMs));
+            simulation.Log("all well");
+        });
+        Assert.Contains("""
+                             Then their notable lines part at:
+                               with it:     1.000s  retrying
+
+            """.ReplaceLineEndings("\n") + new string(' ', 19) + expected + "\n", failed.Report() + "\n");
+    }
+
     [Fact]
     public void A_run_failing_with_no_departure_says_so()
     {
