@@ -140,7 +140,7 @@ Greet("Ada", times: 3);                            // named arguments, as in C#
 
 <h3>Blocks and if are expressions</h3>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-given="let n = -3;">
 let kind = if n &lt; 0 { "negative" } else if n == 0 { "zero" } else { "positive" };
 
 let grade = {
@@ -216,7 +216,7 @@ fn FizzBuzz(n: int) => string = match (n % 3, n % 5) {
 
 <h3>Type aliases</h3>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-given="record Point(x: double, y: double);">
 type Lookup = Dictionary&lt;string, List&lt;Point&gt;&gt;;
 type Handler = (int) => string;
 </code></pre>
@@ -275,7 +275,7 @@ record Pair&lt;A, B&gt;(first: A, second: B);    // generic
 <p>A spread can change a field of a record inside the record, copying each record along the way, or an item of an
 immutable collection inside it:</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-given="using System.Collections.Immutable;&#10;record Cell(worker: string);&#10;let order = Order(1, Address(&quot;1 High Street&quot;, &quot;York&quot;));&#10;let board = Board(ImmutableList.Create(Cell(&quot;&quot;)));&#10;let i = 0;">
 record Address(street: string, city: string);
 record Order(id: int, address: Address);
 
@@ -307,7 +307,7 @@ PrintLine(Patch&lt;Issue&gt;(points: Some(-1)).ApplyTo(issue));        // Err(In
 <p>An enum is a sum type: a value is exactly one of its variants, and each variant can carry fields. (This is
 different from a C# enum; .NET enums are still available and work as in C#.)</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" id="shapes">
 enum Shape {
     Circle(radius: double),
     Rect(width: double, height: double),
@@ -337,7 +337,7 @@ Swap.Parse("innerHTML")            // Some(InnerHtml)
 
 <h2>Pattern matching</h2>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-with="shapes">
 fn Area(s: Shape) => double = match s {
     Circle(r) => Math.PI * r * r,
     Rect(w, h) if w == h => w * w,       // a guard
@@ -375,7 +375,7 @@ reached is a warning.</p>
 
 <p>Patterns also work with <code>is</code>, outside a match:</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-given="enum Shape { Circle(radius: double), Empty }&#10;let shape = Shape.Circle(12.0);&#10;let c = &apos;7&apos;;&#10;let line = &quot;2026-12&quot;;&#10;let text = &quot;one two&quot;;">
 if shape is Circle(r) &amp;&amp; r > 10.0 { PrintLine($"big circle, radius {r}"); }
 let digit = c is >= '0' and &lt;= '9';
 
@@ -391,7 +391,7 @@ let words = re"\w+".Matches(text).Count;
 <code>None</code> (also written <code>null</code>). The compiler won't let you use it as a plain string until you've
 dealt with the missing case.</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-given="fn Load() =&gt; string = &quot;loaded&quot;;&#10;let names = [&quot;Ada&quot;, &quot;Grace&quot;];">
 fn Find(names: List&lt;string&gt;, prefix: string) => string? {
     for name in names {
         if name.StartsWith(prefix) {
@@ -418,7 +418,7 @@ Where .NET accepts null, you can pass a <code>T?</code>.</p>
 
 <p><code>let … else</code> unwraps a value or leaves, which keeps "look it up or give up" code flat:</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-given="record User(name: string, managerId: int?);&#10;fn FindUser(id: int) =&gt; User? = null;">
 fn ManagerName(id: int) => string {
     let Some(user) = FindUser(id) else { return "nobody"; };
     let Some(manager) = FindUser(user.managerId ?? -1) else { return $"{user.name} has no manager"; };
@@ -460,7 +460,7 @@ match Connect("example.com", "80") {
 <code>catch</code> and <code>finally</code> work as in C#; a catch names its exception with
 <code>(name: Type)</code>.</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-given="using System.IO;&#10;let path = &quot;notes.txt&quot;;">
 try {
     PrintLine(File.ReadAllText(path));
 } catch (e: FileNotFoundException) {
@@ -472,7 +472,7 @@ try {
 
 <h3>Cleaning up: using and defer</h3>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-given="using System.IO;">
 using let reader = File.OpenText("notes.txt");   // disposed when the block ends
 defer PrintLine("leaving");                       // runs when the block ends, however it ends
 </code></pre>
@@ -482,7 +482,7 @@ defer PrintLine("leaving");                       // runs when the block ends, h
 <p>A trait is an interface: a set of methods, which may have default bodies. <code>extend</code> adds methods and trait
 implementations to any type, including ones you didn't write.</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" id="describe">
 trait Describe {
     fn Describe() => string;
     fn Shout() => string = this.Describe().ToUpper();    // a default method
@@ -546,7 +546,7 @@ compiling, so it can't be a pattern.</p>
 
 <h2>Generics</h2>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-with="describe">
 record Pair&lt;A, B&gt;(first: A, second: B);
 
 fn Swap&lt;A, B&gt;(p: Pair&lt;A, B&gt;) => Pair&lt;B, A&gt; = Pair(p.second, p.first);
@@ -565,7 +565,7 @@ let empty = Enumerable.Empty&lt;int&gt;();       // explicit type arguments, as 
 <p>Arithmetic, comparison, logical and bitwise operators are C#'s, with C#'s precedence and numeric rules. Piper
 adds two pipes:</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-given="fn Clamp(value: int, low: int, high: int) =&gt; int = Math.Clamp(value, low, high);&#10;let numbers = [5, 3, 8];">
 let total = numbers |> Enumerable.Sum();      // x |> F(a) is F(x, a)
 
 // ?> passes a value along only when there is one (or only when a Result is Ok)
@@ -575,7 +575,7 @@ let port = Environment.GetEnvironmentVariable("PORT") ?> int.Parse ?> Clamp(1024
 <p>Records and enums can declare arithmetic operators in an <code>extend</code> block, with <code>this</code> as the left
 operand:</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-given="record Point(x: double, y: double);">
 extend Point {
     operator +(other: Point) => Point = Point(this.x + other.x, this.y + other.y);
     operator -() => Point = Point(-this.x, -this.y);
@@ -612,7 +612,7 @@ account.Deposit(25m);
 PrintLine(account.Balance);
 </code></pre>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-given="let shape: Shape = Square(2.0);">
 abstract class Shape {
     abstract fn Area() => double;
     virtual fn Describe() => string = $"area {Area()}";
@@ -656,7 +656,7 @@ numbers[1..2]                                // a slice, including index 2
 
 <p>LINQ works as in C#, since extension methods from imported namespaces apply:</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-given="let numbers = [5, 3, 8, 1];&#10;let words = [&quot;one&quot;, &quot;two&quot;, &quot;three&quot;];">
 using System.Linq;
 
 let evens = numbers.Where(n => n % 2 == 0).Select(n => n * 10).ToList();
@@ -665,7 +665,7 @@ let byLength = words.GroupBy(w => w.Length).OrderBy(g => g.Key);
 
 <h2>Lambdas and trailing closures</h2>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-given="using System.Net.Http;&#10;let client = HttpClient();">
 let add = (a: int, b: int) => a + b;         // a Func&lt;int, int, int&gt;
 let isBig: (int) => bool = n => n > 100;     // parameter types from the expected type
 let shout = async (url: string) => {
@@ -679,7 +679,7 @@ let shout = async (url: string) => {
 <p>A block after a call is a <em>trailing closure</em>: it becomes the call's last argument, so a function taking a
 lambda reads like a statement:</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-given="fn Retry(times: int, work: (int) =&gt; string) =&gt; string = work(1);&#10;fn Guarded(work: () =&gt; unit) { work(); }&#10;fn Download(url: string) =&gt; string = url;&#10;fn RiskyWork() { }&#10;let url = &quot;https://example.com&quot;;">
 Retry(3) { attempt =>              // Retry(3, attempt => { … })
     Download(url)
 }
@@ -744,7 +744,7 @@ asynchronously. <code>lock</code> works as in C#.</p>
 like ASP.NET Core. Import namespaces with <code>using</code> and call types as you would in C#, without
 <code>new</code>:</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-given="using System.Threading;&#10;let text = &quot;21&quot;;&#10;mut counter = 0;">
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
@@ -799,7 +799,7 @@ even by copying one with <code>{ ...p, value: 150 }</code>.</p>
 <p>A trait's method can have one too, and every implementation checks it, however it's called. An implementation that
 asks for more than its trait does is a warning, since code calling it through the trait couldn't know.</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-given="record Circle(r: double);">
 trait Shape {
     fn Scale(k: double) => Shape requires k > 0.0;
 }

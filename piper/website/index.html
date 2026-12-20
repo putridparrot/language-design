@@ -115,28 +115,28 @@ fn Main() {
       <div class="feature">
         <h3>Everything is an expression</h3>
         <p>Blocks, <code>if</code> and <code>match</code> have values, so a function's last expression is its result.</p>
-        <pre><code class="lang-piper">
+        <pre><code class="lang-piper" data-given="let n = -3;">
 let kind = if n &lt; 0 { "negative" } else { "positive" };
 </code></pre>
       </div>
       <div class="feature">
         <h3>Immutable by default</h3>
         <p><code>let</code> can't be reassigned; <code>mut</code> can. Records are values, copied with a spread.</p>
-        <pre><code class="lang-piper">
+        <pre><code class="lang-piper" data-given="record Point(x: double, y: double);&#10;let point = Point(1.0, 2.0);">
 let moved = { ...point, y: 5.0 };
 </code></pre>
       </div>
       <div class="feature">
         <h3>No null references</h3>
         <p>A value that may be missing is a <code>T?</code>, an <code>Option</code>, and the compiler makes you handle it.</p>
-        <pre><code class="lang-piper">
+        <pre><code class="lang-piper" data-given="record User(name: string); fn FindUser(id: int) =&gt; User? = null;&#10;let id = 7;">
 let name = FindUser(id)?.name ?? "nobody";
 </code></pre>
       </div>
       <div class="feature">
         <h3>Errors as values</h3>
         <p><code>Result</code> is <code>Ok</code> or <code>Err</code>, and <code>?</code> hands an error straight back.</p>
-        <pre><code class="lang-piper">
+        <pre><code class="lang-piper" data-given="fn ParsePort(text: string) =&gt; Result&lt;int, string&gt; = Ok(8080);" data-in="fn Load(text: string) =&gt; Result&lt;int, string&gt; { … Ok(port) }">
 let port = ParsePort(text)?;
 </code></pre>
       </div>
@@ -150,7 +150,7 @@ extend int { fn IsEven() => bool = this % 2 == 0; }
       <div class="feature">
         <h3>Tests in the language</h3>
         <p><code>test</code> blocks sit beside the code, including property tests that shrink failures.</p>
-        <pre><code class="lang-piper">
+        <pre><code class="lang-piper" data-given="fn Add(a: int, b: int) =&gt; int = a + b;">
 test "adds" { AssertEqual(4, Add(2, 2)); }
 </code></pre>
       </div>
@@ -169,7 +169,7 @@ test "adds" { AssertEqual(4, Add(2, 2)); }
         <h3>Strings that know what they are</h3>
         <p><code>sql$</code>, <code>url$</code> and <code>shell$</code> strings make their holes parameters, encoded
           parts or single arguments, so text can't be injected.</p>
-        <pre><code class="lang-piper">
+        <pre><code class="lang-piper" data-given="let title = &quot;Dune&quot;;">
 sql$"select * from lots where title = {title}"
 // select * from lots where title = @p0
 </code></pre>
@@ -178,7 +178,7 @@ sql$"select * from lots where title = {title}"
         <h3>Secrets that don't leak</h3>
         <p>A <code>Secret&lt;T&gt;</code> prints as <code>***</code>, and putting one in a string is a compile
           error unless you write <code>.Reveal()</code>.</p>
-        <pre><code class="lang-piper">
+        <pre><code class="lang-piper" data-given="using Piper.Runtime;&#10;let password = Secret&lt;string&gt;(&quot;hunter2&quot;);" data-error="PIP0407">
 PrintLine($"signing in with {password}");
 // error PIP0407: A Secret can't go in a string's hole
 </code></pre>
@@ -187,7 +187,7 @@ PrintLine($"signing in with {password}");
         <h3>Durations as literals</h3>
         <p><code>30s</code>, <code>500ms</code> and <code>2h</code> are <code>TimeSpan</code>s, and
           <code>match</code> checks ranges of them for exhaustiveness.</p>
-        <pre><code class="lang-piper">
+        <pre><code class="lang-piper" data-given="let elapsed = 250ms;">
 match elapsed { &lt; 100ms => "fast", 100ms..&lt;1s => "slow", _ => "timed out" }
 </code></pre>
       </div>
@@ -203,7 +203,7 @@ enum FetchError { [Transient] Timeout, NotFound }
         <h3>Pipes for missing values</h3>
         <p><code>?&gt;</code> pipes a value only if there is one, and passes <code>None</code> (or an <code>Err</code>)
           along untouched.</p>
-        <pre><code class="lang-piper">
+        <pre><code class="lang-piper" data-given="fn Clamp(value: int, low: int, high: int) =&gt; int = Math.Clamp(value, low, high);&#10;let text: string? = &quot;8000&quot;;">
 let port = text ?> int.Parse ?> Clamp(1024, 65535) ?? 8080;
 </code></pre>
       </div>

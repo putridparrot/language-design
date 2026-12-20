@@ -58,7 +58,7 @@ removed, from one release to the next. Try them, and tell us what works and what
 
 <p>A block after a call is the call's last argument, as a lambda, as in Kotlin and Swift:</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-given="fn Repeat(times: int, body: (int) =&gt; unit) { for i in 1..times { body(i); } }&#10;fn Guarded(work: () =&gt; unit) { work(); }&#10;fn RiskyWork() { }&#10;fn Measure(name: string, work: () =&gt; int) =&gt; int = work();&#10;let numbers = [1, 2, 3];">
 Repeat(3) { i =>              // Repeat(3, i => { … })
     PrintLine($"tick {i}");
 }
@@ -146,7 +146,7 @@ in-memory implementation for development and tests.</p>
 
 <h3>Parallel loops</h3>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-plugins="parallel" data-given="fn Square(n: int) =&gt; int = n * n;&#10;mut total = 0;&#10;mut first = 0;&#10;mut second = 0;">
 using System.Threading;
 
 parallel for n in [1, 2, 3, 4, 5] {     // Parallel.ForEach([1, 2, 3, 4, 5], n => { … });
@@ -166,7 +166,7 @@ syntax, so in <code>"/users/{id}"</code> the <code>{id}</code> is a route parame
 route, the query string or the registered services.
 <code>piper new api --template web</code> starts a program like this.</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-plugins="services web" data-given="trait Clock { fn Now() =&gt; string; }&#10;record FixedClock(time: string);&#10;extend FixedClock: Clock { fn Now() =&gt; string = this.time; }&#10;trait Greeter { fn Greet(name: string) =&gt; string; }&#10;class FriendlyGreeter: Greeter { fn Greet(name: string) =&gt; string = $&quot;Hello, {name}&quot;; }">
 using Microsoft.AspNetCore.Builder;
 
 // Clock and Greeter are traits; FixedClock and FriendlyGreeter are records implementing them.
@@ -197,9 +197,11 @@ starts and stops, and a deploy role that <code>runs</code> it takes its probes a
 rolling update doesn't fail requests on their way to a pod that's stopping. The clauses don't mention Kubernetes:
 any platform that stops a container with SIGTERM and a grace period works the same way.</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-plugins="web deploy" data-given="using System.Threading;&#10;using Piper.Hosting;&#10;endpoints Api { get &quot;/&quot; () =&gt; &quot;hi&quot;; }&#10;class ShopDb { fn Migrate() { } }&#10;class Jobs { fn Finish() { } fn Run(requested: CancellationToken, ending: CancellationToken) { } }">
 server Shop {
     endpoints Api;
+    singleton ShopDb;                          // the services its clauses take
+    singleton Jobs;
     health "/healthz" ready "/ready";
     starting (db: ShopDb) => db.Migrate();     // listening, but not ready, until it's done
     drain 5 seconds;                           // asked to stop: unready at once, still serving for 5 seconds
@@ -227,7 +229,7 @@ beside its code: its roles (each a Deployment), replicas, ports, arguments, sett
 is written by hand or drifts from the code. This is apps/stock's: three nodes of an actor cluster sharing one
 PostgreSQL database.</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-plugins="web deploy" data-given="endpoints Api { get &quot;/&quot; () =&gt; &quot;hi&quot;; }&#10;server StockServer { endpoints Api; health &quot;/healthz&quot; ready &quot;/ready&quot;; drain 5 seconds; shutdown 20 seconds; }">
 deploy Stock to "k8s/stock.yaml" {                // without `to`, Stock.k8s.yaml beside this file
     postgres "stock-db" database "stock";         // its Secret, Service and StatefulSet
 
@@ -299,7 +301,7 @@ down. <code>piper build --publish</code> writes the compiled program and its Doc
 
 <p>With <code>"plugins": ["actors"]</code>. Each actor handles one message at a time, so its state needs no locks.</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-plugins="actors">
 using System;
 
 actor Account(owner: string, opening: decimal) {
@@ -333,7 +335,7 @@ replays its events to rebuild the state. Where the events are kept is an <em>eve
 configuration. Piper's own is in memory, which is right for tests. With the <code>data</code> plugin, events go in a
 database through EF Core: SQLite, SQL Server or PostgreSQL.</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" id="shelf">
 // piper.json: { "plugins": ["actors", "data", "hosting"],
 //               "packages": { "Microsoft.EntityFrameworkCore.Sqlite": "10.0.14" } }
 // appsettings.json, or the environment (Events__Provider=sqlite, Events__Connection=…):
@@ -390,7 +392,7 @@ async fn Main() {
 stock", is answered by a <em>projection</em>, with the <code>data</code> plugin. It reads the actors' events as
 they're saved and keeps tables that answer the question (CQRS's read side), read like any other table.</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-plugins="actors data hosting" data-given="using Microsoft.EntityFrameworkCore;&#10;using Piper.Runtime;&#10;actor Shelf(sku: string) persisted by sku {&#10;    mut onHand = 0;&#10;    event Received(quantity: int) { onHand += quantity; }&#10;    event Reserved(quantity: int) { onHand -= quantity; }&#10;    on Receive(quantity: int) { emit Received(quantity); }&#10;}&#10;async fn Change(db: Views, sku: string, by: int) { }&#10;let views = Views(DbContextOptionsBuilder&lt;Views&gt;().Options);">
 record Level(sku: string, onHand: int);
 
 database Views {
@@ -545,7 +547,7 @@ milliseconds, and a failing seed repeats exactly.</p>
 checks that none was forgotten, however the run crashed and cut off the nodes (with <code>"remote-actors"</code> in
 piper.json's plugins):</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-plugins="remote-actors">
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -644,7 +646,7 @@ mustn't repeat. A <em>singleton</em> is one actor of a kind in the whole cluster
 cluster runs it on one of them. Code on any node reaches it the same way. This covers most needs for leader
 election, without writing it yourself.</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-plugins="remote-actors" data-given="using Piper.Actors.Remote;&#10;using Piper.Runtime;&#10;let store = MemoryEventStore();&#10;let node = await PiperNode.StartAsync(SimulatedNetwork(PiperSimulation.Running).Transport());">
 actor Invoices(series: string) persisted by series {
     mut last = 0;
     event Issued(number: int) { last = number; }
@@ -679,7 +681,7 @@ let number = await Invoices.Singleton(node).Next();
 lock does. <code>IDistributedLocks</code> is chosen by configuration: in memory locally, or with the
 <code>data</code> plugin a lease in a database the processes share.</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-plugins="hosting" data-given="using System.Threading;&#10;using Microsoft.Extensions.DependencyInjection;&#10;using Piper.Runtime;&#10;async fn Report(token: long, lost: CancellationToken) { }&#10;let locks = Reports().Services.GetRequiredService&lt;IDistributedLocks&gt;();">
 host Reports {
     provider locks: IDistributedLocks from "Locks";   // memory, or sqlite, sqlserver, postgres
 }
@@ -724,7 +726,7 @@ to the flags that cause it. Reading one in a workflow is an error; <code>await f
 <p>With <code>"plugins": ["state-machines"]</code>. A machine starts in the state marked <code>initial</code>. Each
 event is a method; an event the current state has no transition for throws.</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-plugins="state-machines">
 statemachine Turnstile {
     public mut coins = 0;
 
@@ -748,7 +750,7 @@ fn Main() {
 <p>A transition can have a guard (<code>if</code>), which decides which of an event's transitions is taken, and a
 state can run code as the machine enters or leaves it. A state with no transitions is final.</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-plugins="state-machines" id="order-machine">
 statemachine Order(id: string, total: decimal) {
     mut paid = 0m;
     public mut tracking = "";
@@ -781,7 +783,7 @@ let saved = Order.Resume(OrderState.Paid, "order-43", 15m);   // back in a state
 ship) is checked where the machine is used. An event returns the state it ends in or, when a guard decides, an enum
 of the states it can end in, which <code>match</code> must handle.</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-with="order-machine" data-given="let saved = Order.Resume(OrderState.Paid, &quot;order-43&quot;, 15m);">
 let pending = Order.New("order-44", 30m);    // an OrderPending: a new order, in its initial state
 let paid = match pending.Pay(30m) {          // a guard decides, so Pay says where it ended up
     OrderPaidOrPending.Paid(paid) =&gt; paid,
@@ -822,7 +824,7 @@ match saved.Now {                            // a machine of unknown state, as i
 <p>With <code>"plugins": ["aspects"]</code>. Each decorator is rewritten into ordinary code around the function at
 compile time, with no reflection or proxies at run time.</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-plugins="aspects">
 using System;
 
 class Service {
@@ -915,7 +917,7 @@ class Person(first: string, last: string) {
 <p>With <code>"plugins": ["config", "data"]</code>, and a package for the database's provider (SQLite here) under
 <code>"packages"</code> in <code>piper.json</code>.</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-plugins="config data" data-packages="Microsoft.EntityFrameworkCore.Sqlite@10.0.14" id="shop-db">
 using System.Linq;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -956,7 +958,7 @@ async fn Main() {
 required, optional or given a default, and checked against its <code>requires</code>. Every problem is reported at
 once, each with its key, rather than one at a time as the program trips over them:</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-plugins="config" data-given="using Microsoft.Extensions.Configuration;&#10;let configuration = ConfigurationManager();">
 config Smtp from "Smtp" {
     host: string;                                   // required
     port: int = 587 requires port &gt; 0 &amp;&amp; port &lt; 65536;
@@ -977,7 +979,7 @@ match LoadSmtp(configuration) {
 the provider the configuration names, so the same program runs on a SQLite file on a laptop and on PostgreSQL in a
 cloud:</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-plugins="hosting" data-with="shop-db">
 // Database__Provider=sqlite (or sqlserver, postgres), Database__Connection=…
 host Node {
     database db: Shop from "Database" migrate;     // registered per scope; migrations applied as it starts
@@ -1002,7 +1004,7 @@ host Node {
 <p>With <code>"plugins": ["args"]</code>. <code>--help</code> lists the options, and a missing or mistyped one is
 reported before the program runs.</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-plugins="args">
 args Options "Copies a folder, skipping files already there." {
     source: string "The folder to copy from";
     target: string "The folder to copy to";
@@ -1022,7 +1024,7 @@ fn Main(args: string[]) {
 transport chosen by configuration: in memory locally, or a broker such as RabbitMQ. A handler's result decides what
 happens to the message.</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-plugins="messaging" id="orders-messages" data-given="newtype OrderId = Guid;&#10;class BillingDb { }&#10;enum ChargeError { Declined(reason: string), Unavailable }&#10;async fn AlreadyBilled(db: BillingDb, id: OrderId) =&gt; Task&lt;bool&gt; { false }&#10;async fn Charge(e: OrderPlaced) =&gt; Task&lt;Result&lt;decimal, ChargeError&gt;&gt; { Ok(e.total) }">
 using Piper.Messaging;
 
 messages Orders {
@@ -1049,7 +1051,7 @@ tests. The <code>rabbitmq</code> plugin adds <a href="https://www.rabbitmq.com">
 open-source client, which the plugin brings in. List it beside <code>messaging</code>, and the same messages and
 consumers run on a broker once the configuration says so.</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-with="orders-messages">
 // piper.json: { "plugins": ["messaging", "rabbitmq", "hosting"] }
 // appsettings.json, or the environment (Messaging__Provider=rabbitmq, Messaging__Connection=amqp://…):
 //   "Messaging": { "Provider": "rabbitmq", "Connection": "amqp://user:password@rabbit:5672/", "Prefetch": "16" }
@@ -1061,9 +1063,11 @@ host Node {
 }
 
 async fn Main() {
-    let bus = Bus(Node().Services.GetRequiredService&lt;IMessageTransport&gt;());
+    let services = Node().Services;
+    let bus = Bus(services.GetRequiredService&lt;IMessageTransport&gt;());
+    let db = services.GetRequiredService&lt;BillingDb&gt;();
     await using let billing = await Billing(db).Start(bus);     // the consumer above, unchanged
-    await bus.Send(PlaceOrder(orderId, 4));
+    await bus.Send(PlaceOrder(OrderId.New(), 4));
 }
 </code></pre>
 
@@ -1088,7 +1092,7 @@ async fn Main() {
 <p>With <code>"plugins": ["workflows"]</code>. A workflow survives restarts by replaying its recorded steps, and the
 compiler checks that its code takes the same path each time it's replayed.</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-plugins="workflows" id="fulfil" data-given="record Order(id: string, total: decimal);&#10;record Receipt(id: string, payment: decimal, shipped: bool);&#10;class Shop {&#10;    async fn Charge(order: Order) =&gt; Task&lt;decimal&gt; { order.total }&#10;    async fn Shipped(id: string) =&gt; Task&lt;bool&gt; { true }&#10;    async fn Refund(payment: decimal) =&gt; Task { }&#10;}">
 workflow Fulfil(shop: Shop) {
     start (order: Order) =&gt; Receipt {
         activity payment = shop.Charge(order);       // run once; its result recorded, and replayed
@@ -1106,7 +1110,7 @@ workflow Fulfil(shop: Shop) {
 server or host, one clause runs the workflows for the app's life: it resumes those a restart interrupted as the app
 starts, and stops them cleanly as it stops.</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-with="fulfil" data-given="using Microsoft.Extensions.DependencyInjection;&#10;using Piper.Runtime;&#10;using Piper.Workflows;&#10;let order = Order(&quot;order-1&quot;, 10m);&#10;let engine = Node(Shop()).Services.GetRequiredService&lt;WorkflowEngine&gt;();">
 // piper.json: { "plugins": ["workflows", "data", "hosting"], "packages": { … an EF Core provider … } }
 // Events__Provider=sqlite, Events__Connection=…   (or postgres, sqlserver; in memory if nothing's configured)
 host Node(shop: Shop) {
@@ -1121,7 +1125,7 @@ let receipt = await Fulfil.Outcome(engine, order.id);
 <p><strong>Sagas:</strong> a workflow can wait for a signal from outside (a payment, an approval), up to a deadline,
 and compensate if it doesn't come.</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-plugins="workflows" data-given="using Piper.Workflows;&#10;record Order(id: string);&#10;record Payment(amount: decimal);&#10;class Stock { async fn Reserve(id: string) =&gt; Task { } async fn Release(id: string) =&gt; Task { } }&#10;class Shop { async fn Ship(id: string) =&gt; Task { } }&#10;let order = Order(&quot;order-1&quot;);&#10;let amount = 10m;&#10;let engine: WorkflowEngine = throw Exception(&quot;compiled, not run&quot;);">
 workflow Checkout(stock: Stock, shop: Shop) {
     start (order: Order) =&gt; string {
         activity stock.Reserve(order.id);

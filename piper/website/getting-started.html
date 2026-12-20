@@ -265,7 +265,7 @@ instead: see <a href="install.html#using-piper-inside-a-net-project">Using Piper
 <p>A program is all the <code>.piper</code> files in a folder (and its subfolders) compiled together. Each file can
 declare a <code>namespace</code>; <code>private</code> keeps a declaration to its own file:</p>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" id="geometry">
 // geometry/shapes.piper
 namespace Geometry;
 
@@ -278,7 +278,7 @@ public fn Distance(a: Point, b: Point) => double = Math.Sqrt(Square(b.x - a.x) +
 private fn Square(x: double) => double = x * x;
 </code></pre>
 
-<pre><code class="lang-piper">
+<pre><code class="lang-piper" data-with="geometry">
 // main.piper
 using Geometry;
 
