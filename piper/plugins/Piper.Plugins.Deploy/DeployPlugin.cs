@@ -50,6 +50,8 @@ public sealed class DeployPlugin : IPiperPlugin
                 ["to"] = "Where the manifest is written, relative to this file: `to \"k8s/app.yaml\"`. Without it, `Name.k8s.yaml` beside it.",
                 ["image"] = "The container image the roles run: `image \"myregistry.azurecr.io/stock:1\"`. Without it, `REGISTRY/name:1`, to replace.",
                 ["role"] = "A Deployment: pods running the program, each with the same arguments and settings.",
+                ["runs"] = "The `server` or `host` the role's pods run: `role stock runs Stock { … }`. Its `health` and `ready` paths become the probes, " +
+                           "and its `drain` and `shutdown` the grace period (their sum, and 5 seconds to exit), so they're written once.",
                 ["replicas"] = "How many pods the role runs.",
                 ["args"] = "What the program's Main is given: strings, numbers, `pod.ip` and `pod.name` (the pod's own, from the downward API).",
                 ["port"] = "A port the program listens on, named: `port http 8080;`. `public` puts it behind a LoadBalancer (named as the app, `public 80` on port 80); `service` makes it a ClusterIP service named as the role, for other pods.",
@@ -71,6 +73,10 @@ public sealed class DeployPlugin : IPiperPlugin
 
     private sealed record Role(Token Name)
     {
+        /// <summary>The server or host it runs (<c>runs Stock</c>), whose probes and time to stop it takes.</summary>
+        public Token? Runs { get; set; }
+        public TextSpan? HealthSpan { get; set; }
+        public TextSpan? StoppingSpan { get; set; }
         public int Replicas { get; set; } = 1;
         public List<Value> Args { get; } = [];
         public List<Port> Ports { get; } = [];
@@ -87,6 +93,7 @@ public sealed class DeployPlugin : IPiperPlugin
 
     /// <summary>
     /// deploy = "deploy" IDENT [ "to" STRING ] "{" { [ "image" STRING ";" ] | postgres | role } "}" ;
+    /// role   = "role" IDENT [ "runs" IDENT ] "{" { roleClause } "}" ;
     /// </summary>
     private static IEnumerable<DeclarationSyntax> Deploy(PluginParser p)
     {
@@ -124,6 +131,11 @@ public sealed class DeployPlugin : IPiperPlugin
                 var role = new Role(p.Expect(TokenKind.Identifier));
                 if (roles.Any(r => r.Name.Text == role.Name.Text))
                     p.Report(role.Name.Span, $"There's already a role '{role.Name.Text}'.");
+                if (p.AtWord("runs"))
+                {
+                    p.ReadWord();
+                    role.Runs = p.Expect(TokenKind.Identifier);
+                }
                 ParseRole(p, role);
                 if (role.Volumes.Count > 0 && role.Replicas > 1)
                     p.Report(role.Name.Span, $"{role.Name.Text} has a volume, which one pod at a time can mount, but {role.Replicas} replicas; give it one, and `recreate`.");
@@ -184,6 +196,7 @@ public sealed class DeployPlugin : IPiperPlugin
                 }
                 case "health":
                     p.ReadWord();
+                    role.HealthSpan = word.Span;
                     role.Health = Text(p);
                     if (p.AtWord("ready"))
                     {
@@ -203,6 +216,7 @@ public sealed class DeployPlugin : IPiperPlugin
                 case "stopping":
                 {
                     p.ReadWord();
+                    role.StoppingSpan = word.Span;
                     var count = Number(p) ?? 30;
                     var unit = p.Current.Kind == TokenKind.Identifier ? p.ReadWord().Text : "seconds";
                     role.Stopping = unit.StartsWith("minute", StringComparison.Ordinal) ? count * 60 : count;
@@ -322,9 +336,11 @@ public sealed class DeployPlugin : IPiperPlugin
     {
         foreach (var expansion in analysis.Expansions)
         {
-            if (expansion.Data is not Deployment deployment || !analysis.RecordsShapes)
+            if (expansion.Data is not Deployment written)
                 continue;
-            if (!File.Exists(expansion.File.FileName))
+            // Each role that `runs` a server or host, checked (in the editor too) and completed from it.
+            var deployment = written with { Roles = [.. written.Roles.Select(role => Completed(analysis, expansion.File, role))] };
+            if (!analysis.RecordsShapes || !File.Exists(expansion.File.FileName))
                 continue;
             var folder = Path.GetDirectoryName(Path.GetFullPath(expansion.File.FileName))!;
             var path = Path.GetFullPath(Path.Combine(folder, deployment.Target));
@@ -334,6 +350,52 @@ public sealed class DeployPlugin : IPiperPlugin
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path, yaml);
         }
+    }
+
+    /// <summary>
+    /// <paramref name="role"/> with what the server or host it <c>runs</c> says: its probes, and a grace period of its
+    /// drain and shutdown and 5 seconds to exit. Reported: no such server or host; a <c>health</c> written here too; a
+    /// <c>stopping</c> shorter than it needs; one it needs, as its times aren't written as numbers; and a server taking
+    /// requests (a public or service port) with no <c>drain</c>, whose requests fail as it stops.
+    /// </summary>
+    private static Role Completed(PluginAnalysis analysis, SourceText file, Role role)
+    {
+        if (role.Runs is not { } runs)
+            return role;
+        if (RunsFacts.Read(analysis.Program, runs.Text) is not { } facts)
+        {
+            analysis.ReportError(file, runs.Span, $"There's no server or host called '{runs.Text}' for {role.Name.Text} to run.");
+            return role;
+        }
+        var completed = role with { };
+        if (role.HealthSpan is { } health)
+            analysis.ReportError(file, health, $"{role.Name.Text}'s probes come from {runs.Text}'s 'health' clause, as it runs {runs.Text}; remove this one.");
+        else
+            (completed.Health, completed.Ready) = (facts.Health, facts.Ready);
+
+        var needed = facts.GracePeriod;
+        if (role.StoppingSpan is { } stopping && needed is { } enough && role.Stopping < enough)
+        {
+            analysis.ReportError(file, stopping,
+                $"{role.Name.Text}'s pods would be killed before {runs.Text} has stopped: it needs {enough} seconds " +
+                $"(a drain of {facts.Drain:0.###}, a shutdown of {facts.Shutdown:0.###}, and {RunsFacts.ExitAllowance} to exit). " +
+                "Give it at least that, or leave 'stopping' out to have it worked out.");
+        }
+        else if (role.StoppingSpan is null && needed is null)
+        {
+            analysis.ReportWarning(file, runs.Span,
+                $"How long {runs.Text} takes to stop can't be worked out, as its 'drain' or 'shutdown' isn't written as a number: " +
+                $"say how long its pods have with 'stopping … seconds;' in {role.Name.Text}.");
+        }
+        completed.Stopping = role.Stopping ?? needed;
+
+        if (facts.IsServer && !facts.Drains && role.Ports.Any(p => p.Public is not null || p.Service))
+        {
+            analysis.ReportWarning(file, runs.Span,
+                $"{runs.Text} takes requests through a Service, but doesn't drain: as a pod stops, requests already routed to it fail. " +
+                $"Add 'drain 5 seconds;' to {runs.Text}.");
+        }
+        return completed;
     }
 
     /// <summary>The Kubernetes manifest for <paramref name="deployment"/>, declared in <paramref name="source"/>.</summary>

@@ -7,22 +7,21 @@
 namespace Grid;
 
 deploy Grid to "k8s/grid.yaml" {
-    role coordinator {
+    // Each role's probes and the time its pods have to stop come from the server or host it runs.
+    role coordinator runs GridServer {
         replicas 1;                                   // one: it holds the jobs
         recreate;                                     // never two at once
         args "coordinator", "--host", "grid-coordinator", "--port", "8000", "--http", "8090";
         port actors 8000 service;                     // grid-coordinator: what the workers ask for work
         port http 8090 public;                        // grid: the dashboard
-        health "/healthz" ready "/ready";
         resources cpu "100m" memory "128Mi" limit memory "256Mi";
     }
 
-    role worker {
+    role worker runs WorkerNode {
         replicas 3;
         // What the coordinator replies to, and what the dashboard calls it; one chunk at a time, on one CPU each.
         args "worker", "--host", pod.ip, "--port", "8000", "--coordinator", "grid-coordinator:8000", "--name", pod.name, "--workers", "1";
         port actors 8000;
-        stopping 5 seconds;
         resources cpu "500m" memory "128Mi" limit cpu "1" memory "256Mi";
     }
 }

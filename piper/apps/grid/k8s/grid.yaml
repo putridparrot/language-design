@@ -51,6 +51,7 @@ spec:
         app: grid
         role: coordinator
     spec:
+      terminationGracePeriodSeconds: 20
       containers:
         - name: coordinator
           image: REGISTRY/grid:1
@@ -100,7 +101,7 @@ spec:
         app: grid
         role: worker
     spec:
-      terminationGracePeriodSeconds: 5
+      terminationGracePeriodSeconds: 9
       containers:
         - name: worker
           image: REGISTRY/grid:1

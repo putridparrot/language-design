@@ -110,6 +110,101 @@ public class DeployPluginTests
         }
     }
 
+    /// <summary>The deploy plugin with the web and hosting plugins, for roles that `runs` a server or host.</summary>
+    private static readonly Lazy<(ImmutableArray<IPiperPlugin> Plugins, ProgramReferences References)> WithServers = new(() =>
+    {
+        var (plugins, errors) = PluginLoader.Load(PluginsDirectory(),
+        [
+            "Piper.Plugins.Deploy/bin/plugin/Piper.Plugins.Deploy.dll",
+            "Piper.Plugins.Web/bin/plugin/Piper.Plugins.Web.dll",
+            "Piper.Plugins.Hosting/bin/plugin/Piper.Plugins.Hosting.dll",
+        ]);
+        Assert.Empty(errors);
+        var (references, referenceErrors) = ProgramReferences.Resolve(
+            Path.GetTempPath(), ImmutableDictionary<string, string>.Empty, ["Microsoft.AspNetCore.App"], [.. plugins.SelectMany(PluginLoader.References)]);
+        Assert.Empty(referenceErrors);
+        return (plugins, references);
+    });
+
+    private static CompilationResult CompileWithServers(string text, string path = "main.piper", WireShapeMode mode = WireShapeMode.Check) =>
+        Compilation.Compile([new SourceText(text, path)],
+            new CompilationOptions { Plugins = WithServers.Value.Plugins, References = WithServers.Value.References, WireShapes = mode });
+
+    private const string Servers = """
+        fn Main() {}
+        endpoints Api { get "/" () => "hi"; }
+        server Shop {
+            endpoints Api;
+            health "/healthz" ready "/ready";
+            drain 5 seconds;
+            shutdown 20 seconds;
+        }
+        host Worker {
+            worker () => {};
+            shutdown 4 seconds;
+        }
+        server Bare(seconds: int) {
+            endpoints Api;
+            shutdown seconds seconds;
+        }
+
+        """;
+
+    /// <summary>
+    /// A role that `runs` a server takes its probes from the server's `health`, and its grace period from its drain and
+    /// shutdown, with 5 seconds to exit: written once, in the program. A host has no probes.
+    /// </summary>
+    [Fact]
+    public void A_role_takes_its_probes_and_grace_period_from_the_server_it_runs()
+    {
+        var folder = Directory.CreateTempSubdirectory("piper-deploy-runs").FullName;
+        try
+        {
+            var text = Servers + """
+                deploy Shop to "shop.yaml" {
+                    role api runs Shop {
+                        replicas 2;
+                        port http 8080 public 80;
+                    }
+                    role worker runs Worker {
+                        port actors 8000;
+                    }
+                }
+                """;
+            var path = Path.Combine(folder, "deploy.piper");
+            File.WriteAllText(path, text);
+            var result = CompileWithServers(text, path, WireShapeMode.Record);
+            Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+            Assert.Empty(result.Diagnostics);
+            var yaml = File.ReadAllText(Path.Combine(folder, "shop.yaml")).ReplaceLineEndings("\n");
+            var api = yaml[yaml.IndexOf("name: shop-api\nspec:", StringComparison.Ordinal)..yaml.IndexOf("name: shop-worker\nspec:", StringComparison.Ordinal)];
+            var worker = yaml[yaml.IndexOf("name: shop-worker\nspec:", StringComparison.Ordinal)..];
+            Assert.Contains("      terminationGracePeriodSeconds: 30\n", api);   // 5 + 20 + 5
+            Assert.Contains("          readinessProbe:\n            httpGet:\n              path: /ready\n              port: http\n", api);
+            Assert.Contains("          livenessProbe:\n            httpGet:\n              path: /healthz\n              port: http\n", api);
+            Assert.Contains("      terminationGracePeriodSeconds: 9\n", worker);  // 4 + 5
+            Assert.DoesNotContain("Probe", worker);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("role a runs Nope { }", "Nope", "There's no server or host called 'Nope' for a to run", true)]
+    [InlineData("role a runs Shop { health \"/live\"; }", "health", "a's probes come from Shop's 'health' clause", true)]
+    [InlineData("role a runs Shop { stopping 20 seconds; }", "stopping", "it needs 30 seconds (a drain of 5, a shutdown of 20, and 5 to exit)", true)]
+    [InlineData("role a runs Bare { }", "Bare", "How long Bare takes to stop can't be worked out", false)]
+    [InlineData("role a runs Bare { port http 8080 public; stopping 40 seconds; }", "Bare", "Bare takes requests through a Service, but doesn't drain", false)]
+    public void Mistakes_in_a_role_that_runs_a_server_are_reported(string role, string at, string message, bool isError)
+    {
+        var text = Servers + $"deploy D {{ {role} }}";
+        var diagnostic = Assert.Single(CompileWithServers(text).Diagnostics, d => d.Message.Contains(message));
+        Assert.Equal(isError ? Piper.Diagnostics.DiagnosticSeverity.Error : Piper.Diagnostics.DiagnosticSeverity.Warning, diagnostic.Severity);
+        Assert.Equal(text.IndexOf(at, text.IndexOf("deploy D", StringComparison.Ordinal), StringComparison.Ordinal), diagnostic.Span.Start);
+    }
+
     [Theory]
     [InlineData("deploy D { role a { replica 2; } }", "replica", "'replica' isn't part of a role")]
     [InlineData("deploy D { service a; }", "service", "Expected 'role', 'postgres' or 'image'")]

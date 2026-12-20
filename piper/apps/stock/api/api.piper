@@ -100,4 +100,8 @@ server StockServer(shards: Shards, url: string) {
     health "/healthz" ready "/ready" {
         check "cluster" (shards: Shards) => shards.Nodes().Contains(shards.address);
     }
+    // Stopped (a rolling update, a scale down): unready at once, but serving for 5 seconds while the load balancer
+    // stops sending requests here; then 10 for those in flight. Leaving the cluster comes after (deploy.piper).
+    drain 5 seconds;
+    shutdown 10 seconds;
 }

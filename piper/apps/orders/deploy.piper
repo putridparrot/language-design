@@ -6,16 +6,15 @@
 namespace Orders;
 
 deploy Orders to "k8s/orders.yaml" {
-    role orders {
+    // Its probes and the time it has to stop come from OrdersServer.
+    role orders runs OrdersServer {
         replicas 1;
         recreate;                                       // never two at once: they'd share the database file
         port http 8080 public 80;
-        health "/healthz";
         env Orders__Urls = "http://*:8080";
         env Orders__Connection = "Data Source=/data/orders.db";
         env Orders__PaymentWindowMinutes = "30";
         volume data "/data" size "1Gi";
-        stopping 30 seconds;
         resources cpu "100m" memory "128Mi" limit memory "256Mi";
     }
 }

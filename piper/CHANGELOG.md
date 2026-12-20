@@ -4,6 +4,11 @@
 
 What an existing program may notice:
 
+- New (deploy plugin): `role stock runs StockServer { … }` takes the role's probes from the server's `health` and
+  `ready`, and its grace period from its `drain` and `shutdown` (their sum, plus 5 seconds to exit), read from the
+  program. A `stopping` in the role shorter than that is an error, and a `health` there too is an error. A server with
+  a public or service port and no `drain` is a warning. apps/stock, apps/grid and apps/orders use it: grid's
+  coordinator and orders now drain, orders has a `ready` path, and grid's workers get 9 seconds to stop (was 5).
 - New (web and hosting plugins): a worker or hook can take a `Shutdown` (Piper.Hosting) instead of a
   `CancellationToken`. Its `Requested` is cancelled once the drain is over (take no more work), and its `Ending`
   shortly before the time to stop runs out (give back what's unfinished): 5 seconds before, or halfway through

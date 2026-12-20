@@ -1558,20 +1558,34 @@ never writes it), so no app's YAML is written by hand or drifts from the others'
 // piper.json: { "plugins": ["deploy"] }
 deploy Stock to "k8s/stock.yaml" {                // without `to`, Stock.k8s.yaml beside this file
     postgres "stock-db" database "stock";         // its Secret (password, connection), Service and StatefulSet
-    role stock {
+    role stock runs StockServer {                 // probes and grace period from the server's health, drain, shutdown
         replicas 3;
         args "--host", pod.ip;                    // pod.ip, pod.name: the downward API's, wired in
         port http 8080 public 80;                 // public: a LoadBalancer named as the app (on 80 here)
         port actors 8000;                         // `service`: a ClusterIP service named as the role, for other pods
-        health "/healthz" ready "/ready";         // liveness and readiness probes, on the http port
         env Events__Provider = "postgres";
         env Events__Connection = secret "stock-db" "connection";
-        stopping 30 seconds;                      // terminationGracePeriodSeconds
+        stopping 30 seconds;                      // more than the server needs: time to leave the cluster after it
         resources cpu "100m" memory "128Mi" limit memory "256Mi";
+    }
+    role batch {                                  // without `runs`, said here:
+        health "/healthz" ready "/ready";         // liveness and readiness probes, on the http port
+        stopping 30 seconds;                      // terminationGracePeriodSeconds
     }
 }
 ```
 
+- **`runs`:** `role stock runs StockServer { … }` names the `server` or `host` the role's pods run, and takes from it
+  what's otherwise written twice:
+  - its `health` and `ready` paths become the probes;
+  - its `drain` and `shutdown` (30 seconds without one, as .NET's) become the grace period, their sum plus 5 seconds
+    to exit.
+
+  A `stopping` written in the role is kept if it's long enough, for time the server doesn't know about (apps/stock's
+  nodes leave their cluster after the server stops), and is an error if it's shorter. A `health` in the role is an
+  error, as the server says it. If the server's times aren't written as numbers (`shutdown settings.seconds seconds`),
+  it's a warning unless the role says `stopping`. A server with a public or service port and no `drain` is a warning,
+  as requests already routed to a stopping pod would fail. A role without `runs` is as before.
 - **A role** is a Deployment named as the app (`stock`), or `app-role` (`grid-worker`), labelled with both. `recreate`
   keeps it to one pod at a time through an update; `volume data "/data" size "1Gi";` gives it a PersistentVolumeClaim
   mounted there (and needs one replica).
@@ -1582,7 +1596,7 @@ deploy Stock to "k8s/stock.yaml" {                // without `to`, Stock.k8s.yam
   address and settings from the environment (`env Orders__Urls = "http://*:8080";`), that image runs as the manifest says.
   apps/stock, apps/grid and apps/orders deploy so ([apps/orders/deploy.piper](../apps/orders/deploy.piper)).
 - **Not yet:** Docker Compose files (a service per node, as apps/stock's hand-written one has), Aspire's manifest, and
-  reading what the program already knows (its server's health paths, its `config` sections) rather than restating it.
+  reading more of what the program already knows (its `config` sections, its ports) rather than restating it.
 
 ### `args` (command-line options)
 

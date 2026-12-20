@@ -72,7 +72,11 @@ server OrdersServer(settings: Settings, urls: string) {
     consume PaymentsIn(engine);
     problems;
     endpoints Api;
-    health "/healthz";
+    health "/healthz" ready "/ready";
+    // Stopped (an update): unready at once, but serving for 5 seconds while the load balancer catches up; then 20
+    // for what's in flight. deploy.piper's grace period is worked out from these.
+    drain 5 seconds;
+    shutdown 20 seconds;
 }
 
 /// Makes the warehouse's tables, if they aren't there.

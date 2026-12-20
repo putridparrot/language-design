@@ -56,8 +56,8 @@ async fn Worker(options: Options) => Task<int> {
 }
 
 /// A worker node's workers, run until the host is asked to stop: then they take no more chunks, and finish the one in
-/// hand, or give it back if time's nearly up. Kubernetes gives the pod 5 seconds (deploy.piper's `stopping`), so it
-/// has 4, and gives back what isn't done 2 seconds before they're up, in time to reach the coordinator.
+/// hand, or give it back 2 seconds before its 4 are up, in time to reach the coordinator. Kubernetes gives the pod
+/// those 4 and 5 more to exit (deploy.piper's `runs WorkerNode`).
 host WorkerNode(node: ActorSystem, options: Options, name: string) {
     logging off;
     telemetry "grid-worker";

@@ -42,4 +42,7 @@ server GridServer(jobs: Jobs, url: string) {
             true
         }
     }
+    // Stopped: unready at once, but serving the dashboard and workers for 5 seconds while the Services catch up.
+    drain 5 seconds;
+    shutdown 10 seconds;
 }
