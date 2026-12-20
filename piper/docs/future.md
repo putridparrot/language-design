@@ -1164,6 +1164,7 @@ developer's machine with no cloud at all. What's built so far follows this:
 | Persisted actors' events | `IEventStore`, chosen by `Events:Provider` | `memory`; `sqlite` | `sqlserver` (Azure SQL, Amazon RDS), `postgres` (Amazon RDS and Aurora, Cloud SQL, Azure's) |
 | Cluster membership | `IClusterMembership`, chosen by `Cluster:Provider` | `memory`; `static` (seed nodes); `sqlite` | `postgres`, `sqlserver` (leases in a database the nodes share) |
 | Telemetry | OpenTelemetry's protocol (OTLP) | nothing, or Aspire's dashboard | any OTLP backend (Azure Monitor, AWS X-Ray, Google Cloud Trace, Jaeger) |
+| Feature flags | `IFeatureFlags`, chosen by `Features:Provider` | `config` (the section's values) | to come: a flag service, OpenFeature's providers |
 | Remote actors' transport | `IActorTransport`, chosen by `Actors:Provider` | `memory` | `http` (HTTP/2 on Kestrel, built in); `proto` (Proto.Actor's gRPC, with the proto-actor plugin) |
 
 The choice is made by Piper.Runtime's provider registry (see [plugins](plugins.md#providers-chosen-by-configuration)):
@@ -1271,6 +1272,7 @@ finishing it), container publishing, and hosted workers; and of actor clustering
      The compiler checks it handles each of the actor's events (or says which it ignores), and the events' recorded
      shapes cover it during a rollout. A view lags its events, so reading it is eventually consistent; one that must
      be current asks the actor instead. In simulated tests, projections run on the simulated clock like everything else.
+     Designed below: [projections](#projections-the-read-side-a-design).
 4. **Failure policies.** The same patterns were written by hand several times: stock retries once after a dead letter,
    grid lends chunks with a lease and ignores late results, the tracker retries its webhook (with `[Retry]`). The
    aspects plugin could add `[Timeout]` and `[CircuitBreaker]` beside `[Retry]`, and asks to remote actors take the
@@ -1435,15 +1437,16 @@ More, around the services themselves:
   keeps each request's `Idempotency-Key` and its response, in memory or a database (the data plugin's
   `idempotency;`), and answers a retry with the same response; apps/tracker's posts are. Still to come: a warning
   for `idempotent` endpoints mapped by hand without `PiperIdempotency.Use(app)` (a `server` always adds it).
-- **Feature flags,** as every cloud service here: an `IFeatureFlags` trait (`flags.IsOn("new-checkout", user.id)`, and
-  variants beyond on and off), a local provider reading configuration (`"Features": { "new-checkout": 10 }` for 10% of
-  keys, hashed so a user's answer stays the same), and others (a flag service, OpenFeature's providers) registered
-  and chosen by `Features:Provider`. A library, not language; what Piper adds is where flags meet its checks:
-  - **In a workflow,** a flag's answer can change between a run and its replay, so reading one is a compile error
-    there (PIP0513) unless through `flow`, which records it as `flow.Now()` is;
-  - **In simulated tests,** each flag read is one of the run's choices, so both sides of a flag are explored and a
-    failure shrinks to the flags that cause it;
-  - flags read in the program are listed by `piper doc --ops` with the configuration, so stale ones can be found.
+- ~~**Feature flags**~~, done (see [plugins](plugins.md#feature-flags)): Piper.Runtime's `IFeatureFlags`
+  (`flags.IsOn("new-checkout", user.id)`, `flags.Variant("banner", user.id)`), a service chosen by
+  `Features:Provider` as the others are, its local provider (`config`) reading the section (`"new-checkout": 10` for
+  10% of keys, hashed so a key's answer stays the same; `{ "blue": 50, "green": 50 }` for variants). Where flags meet
+  Piper's checks: reading one in a workflow is PIP0513 (`await flow.IsOn(flags, …)` records it), and in a simulation
+  each flag's answer is one of the run's choices, so both sides are tried and a failure shrinks to the flags that
+  cause it. Still to come:
+  - providers beyond configuration (a flag service; OpenFeature's, through its .NET SDK, in a plugin);
+  - the local provider following changes to the configuration without a restart;
+  - flags read in the program listed by `piper doc --ops` with the configuration, so stale ones can be found.
 
 ### A messaging plugin
 
@@ -1532,6 +1535,96 @@ done (`bus from "Messaging";`, `consume`, `relay`); then sagas.
 **To decide:** whether Piper services must interoperate with existing C# services on the same bus. Their envelope
 (headers, type names, correlation) is a protocol; if they use MassTransit's or NServiceBus's, the transports would need
 an option to read and write it.
+
+### Projections, the read side: a design
+
+**Status:** designed, not built.
+
+**The problem.** A persisted actor answers questions about itself: how much `tea` is in stock. A question across all
+of them, such as "every product below its reorder level" or "what sold today", has nowhere to go. apps/stock would
+have to ask every product actor in turn, on every node, which is slow and grows with the catalogue. The events that
+answer it are all in the store already. What's missing is something that reads them as they're saved and keeps a
+table that answers the question, the read side of CQRS.
+
+**The proposal: a `projection`, from an actor's events into tables of a database.**
+
+```piper
+record Level(sku: string, onHand: int, reserved: int);
+
+database StockViews {
+    table Levels: Level key sku index onHand;
+    projections;                                   // where each projection notes how far it has read
+}
+
+projection StockLevels from Product into StockViews(Levels) version 1 {
+    on Received(quantity) { await Change(db, key, l => { ...l, onHand: l.onHand + quantity }); }
+    on Reserved(quantity) { await Change(db, key, l => { ...l, onHand: l.onHand - quantity, reserved: l.reserved + quantity }); }
+    ignore Released;
+}
+
+// Read like any table: eventually consistent, as it lags the events by a moment.
+let low = await views.Levels.Where(l => l.onHand < 10).ToListAsync();
+```
+
+- **What a handler has:** the event's fields, as an actor's `event` does; `key`, the actor's identity (its
+  `persisted by` field, typed as the actor declares it, read back from the stream's name); and `db`, the view's
+  database, one for each batch of events.
+- **Checked by the compiler:**
+  - the actor is `persisted`, and the database has `projections;`;
+  - each of the actor's events is handled or named in `ignore`, so an event added to the actor fails the build until
+    every projection of it says what it does with it, and handling an event the actor doesn't have is an error;
+  - a handler changes only the tables in its `into` (`db.Levels`), so a rebuild can empty them and nothing is left
+    behind;
+  - a handler can't read the clock, random numbers or new ids (as in a workflow, PIP0513): a rebuild would give
+    other rows.
+- **Exactly once, and in order for each actor:** the view's changes and how far the projection has read are saved in
+  one transaction, in the view's database (Piper's `PiperProjections` table, as the outbox's is), so a crash between
+  them can't apply an event twice or skip one. How far is kept for each stream (how many of `Product/tea`'s events are
+  applied), so each actor's events are applied in order. No order across actors is promised, as there is none: their
+  events are written at once, on different nodes. A question needing one uses times in the events.
+- **Finding new events:** `IEventStore` gains a read of a kind's events (`Product/…`) saved since a time, through the
+  event table's `Saved` column, with no new column. It looks back a margin (a minute by default) so an event whose save
+  committed late, or came from a node whose clock is behind, isn't missed, and the per-stream counts skip what's
+  already applied.
+- **Reading the events as the actor does:** the actor plugin makes the actor's reading public
+  (`ProductEvent.Read(json)`), with its versions and upgrades, so a projection reads an event saved by an older
+  release as the actor would.
+- **Running:** a server's or host's `projections StockLevels from store into views;`, as `workflows` and `relay` are,
+  polling every second by default (`every 5s`), on PiperRuntime's clock, so it's simulated too. With several nodes,
+  one runs each projection at a time, through a lease in `PiperProjections`, as the outbox's relays claim their rows.
+  The per-stream counts keep it right even if two overlap for a moment.
+- **Rebuilding:** a projection's `version`. When the running version is later than the one recorded, its runner
+  empties its tables and reads every event from the start. Until it has caught up, `StockLevels.IsCaughtUp(views)`
+  is false, which a `ready` check can wait on.
+- **Tests:** `await StockLevels.CatchUp(store, views)` applies everything saved so far, so a test sends the actor its
+  messages and checks the view straight after.
+- **Compatibility:** the actor's events' recorded shapes already cover a projection, and its tables are in the
+  database's shape, so migrations cover them. A change to a table that needs its rows made again is a new `version`.
+
+**Decided:**
+
+1. **Times, not a global sequence, to find new events.** An auto-numbered column would order events across streams,
+   but numbers are taken when a save starts and seen when it commits, so a reader can pass a gap that's filled later
+   and miss it for good. Per-stream counts with a look-back can't miss one, and need no change to tables already
+   holding events.
+2. **`ignore` is written out.** If saying nothing about an event meant skipping it, a new event would be skipped
+   quietly by every projection; written out, each one is a decision someone made.
+3. **Rebuilt in place,** not into a copy swapped in when done: simpler, and `IsCaughtUp` says when it can be read.
+   A copy could come later if a view's readers can't wait.
+4. **In the data plugin:** a projection is about a database's tables, and its runner is Piper.Data's. It finds the
+   actor through the actor plugins' generated code (`ProductEvent`), so it works with either actor plugin.
+
+**Steps:**
+
+1. The runtime: `IEventStore`'s read since a time (the memory and database stores), `ProductEvent.Read`, and
+   Piper.Data's projection runner (per-stream counts and the lease in `PiperProjections`, each batch one
+   transaction, `CatchUp`, `IsCaughtUp`, rebuilding on a new version).
+2. The `projection` declaration, with its checks.
+3. The `projections` clause in a server or host, and apps/stock using it: a page of products low on stock, read from
+   the view rather than asking every actor.
+
+**Later, if wanted:** a projection of several actors' events (`from Product, Order`); an event's saved time given to
+handlers; waking a node's runner as its own actors save, so a read after a write usually sees it at once.
 
 ## One versioning system: a design
 
