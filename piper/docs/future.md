@@ -1165,6 +1165,7 @@ developer's machine with no cloud at all. What's built so far follows this:
 | Cluster membership | `IClusterMembership`, chosen by `Cluster:Provider` | `memory`; `static` (seed nodes); `sqlite` | `postgres`, `sqlserver` (leases in a database the nodes share) |
 | Telemetry | OpenTelemetry's protocol (OTLP) | nothing, or Aspire's dashboard | any OTLP backend (Azure Monitor, AWS X-Ray, Google Cloud Trace, Jaeger) |
 | Feature flags | `IFeatureFlags`, chosen by `Features:Provider` | `config` (the section's values) | to come: a flag service, OpenFeature's providers |
+| Distributed locks | `IDistributedLocks`, chosen by `Locks:Provider` | `memory` | `postgres`, `sqlserver`, `sqlite` (leases in a database the processes share) |
 | Remote actors' transport | `IActorTransport`, chosen by `Actors:Provider` | `memory` | `http` (HTTP/2 on Kestrel, built in); `proto` (Proto.Actor's gRPC, with the proto-actor plugin) |
 
 The choice is made by Piper.Runtime's provider registry (see [plugins](plugins.md#providers-chosen-by-configuration)):
@@ -1252,7 +1253,11 @@ finishing it), container publishing, and hosted workers; and of actor clustering
      others to answer. Still at most once for a node that crashes;
    - placement beyond hashing: keeping an actor near what it uses, or on a node with room;
    - ~~**singletons**~~, done (`Scheduler.HostSingleton(cluster, …)`, `Scheduler.Singleton(node)`, the owner asking the
-     others to let go first). As written (the distributed lock is still to come): one instance of an actor in the whole cluster (a scheduler, a coordinator such as apps/grid's),
+     others to let go first), and so is ~~the distributed lock~~ (Piper.Runtime's `IDistributedLocks`, see
+     [plugins](plugins.md#distributed-locks): `await locks.Lock("nightly-report", 30s)`, held with `using`, renewed
+     while held, with a fencing token and `Lost`; `memory` locally, leases in the shared database with the data plugin).
+     Not on the cluster, as first written: a service chosen by configuration, as the others are, so a program with no
+     cluster can use one too. As written: one instance of an actor in the whole cluster (a scheduler, a coordinator such as apps/grid's),
      started on its owner and moved as members change, as keyed actors already are, with the store's single writer
      keeping two nodes from running it while they disagree. Most needs for leader election are this, so no consensus
      algorithm (Raft, Paxos) is planned. A distributed lock (`await cluster.Lock("nightly-report", lease: 30s)`, held

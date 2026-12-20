@@ -4,6 +4,10 @@
 
 What an existing program may notice:
 
+- New: distributed locks, Piper.Runtime's `IDistributedLocks` (`await using let held = await locks.Lock("nightly-report",
+  30s);`, `TryLock`), chosen by `Locks:Provider`: `memory` locally, and with the data plugin `sqlite`, `postgres` and
+  `sqlserver` (a `PiperLocks` table). A `HeldLock` is renewed while held, and has a fencing `Token` and a `Lost`
+  cancellation.
 - New (actor plugins): an ask's handler takes failure policies, `[Retry(3, 200ms)] [Timeout(2s)]
   [CircuitBreaker(5, 30s)] [Bulkhead(10)] on Show() => Level { … }`, applied where it's asked (Retry outermost,
   then CircuitBreaker, Bulkhead and Timeout, whatever order they're written in), with Piper.Runtime's new
@@ -207,6 +211,10 @@ What's new:
 
 What an existing program may notice:
 
+- New: distributed locks, Piper.Runtime's `IDistributedLocks` (`await using let held = await locks.Lock("nightly-report",
+  30s);`, `TryLock`), chosen by `Locks:Provider`: `memory` locally, and with the data plugin `sqlite`, `postgres` and
+  `sqlserver` (a `PiperLocks` table). A `HeldLock` is renewed while held, and has a fencing `Token` and a `Lost`
+  cancellation.
 - New (actor plugins): an ask's handler takes failure policies, `[Retry(3, 200ms)] [Timeout(2s)]
   [CircuitBreaker(5, 30s)] [Bulkhead(10)] on Show() => Level { … }`, applied where it's asked (Retry outermost,
   then CircuitBreaker, Bulkhead and Timeout, whatever order they're written in), with Piper.Runtime's new

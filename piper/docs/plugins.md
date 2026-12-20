@@ -1403,6 +1403,7 @@ let store = PiperHost.Provider<IEventStore>(configuration, "Events");
 | `IMessageTransport` (messaging) | `memory` | `rabbitmq` (the rabbitmq plugin); adapters to come for Azure Service Bus, Amazon SQS and Google Pub/Sub |
 | `IActorTransport` (remote actors) | `memory` | `http` (HTTP/2); both come with the remote-actors plugin. `proto` (Proto.Actor's gRPC remoting, the proto-actor plugin) |
 | `IFeatureFlags` (feature flags) | `config` (the section's own values) | to come: a flag service, OpenFeature's providers |
+| `IDistributedLocks` (locks) | `memory` (within the process) | `sqlite`, `sqlserver`, `postgres` (the data plugin: leases in a database the processes share) |
 
 - **Code doesn't depend on this:** an actor, a function or a test takes the service as a value
   (`Shelf.Spawn(store, …)`), so nothing outside a program's startup knows about configuration or dependency injection;
@@ -1444,6 +1445,49 @@ match flags.Variant("banner", user.id) { Some("blue") => …, Some(_) => …, No
   (`flag new-checkout for ada: on (configured off)`). A provider of its own does the same through `FeatureFlagRuns`.
 - **In a workflow,** reading a flag is an error (PIP0513), as its answer could change before a replay:
   `await flow.IsOn(flags, "new-checkout", key)` and `flow.Variant(…)` record it as a step.
+
+### Distributed locks
+
+Piper.Runtime's `IDistributedLocks` lets one process at a time, of all those sharing the provider, do something: run a
+nightly report, migrate a table, call a service that mustn't be called twice. A lock is held for a lease, which its
+holder renews while it runs, so a holder that crashes lets go when its lease runs out rather than holding the lock for
+ever.
+
+```json
+"Locks": { "Provider": "postgres", "Connection": "…" }      // or sqlite, sqlserver; memory (the local one) if unset
+```
+
+```piper
+host Reports {
+    provider locks: IDistributedLocks from "Locks";
+    worker every 1 hour (locks: IDistributedLocks) => RunNightly(locks);
+}
+
+async fn RunNightly(locks: IDistributedLocks) {
+    // None at once if another holds it: this process leaves the report to them.
+    if await locks.TryLock("nightly-report", 30s) is Some(held) {
+        await using let _ = held;
+        await Report(held.Token, held.Lost);
+    }
+}
+
+await using let held = await locks.Lock("migrate", 30s);              // waits for it, as long as it takes
+await using let held = await locks.Lock("migrate", 30s, within: 1min);  // or throws a TimeoutException
+```
+
+- **Held:** `TryLock` and `Lock` give a `HeldLock`, renewed every third of its lease until it's disposed, which lets
+  go of it at once. `Lock` tries again every second (or every third of the lease, if that's shorter).
+- **Lost:** a renewal refused (the lease ran out while the process was paused or cut off, and another took it), or
+  none made for a whole lease (the store unreachable), cancels `held.Lost` and makes `held.IsHeld` false. Work done
+  under the lock should take `Lost` and stop, as another may hold the lock by then.
+- **Tokens:** each time a name is taken it gets a larger `held.Token` (a fencing token). A paused holder can't know
+  it lost the lock until it next renews, so what it writes to can refuse a write carrying a token smaller than one it
+  has seen.
+- **Providers:** `memory`, the local one, keeps the leases in the process (`MemoryDistributedLocks`), on the
+  runtime's clock, so in a simulation leases run out in simulated time and the timeline notes each one lost. With the
+  data plugin, `sqlite`, `postgres` and `sqlserver` keep them in a `PiperLocks` table (made if it isn't there), a row
+  for each name, timed by the database's clock as cluster membership's leases are. A provider of its own implements
+  `AcquireAsync`, `RenewAsync` and `ReleaseAsync`; taking, waiting and renewing are the interface's own.
 
 ### `telemetry` (OpenTelemetry)
 

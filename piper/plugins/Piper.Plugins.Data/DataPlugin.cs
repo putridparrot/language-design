@@ -26,7 +26,7 @@ public sealed class DataPlugin : IPiperPlugin
     /// Persisted actors' event stores, and clusters' memberships (leases in a shared table), in a database chosen by
     /// configuration: sqlite, sqlserver, postgres.
     /// </summary>
-    public IReadOnlyList<string> Providers => ["Piper.Data.DatabaseEventStore.RegisterProviders", "Piper.Data.DatabaseClusterMembership.RegisterProviders"];
+    public IReadOnlyList<string> Providers => ["Piper.Data.DatabaseEventStore.RegisterProviders", "Piper.Data.DatabaseClusterMembership.RegisterProviders", "Piper.Data.DatabaseLocks.RegisterProviders"];
 
     public IReadOnlyList<PluginKeyword> Keywords { get; } =
     [

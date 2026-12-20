@@ -66,6 +66,7 @@ public static class PiperProviders
     {
         Register<IEventStore>("memory", _ => new MemoryEventStore(), local: true);
         Register<IFeatureFlags>("config", settings => new ConfiguredFeatureFlags(settings), local: true);
+        Register<IDistributedLocks>("memory", _ => new MemoryDistributedLocks(), local: true);
     }
 
     /// <summary>
