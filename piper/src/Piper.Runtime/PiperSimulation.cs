@@ -201,8 +201,9 @@ public sealed class PiperSimulation : PiperRuntime
             if (_departures.Count > from)
             {
                 var first = _departures[from];
+                List<int> indexes = [.. _departures.Skip(from).SelectMany(d => d.Indexes)];
                 _departures.RemoveRange(from, _departures.Count - from);
-                _departures.Add(first with { Label = label(result) ?? first.Label });
+                _departures.Add(first with { Label = label(result) ?? first.Label, Indexes = indexes });
             }
         }
         return result;
@@ -214,7 +215,7 @@ public sealed class PiperSimulation : PiperRuntime
         if (value == 0)
             return;
         lock (_departures!)
-            _departures.Add(new SimulationChoice(Elapsed, _lines, _kind));
+            _departures.Add(new SimulationChoice(Elapsed, _lines, _kind) { Indexes = [index] });
     }
 
     /// <summary>A time as a failure's report shows it: in milliseconds below a second. Compared with
@@ -293,11 +294,59 @@ public sealed class PiperSimulation : PiperRuntime
             options.ShrinkAttempts);
         var (shown, recorded) = Recorded(shrunk,
             (choices, streams) => Attempt(seed, new PiperChoices(choices, streams!, null, 100) { Limit = MaxChoices }, body, options, record: true));
+        var differences = recorded
+            ? Compare(shown, (choices, streams) => Attempt(seed, new PiperChoices(choices, streams!, null, 100) { Limit = MaxChoices }, body, options))
+            : [];
         throw new SimulationFailedException(seed, shown.Failure!, shown.Timeline)
         {
             Shrinks = shrinks, Departures = CountDepartures(shrunk.Choices), Lines = shown.Lines, Choices = shown.Departures,
-            Recorded = recorded, AllNeeded = settled, ShrinkAttempts = options.ShrinkAttempts,
+            Recorded = recorded, AllNeeded = settled, ShrinkAttempts = options.ShrinkAttempts, Differences = differences,
         };
+    }
+
+    /// <summary>The most of a failure's choices each run again without, to show what it changed.</summary>
+    private const int MostCompared = 10;
+
+    /// <summary>
+    /// What each of a failed run's first few choices changed: the run again without it (that choice the calmest, every
+    /// other as it was, each stream its own), and where its timeline parts from the failed run's. One run per choice,
+    /// only when a test fails, gives most of what tracing which message caused which would, without tracing every run.
+    /// </summary>
+    private static List<SimulationDifference> Compare<T>(Outcome<T> failed, Func<List<ulong>, IReadOnlyList<int>?, Outcome<T>> run)
+    {
+        List<SimulationDifference> differences = [];
+        foreach (var choice in failed.Departures.Take(MostCompared))
+        {
+            var calmer = new List<ulong>(failed.Choices);
+            foreach (var index in choice.Indexes)
+                calmer[index] = 0;
+            var without = run(calmer, failed.Streams);
+            var (with, otherwise) = Parting(failed.Lines, without.Lines);
+            differences.Add(new SimulationDifference(choice, without.Failure,
+                without.Failure is { } failure && Same(failure, failed.Failure!), with, otherwise));
+        }
+        return differences;
+    }
+
+    /// <summary>The first line at which two runs' timelines differ (in time or text), in each: null for a run whose
+    /// timeline had ended there, and both null if they don't differ.</summary>
+    private static (SimulationLine? A, SimulationLine? B) Parting(IReadOnlyList<SimulationLine> a, IReadOnlyList<SimulationLine> b)
+    {
+        // Lines are numbered from the run's start; the earliest may have been let go (SimulationOptions.TimelineLimit).
+        var (i, j) = (0, 0);
+        while (i < a.Count && j < b.Count && a[i].Number != b[j].Number)
+        {
+            if (a[i].Number < b[j].Number)
+                i++;
+            else
+                j++;
+        }
+        for (; i < a.Count && j < b.Count; i++, j++)
+        {
+            if (a[i].At != b[j].At || a[i].Text != b[j].Text)
+                return (a[i], b[j]);
+        }
+        return (i < a.Count ? a[i] : null, j < b.Count ? b[j] : null);
     }
 
     /// <summary>
@@ -773,6 +822,10 @@ public sealed class SimulationFailedException(int? seed, Exception error, IReadO
     /// <summary>How many runs shrinking may take (<see cref="SimulationOptions.ShrinkAttempts"/>).</summary>
     public int ShrinkAttempts { get; init; }
 
+    /// <summary>What each of the first few <see cref="Choices"/> changed, from the run again without it: for a run from
+    /// a seed (a property test's run is shrunk with its values, so a choice can't be taken away alone).</summary>
+    public IReadOnlyList<SimulationDifference> Differences { get; init; } = [];
+
     /// <summary>The routine lines always shown before the failure, with the notable ones.</summary>
     private const int LastLines = 10;
 
@@ -800,7 +853,12 @@ public sealed class SimulationFailedException(int? seed, Exception error, IReadO
     {
         var report = new List<string> { Cause() };
         var choices = Recorded ? Choices : [];
-        report.AddRange(choices.Take(whole ? int.MaxValue : MostShown).Select(c => "  " + c));
+        foreach (var choice in choices.Take(whole ? int.MaxValue : MostShown))
+        {
+            report.Add("  " + choice);
+            if (Differences.FirstOrDefault(d => ReferenceEquals(d.Choice, choice)) is { } difference)
+                report.AddRange(Changed(difference));
+        }
         if (!whole && choices.Count > MostShown)
             report.Add($"  ... and {choices.Count - MostShown} more");
 
@@ -810,6 +868,38 @@ public sealed class SimulationFailedException(int? seed, Exception error, IReadO
             report.AddRange(LeadingUp(whole));
         }
         return string.Join("\n", report);
+    }
+
+    /// <summary>
+    /// What a choice changed, under it in the report: how the run went without it, and where the two runs part.
+    /// </summary>
+    private static IEnumerable<string> Changed(SimulationDifference difference)
+    {
+        const string Indent = "                 ";   // under the choice's label
+        var outcome = difference switch
+        {
+            { Failure: null } => "Without it, the run passes.",
+            { FailsTheSame: true } => "Without it, the run fails the same way: it may not be needed.",
+            { Failure: { } other } => $"Without it, the run fails otherwise: {FirstLine(other)}",
+        };
+        static string Line(SimulationLine? line) => line is null ? "(its timeline had ended)" : $"{line.At.TotalSeconds:0.000}s  {line.Text}";
+        if (difference is { With: null, Without: null })
+        {
+            yield return Indent + outcome + " Their timelines don't differ.";
+            yield break;
+        }
+        yield return Indent + outcome + " They part at:";
+        yield return Indent + "  with it:     " + Line(difference.With);
+        yield return Indent + "  without it:  " + Line(difference.Without);
+    }
+
+    /// <summary>An exception's message as one line, with its type unless it's an assertion's.</summary>
+    private static string FirstLine(Exception error)
+    {
+        var message = error.Message.Split('\n')[0].TrimEnd();
+        if (message.Length > 100)
+            message = message[..97] + "...";
+        return error is PiperAssertionException ? message : $"{error.GetType().Name}: {message}";
     }
 
     /// <summary>The report's first line: how far the run is from the calmest, and whether each choice is needed.</summary>
@@ -894,8 +984,18 @@ public sealed record SimulationLine(long Number, TimeSpan At, string Text, bool 
 /// </summary>
 public sealed record SimulationChoice(TimeSpan At, long AfterLine, string Label)
 {
+    /// <summary>Where in the run's choices it was drawn (one decision may draw several), to make it the calmest.</summary>
+    internal IReadOnlyList<int> Indexes { get; init; } = [];
+
     public override string ToString() => $"{At.TotalSeconds,10:0.000}s  {Label}";
 }
+
+/// <summary>
+/// What one of a failed run's choices changed: how the run went without it (that choice the calmest, the rest as they
+/// were), whether it failed, and so how, and the first line at which the two runs' timelines differ, in each (null
+/// for one that had ended), or neither if they don't.
+/// </summary>
+public sealed record SimulationDifference(SimulationChoice Choice, Exception? Failure, bool FailsTheSame, SimulationLine? With, SimulationLine? Without);
 
 /// <summary>
 /// A <see cref="Random"/> whose numbers are a run's choices (<see cref="PiperChoices"/>): a seed's when it's explored,

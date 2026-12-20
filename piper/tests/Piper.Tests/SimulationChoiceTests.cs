@@ -158,6 +158,9 @@ public class SimulationChoiceTests
         var expected = """
             What made it fail: 1 choice away from the calmest run, needed (shrinking couldn't do without it):
                    1.000s  lost: the reply
+                             Without it, the run passes. They part at:
+                               with it:     1.000s  no reply
+                               without it:  (its timeline had ended)
             Leading up to it (simulated time):
                    0.000s  started
                            ... 30 routine lines
@@ -177,10 +180,52 @@ public class SimulationChoiceTests
             """;
         Assert.Equal(expected.ReplaceLineEndings("\n"), failed.Report());
         var whole = failed.Report(whole: true).Split('\n');
-        Assert.Equal("The whole run (simulated time):", whole[2]);
-        Assert.Equal(2 + 1 + 1 + 30 + 1 + 1 + 12, whole.Length);
+        Assert.Equal("The whole run (simulated time):", whole[5]);
+        Assert.Equal(2 + 3 + 1 + 1 + 30 + 1 + 1 + 12, whole.Length);
         Assert.StartsWith("The simulation with seed ", failed.Message);
         Assert.Contains("\nWhat made it fail: 1 choice away", failed.Message);
+    }
+
+    /// <summary>
+    /// Each needed choice is run again without, which shows what it changed: without one, the run fails otherwise; without
+    /// the other, it passes; and where each parts from the failed run.
+    /// </summary>
+    [Fact]
+    public void Each_choice_says_how_the_run_goes_without_it()
+    {
+        Task Body(PiperSimulation simulation)
+        {
+            var a = simulation.Chance(0.5, () => "a", "a");
+            simulation.Log($"a: {a}");
+            var b = simulation.Chance(0.5, () => "b", "b");
+            simulation.Log($"b: {b}");
+            return a && b ? throw new InvalidOperationException("both")
+                : b ? throw new ArgumentException("only b")
+                : Task.CompletedTask;
+        }
+
+        var failed = Enumerable.Range(1, 100).Select(seed =>
+        {
+            try
+            {
+                PiperSimulation.Run(seed, Body);
+                return null;
+            }
+            catch (SimulationFailedException e)
+            {
+                return e;
+            }
+        }).First(e => e?.InnerException?.Message == "both")!;
+
+        var (a, b) = (failed.Differences[0], failed.Differences[1]);
+        Assert.Equal(("a", "b"), (a.Choice.Label, b.Choice.Label));
+        Assert.IsType<ArgumentException>(a.Failure);
+        Assert.False(a.FailsTheSame);
+        Assert.Equal(("a: True", "a: False"), (a.With?.Text, a.Without?.Text));
+        Assert.Null(b.Failure);
+        Assert.Equal(("b: True", "b: False"), (b.With?.Text, b.Without?.Text));
+        Assert.Contains("Without it, the run fails otherwise: ArgumentException: only b They part at:", failed.Report());
+        Assert.Contains("Without it, the run passes. They part at:", failed.Report());
     }
 
     [Fact]

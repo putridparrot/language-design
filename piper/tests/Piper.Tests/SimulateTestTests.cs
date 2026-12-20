@@ -195,6 +195,10 @@ public class SimulateTestTests
                     PrintLine(report[0]);
                     PrintLine(report[1].Contains("  lost: sim:1 -> sim:2: "));
                     PrintLine(report.Count(line => line.StartsWith("> ") && line.Contains("lost: sim:1 -> sim:2: ")));
+                    // Without it the run passes, and the two part where it was lost: delivered, rather than LOST.
+                    PrintLine(report[2].Trim());
+                    PrintLine(report[3].Trim().StartsWith("with it:") && report[3].EndsWith("  LOST"));
+                    PrintLine(report[4].Trim().StartsWith("without it:") && report[4].Contains("sim:1 -> sim:2: ") && !report[4].Contains("LOST"));
                 }
             }
             """, "shrink.piper", new CompilationOptions(LineDirectives: true) with { Plugins = RemoteActors.Value.Plugins, References = RemoteActors.Value.References });
@@ -202,7 +206,8 @@ public class SimulateTestTests
         var run = Runner.Run(result.Files, references: result.References);
         Assert.True(run.Success, string.Join("\n", run.Errors));
         Assert.Equal("1\nTrue\n1\nExpected 20 but got 19\n" +
-            "What made it fail: 1 choice away from the calmest run, needed (shrinking couldn't do without it):\nTrue\n1\n",
+            "What made it fail: 1 choice away from the calmest run, needed (shrinking couldn't do without it):\nTrue\n1\n" +
+            "Without it, the run passes. They part at:\nTrue\nTrue\n",
             run.Output.Replace("\r\n", "\n"));
     }
 

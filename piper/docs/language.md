@@ -2476,9 +2476,15 @@ FAIL no update is lost
   as notable (a node crashing, a flag's answer), each choice in its place, marked `>`, and the last ten lines, with
   the routine lines between (messages delivered) counted. `piper test --seed 1849 --timeline` shows the whole run.
 
+  Under each choice (the first ten), the run again without it says what it changed: whether it then passes, fails
+  otherwise, or fails the same way, and where the two runs part.
+
   ```
   What made it fail: 1 choice away from the calmest run, needed (shrinking couldn't do without it):
          0.003s  lost: sim:1 -> sim:2: Tell counter "Add"
+                   Without it, the run passes. They part at:
+                     with it:     0.003s  sim:1 -> sim:2: Tell counter "Add"  LOST
+                     without it:  0.003s  sim:1 -> sim:2: Tell counter "Add"
   Leading up to it (simulated time):
          0.000s  sim:1: started
                  ... 4 routine lines

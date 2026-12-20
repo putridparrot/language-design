@@ -1643,8 +1643,8 @@ handlers; waking a node's runner as its own actors save, so a read after a write
 
 ### A failed simulation, shown as what caused it: a design
 
-**Status:** steps 1 and 2 are done: labelled choices, notable and routine lines, and the report, with
-`piper test --timeline`. Step 3, what each departure changed, is next.
+**Status:** done: labelled choices, notable and routine lines, the report with `piper test --timeline`, and what each
+departure changed.
 
 **The problem.** A simulated test that fails is shrunk to the fewest choices that still fail it, and says how many
 ("shrunk 14 times, to 3 choices from the calmest run"), but not which. What it shows is the shrunk run's last 60
@@ -1717,7 +1717,20 @@ FAIL no product is oversold, whatever the network and the nodes do
 2. ~~The report~~, done: `SimulationFailedException.Report`, which its `Message`, `piper test` and simulated property
    tests show, leads with the departures and whether each is needed (`AllNeeded`), then the lines leading up to the
    failure; `piper test --timeline` shows the whole run.
-3. What each departure changed: the first difference between the failing run and the run without it.
+3. ~~What each departure changed~~, done: for a run from a seed, each of the first ten departures is run again
+   without (it the calmest, every other as it was, in its stream), and the report says under it whether that run
+   passes, fails otherwise, or fails the same way (so it may not be needed), and the first line at which the two
+   timelines part, in each (`SimulationFailedException.Differences`). A property test's run is shrunk with its values,
+   in one stream, so a departure can't be taken away alone there, and isn't. For a crash, the runs part at the crash
+   itself; for a lost message, where it was lost, delivered instead.
+
+   ```
+   What made it fail: 1 choice away from the calmest run, needed (shrinking couldn't do without it):
+          2.504s  chaos: sim:1 crashed
+                    Without it, the run passes. They part at:
+                      with it:     2.504s  sim:1: crashed
+                      without it:  3.005s  sim:2 -> sim:1: Reply ["sim:1","sim:2","sim:3"]
+   ```
 
 **Seen once it was built, and fixed:** on a cluster with chaos, shrinking used its whole budget (500 runs) and the
 report listed, besides the crash that matters, 8 slower pings and steps run out of order. Two causes:

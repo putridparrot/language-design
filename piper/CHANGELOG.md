@@ -29,6 +29,10 @@ What an existing program may notice:
   choices another gets. A cluster's lost count found by its chaos now shrinks in 41 runs to the one crash, where it
   stopped at 500 with 9 choices. `Chance`, `Between` and `Choosing` take a `stream`. A seed fails as it did; what it
   shrinks to can differ.
+- New: a failed simulation from a seed says what each of its (first ten) choices changed. Each is run again without,
+  and under it the report says whether the run then passes, fails otherwise, or fails the same way (so it may not be
+  needed), and the first line at which the two runs' timelines part: "with it: … LOST", "without it: …"
+  (`SimulationFailedException.Differences`). One more run per choice, only when a test fails.
 - New (actor plugins): an ask's handler takes failure policies, `[Retry(3, 200ms)] [Timeout(2s)]
   [CircuitBreaker(5, 30s)] [Bulkhead(10)] on Show() => Level { … }`, applied where it's asked (Retry outermost,
   then CircuitBreaker, Bulkhead and Timeout, whatever order they're written in), with Piper.Runtime's new
