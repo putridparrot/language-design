@@ -219,6 +219,80 @@ deploy Shop {
 <p>A worker's <code>Shutdown</code> tells it when to take no more work (<code>Requested</code>) and when to give back
 what it can't finish (<code>Ending</code>, shortly before the time is up).</p>
 
+<h3>Deploying to Kubernetes</h3>
+
+<p>With <code>"plugins": ["deploy"]</code>. A <code>deploy</code> block says how the program runs on Kubernetes, once,
+beside its code: its roles (each a Deployment), replicas, ports, arguments, settings and any database.
+<code>piper build</code>, <code>run</code> and <code>test</code> write the manifest from it, to check in, so no app's YAML
+is written by hand or drifts from the code. This is apps/stock's: three nodes of an actor cluster sharing one
+PostgreSQL database.</p>
+
+<pre><code class="lang-piper">
+deploy Stock to "k8s/stock.yaml" {                // without `to`, Stock.k8s.yaml beside this file
+    postgres "stock-db" database "stock";         // its Secret, Service and StatefulSet
+
+    role stock runs StockServer {                 // probes from the server's health and ready
+        replicas 3;
+        args "--host", pod.ip;                    // pod.ip, pod.name: from the downward API
+        port http 8080 public 80;                 // public: a LoadBalancer, on 80
+        port actors 8000;
+        env Events__Provider = "postgres";
+        env Events__Connection = secret "stock-db" "connection";
+        stopping 30 seconds;                      // more than the server needs: time to leave the cluster
+        resources cpu "100m" memory "128Mi" limit memory "256Mi";
+    }
+}
+</code></pre>
+
+<p>Part of what it writes, the role's Deployment:</p>
+
+<pre><code class="lang-yaml">
+# Made by the deploy plugin from `deploy Stock` in deploy.piper, when the program was built: change that,
+# not this. Set the image to yours, then:  kubectl apply -f stock.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stock
+spec:
+  replicas: 3
+  template:
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: stock
+          image: REGISTRY/stock:1
+          args:
+            - --host
+            - $(POD_IP)
+          env:
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: Events__Connection
+              valueFrom:
+                secretKeyRef:
+                  name: stock-db
+                  key: connection
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: actors
+              containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+</code></pre>
+
+<p>A mistake is a compile error where it's written: an unknown clause, two roles with public ports (they'd share the
+LoadBalancer), a volume on several replicas, or a <code>stopping</code> shorter than the server needs to drain and shut
+down. <code>piper build --publish</code> writes the compiled program and its Dockerfile, for the image.</p>
+
 <h3>Actors</h3>
 
 <p>With <code>"plugins": ["actors"]</code>. Each actor handles one message at a time, so its state needs no locks.</p>

@@ -19,7 +19,10 @@ What an existing program may notice:
   written out too (`Result<int, ParseError | string>`). A `match` handles each member: its variants, bare where only
   one enum has the name, or a whole member by type (`Err(e: StockError)`). In C# it's the one Piper trait every member
   implements, or `object`. Also fixed: `Err(IssueError.Invalid(…))` where a set of variants is written
-  (`Result<int, IssueError.Invalid>`) is no longer an error.
+  (`Result<int, IssueError.Invalid>`) is no longer an error. `Err(not StockError.OutOfStock(_))` on a set of several
+  types now covers its other members too, and a function that isn't async giving back another's `Task<Result<…>>` as
+  it is gets that Task's errors for its `_` (two Tasks of different errors is an error saying to await them, where it
+  failed in the C# compiler).
 - New (web plugin): an endpoint whose handler's error is a set lists only the set's statuses in OpenAPI, not every
   status of its enum (or just 400, for a set of several types). A function or lambda whose Result holds a set now
   has `[return: PiperErrors(…)]` in C#, naming its errors' types.

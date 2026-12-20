@@ -297,6 +297,10 @@ public sealed partial class Binder
                 GivenBack(trailing, cases);
         }
         cases.RemoveAll(c => c == inferred);
+        // Another function's Task given back as it is: its errors count, and its C# type is checked once the set is known.
+        var tasks = cases.OfType<GivenTask>().ToList();
+        cases.RemoveAll(c => c is GivenTask);
+        cases.AddRange(tasks.Select(t => t.Error).Where(e => e != inferred));
 
         TypeSymbol resolved;
         if (CombineErrors(cases) is { } combined)
@@ -312,7 +316,19 @@ public sealed partial class Binder
         inferred.Resolved = resolved;
         function.ReturnType = ReplaceInferred(function.ReturnType, inferred, resolved);
         function.BodyReturnType = ReplaceInferred(function.BodyReturnType, inferred, resolved);
+        // A Task can't be remade as a Result is, so one whose errors are another type in C# than the set's is reported:
+        // two Tasks failing in different types make a set of several, erased to a trait or object.
+        if (resolved != TypeSymbol.Error && tasks.FirstOrDefault(t => !SameInCSharp(t.Task, function.ReturnType)) is { } different)
+        {
+            _diagnostics.ReportErrorSet(declaration.Name.Span,
+                $"'{function.Name}' gives back a '{different.Task}' as a '{function.ReturnType}', another type in C#, where a set " +
+                "of several types is a trait or object, and a Task can't be remade as a Result can. Make it async and await " +
+                "what it gives back, or write its errors out.");
+        }
     }
+
+    /// <summary>A Task (or ValueTask) of a Result that a function gives back as it is, with its Result's error.</summary>
+    private sealed record GivenTask(TypeSymbol Task, TypeSymbol Error);
 
     /// <summary>
     /// The nodes of a body that are its own: not those of a lambda or local function in it, whose `return`s and `?`s
@@ -362,6 +378,10 @@ public sealed partial class Binder
                 break;
             case { Type: { IsResult: true } type }:
                 cases.Add(type.TypeArguments[1]);
+                break;
+            // A function that isn't async gives back another's Task (or ValueTask): what its Result can fail with.
+            case { Type: ClrTypeSymbol { TypeArguments: [{ IsResult: true } result] } task } when IsReadOnlyWrapper(task):
+                cases.Add(new GivenTask(task, result.TypeArguments[1]));
                 break;
         }
     }

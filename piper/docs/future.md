@@ -100,7 +100,7 @@ them too.
   returns the machine in its next state. Designed below: [typestate](#typestate-from-state-machines-a-design).
 - **Error sets inferred** (as Zig's): `fn Place(…) => Result<Order, _>` gets as its error exactly what it can fail
   with, so a `match` on it handles exactly those, and a new failure deep down shows at every caller that doesn't.
-  Designed below: [error sets](#error-sets-a-design); steps 1 and 3 are built.
+  Designed below: [error sets](#error-sets-a-design); all three steps are built.
 - ~~**Transient errors, which retries understand**~~, done (see [Transient errors](language.md#transient-errors)):
   `[Transient]` on a variant, an enum or a record; `[Retry]` on a function returning a `Result` tries again on a
   transient `Err` and gives the rest back at once, `[CircuitBreaker]` counts only transient `Err`s as failures, a
@@ -541,7 +541,9 @@ handles a whole member; a bare variant name works when one enum has it), and era
 implement, or `object`. Decided while building it: the trait isn't written in the set but found, as the most specific
 one every member implements, when all are Piper types (a builtin reaches a trait only through a wrapper); a `Result`
 whose error changes C# type on the way into or out of a set is remade at run time (`PiperResults.WidenError`), but not
-inside a `Task`; a member joins or leaves a set only as the same value (not an `int` widened to a `long`, or made a
+inside a `Task`, so a function that isn't async giving back Tasks of different errors as they are is an error saying
+to await them (a single one gives its errors, as a Result given back does); `not` a variant of one member matches
+every other member too; a member joins or leaves a set only as the same value (not an `int` widened to a `long`, or made a
 Some), as a type test must see it; and a member can't depend on a type parameter yet. Building it found step 1 didn't
 take `Err(IssueError.Invalid(…))` where a set was written, only from an inferred function: it does now. Step 1 and 3: variant sets of one
 enum, `_` inferred, sets written with `|`, exhaustiveness, widening, and erasure to the enum; transient errors through

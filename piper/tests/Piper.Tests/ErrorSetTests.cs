@@ -326,6 +326,57 @@ public class ErrorSetTests
         Assert.Equal("4\nempty\na question\n9 is too long\nErr(a question)\n", output);
     }
 
+    /// <summary>`not` a variant, on a set of several types, is also every other member's values.</summary>
+    [Fact]
+    public void Not_a_variant_of_one_member_covers_the_others()
+    {
+        var output = Run(Shop + """
+            fn Main() {
+                for sku in ["none", "gone", "pen"] {
+                    match Order(sku, 200) {
+                        Ok(text) => PrintLine(text),
+                        Err(StockError.OutOfStock(_)) => PrintLine("out"),
+                        Err(not StockError.OutOfStock(_)) => PrintLine("other"),
+                    }
+                }
+            }
+            """);
+        Assert.Equal("out\nother\nother\n", output);
+    }
+
+    /// <summary>
+    /// A function that isn't async, giving back another's Task as it is, takes its errors from that Task's Result; but
+    /// Tasks of different errors can't make a set, as a Task can't be remade in C# to the set's erased type.
+    /// </summary>
+    [Fact]
+    public void A_task_given_back_as_it_is_gives_its_errors()
+    {
+        const string Loads = """
+            using System.Threading.Tasks;
+            enum StockError { OutOfStock(sku: string) }
+            async fn Inner(flag: bool) => Task<Result<int, StockError>> {
+                await Task.Yield();
+                if flag { Err(StockError.OutOfStock("pen")) } else { Ok(1) }
+            }
+            async fn Other() => Task<Result<int, string>> { await Task.Yield(); Err("text") }
+            fn Load(flag: bool) => Task<Result<int, _>> = Inner(flag);
+
+            """;
+        var output = Run(Loads + """
+            async fn Main() {
+                match await Load(true) {
+                    Ok(n) => PrintLine(n),
+                    Err(OutOfStock(sku)) => PrintLine(sku),
+                }
+            }
+            """);
+        Assert.Equal("pen\n", output);
+
+        var mixed = Compilation.Compile(Loads + "fn Either(flag: bool) => Task<Result<int, _>> = if flag { Inner(flag) } else { Other() };\nfn Main() {}");
+        Assert.Contains(mixed.Diagnostics, d => d.Code == "PIP0422" && d.Message.Contains("a Task can't be remade"));
+        Assert.False(mixed.Success);
+    }
+
     [Theory]
     [InlineData("fn Main() { match Order(\"pen\", 1) { Ok(_) => {}, Err(StockError.OutOfStock(_)) => {}, Err(StockError.Discontinued(_)) => {}, Err(Declined(_)) => {}, Err(Timeout) => {} } }", "PIP0424", "'PaymentError.Timeout' isn't one of the errors here")]
     [InlineData("fn Main() { match Order(\"pen\", 1) { Ok(_) => {}, Err(n: int) => {}, Err(_) => {} } }", "PIP0", "'int' pattern")]

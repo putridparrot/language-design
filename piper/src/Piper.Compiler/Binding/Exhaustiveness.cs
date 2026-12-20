@@ -85,7 +85,7 @@ public static class Exhaustiveness
             return pattern;
         return pattern switch
         {
-            BoundNotPattern not => Complement(Simplify(not.Pattern)) ?? not,
+            BoundNotPattern not => Complement(Simplify(not.Pattern), not.Type) ?? not,
             // `e: PaymentError` on `StockError | PaymentError`: each of the constructors of the members it covers.
             BoundTypePattern typed => Either([.. typed.CoveredMembers.SelectMany(MemberConstructors).Select(c => Construct(c, [.. FieldTypes(c, typed.Type).Select(Wildcard)], typed.Type))], typed.Type),
             BoundAndPattern both => Intersect([.. both.Patterns.Select(Simplify)], both.Type) ?? both,
@@ -112,10 +112,15 @@ public static class Exhaustiveness
         _ => false,
     };
 
-    /// <summary>A pattern matching exactly the values <paramref name="pattern"/> (already simplified) doesn't, or null if there's no such pattern.</summary>
-    private static BoundPattern? Complement(BoundPattern pattern)
+    /// <summary>
+    /// A pattern matching exactly the values of <paramref name="matched"/> (the pattern's own type if not given) that
+    /// <paramref name="pattern"/> (already simplified) doesn't, or null if there's no such pattern. The matched type matters
+    /// for a set of several types, where a variant's pattern has its enum's type: `not StockError.OutOfStock` is also
+    /// every PaymentError.
+    /// </summary>
+    private static BoundPattern? Complement(BoundPattern pattern, TypeSymbol? matched = null)
     {
-        var type = pattern.Type;
+        var type = matched ?? pattern.Type;
         if (IsWildcard(pattern))
             return Nothing(type);
         switch (pattern)
@@ -123,12 +128,12 @@ public static class Exhaustiveness
             // not (A | B) is (not A) and (not B), and not (A and B) is (not A) | (not B).
             case BoundOrPattern or:
             {
-                var complements = or.Alternatives.Select(Complement).ToList();
+                var complements = or.Alternatives.Select(a => Complement(a, type)).ToList();
                 return complements.Any(c => c is null) ? null : Intersect([.. complements.OfType<BoundPattern>()], type);
             }
             case BoundAndPattern both:
             {
-                var complements = both.Patterns.Select(p => Complement(Simplify(p))).ToList();
+                var complements = both.Patterns.Select(p => Complement(Simplify(p), type)).ToList();
                 return complements.Any(c => c is null) ? null : Either([.. complements.OfType<BoundPattern>()], type);
             }
             case BoundNotPattern not:

@@ -9,7 +9,7 @@
     "test lock event params typeof nameof and not runs " +
     // keywords added by the plugins shown on this site
     "actor on emit persisted by transient snapshot every statemachine initial state enter exit services singleton scoped " +
-    "transient endpoints policies authorize anonymous ratelimit parallel concurrency"
+    "transient endpoints policies authorize anonymous ratelimit parallel concurrency server deploy role to"
   ).split(" "));
 
   const BUILTIN_TYPES = new Set(
@@ -28,6 +28,7 @@
   const JSON_RE = /(\/\/[^\n]*)|("(?:\\.|[^"\\\n])*")(\s*:)?|(-?\b\d+(?:\.\d+)?\b)|\b(true|false|null)\b/g;
   const SHELL_RE = /(#[^\n]*|\/\/[^\n]*)|(^|\n)(\s*)(\$ )?(piper|dotnet|git|cd|npm|npx|code|docker)\b|(?<![\w/.-])(--?[A-Za-z][\w-]*)/g;
   const XML_RE = /(<!--[\s\S]*?-->)|(<\/?)([\w.:-]+)|([\w.:-]+)(=)("[^"]*")|(\/?>)/g;
+  const YAML_RE = /(#[^\n]*)|(^|\n)([ \t]*(?:- )*)([\w.\/-]+)(:)|("(?:\\.|[^"\\\n])*")|(\b\d+\b)/g;
 
   function esc(text) {
     return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -108,11 +109,28 @@
     return out + esc(src.slice(last));
   }
 
+  function highlightYaml(src) {
+    let out = "";
+    let last = 0;
+    YAML_RE.lastIndex = 0;
+    let m;
+    while ((m = YAML_RE.exec(src)) !== null) {
+      out += esc(src.slice(last, m.index));
+      last = YAML_RE.lastIndex;
+      if (m[1]) out += span("c", m[1]);
+      else if (m[4]) out += esc(m[2] + m[3]) + span("p", m[4]) + esc(m[5]);
+      else if (m[6]) out += span("s", m[6]);
+      else if (m[7]) out += span("n", m[7]);
+    }
+    return out + esc(src.slice(last));
+  }
+
   const HIGHLIGHTERS = {
     "lang-piper": highlightPiper,
     "lang-json": highlightJson,
     "lang-shell": highlightShell,
     "lang-xml": highlightXml,
+    "lang-yaml": highlightYaml,
   };
 
   function decorateCode() {
