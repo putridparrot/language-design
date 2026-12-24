@@ -1,0 +1,53 @@
+# Piper for Visual Studio
+
+Support for [Piper](https://piper-lang.org) `.piper` files in Visual Studio 2022 and 2026. Piper is an experimental
+language that compiles to C# on .NET.
+
+- **Syntax highlighting**, from the same grammar as the [VS Code extension](../vscode/README.md).
+- **Language features** from the Piper language server (`piper lsp`), such as errors as you type, completion, hover and
+  go to definition.
+
+Running, testing and debugging a program from the editor aren't here yet: use `piper run` and `piper test` in a terminal.
+
+## Getting started
+
+The extension needs the Piper compiler, which comes as a .NET tool. With the
+[.NET 10 SDK](https://dotnet.microsoft.com/download) installed:
+
+```
+dotnet tool install -g PiperLang
+```
+
+Then build the extension (below), close Visual Studio, and open `Piper.VisualStudio.vsix` to install it. If errors show in
+`.piper` files but keywords and comments have no colours, Visual Studio hasn't read the grammar's registration yet: close it,
+run `devenv /updateconfiguration` in a Developer PowerShell, and open it again.
+
+To update the compiler, close Visual Studio first, as its language server holds the tool's files, then run
+`dotnet tool update -g PiperLang`.
+
+## Trust
+
+Opening a `.piper` file starts the language server, which loads what the program's `piper.json` lists: plugins, packages
+and assemblies, whose code then runs. The VS Code extension leaves out those that come from a workspace you haven't
+trusted; this one doesn't check yet, so only open Piper programs you trust.
+
+## Building
+
+It needs Visual Studio with the **Visual Studio extension development** workload, and builds with Visual Studio's
+MSBuild, not `dotnet build`. In a Developer PowerShell, in this folder:
+
+```
+msbuild -restore -p:Configuration=Release
+```
+
+That writes `bin\Release\net472\Piper.VisualStudio.vsix`. To try it without touching your own Visual Studio, install it
+into the Experimental instance, which has its own settings and extensions, and open a file there:
+
+```
+VSIXInstaller /rootSuffix:Exp bin\Release\net472\Piper.VisualStudio.vsix
+devenv /rootSuffix Exp /updateconfiguration
+devenv /rootSuffix Exp hello.piper
+```
+
+The grammar, the bracket and comment settings, the icon and the licence are the VS Code extension's own files, linked by
+the project, so change them there. `piper.pkgdef` tells Visual Studio where they are.

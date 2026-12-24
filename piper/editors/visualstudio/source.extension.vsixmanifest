@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011">
+  <Metadata>
+    <Identity Id="PiperLang.VisualStudio" Version="0.1.0" Language="en-US" Publisher="putridparrot" />
+    <DisplayName>Piper</DisplayName>
+    <Description xml:space="preserve">Piper language support: syntax highlighting, and errors, completion, hover, navigation, rename and formatting from the Piper language server.</Description>
+    <MoreInfo>https://piper-lang.org</MoreInfo>
+    <License>LICENSE</License>
+    <Icon>icon.png</Icon>
+    <Tags>piper;language;language server</Tags>
+  </Metadata>
+  <Installation>
+    <InstallationTarget Id="Microsoft.VisualStudio.Community" Version="[17.0,19.0)">
+      <ProductArchitecture>amd64</ProductArchitecture>
+    </InstallationTarget>
+    <InstallationTarget Id="Microsoft.VisualStudio.Community" Version="[17.4,19.0)">
+      <ProductArchitecture>arm64</ProductArchitecture>
+    </InstallationTarget>
+  </Installation>
+  <Dependencies>
+    <Dependency Id="Microsoft.Framework.NDP" DisplayName="Microsoft .NET Framework" Version="[4.7.2,)" />
+  </Dependencies>
+  <Prerequisites>
+    <Prerequisite Id="Microsoft.VisualStudio.Component.CoreEditor" Version="[17.0,)" DisplayName="Visual Studio core editor" />
+  </Prerequisites>
+  <Assets>
+    <Asset Type="Microsoft.VisualStudio.MefComponent" Path="Piper.VisualStudio.dll" />
+    <Asset Type="Microsoft.VisualStudio.VsPackage" Path="piper.pkgdef" />
+  </Assets>
+</PackageManifest>

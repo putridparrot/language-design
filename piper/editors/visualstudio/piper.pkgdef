@@ -1,0 +1,8 @@
+[$RootKey$\TextMate\Repositories]
+"Piper"="$PackageFolder$\Grammars"
+
+[$RootKey$\TextMate\LanguageConfiguration\GrammarMapping]
+"source.piper"="$PackageFolder$\language-configuration.json"
+
+[$RootKey$\TextMate\LanguageConfiguration\ContentTypeMapping]
+"piper"="$PackageFolder$\language-configuration.json"

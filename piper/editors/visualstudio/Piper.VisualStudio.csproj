@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The Visual Studio extension. Built by Visual Studio's MSBuild, not `dotnet build` (see README.md), so it isn't in
+    Piper.slnx. Visual Studio loads extensions into its own process, which runs on .NET Framework.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <RootNamespace>Piper.VisualStudio</RootNamespace>
+    <AssemblyName>Piper.VisualStudio</AssemblyName>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <VersionPrefix>0.1.0</VersionPrefix>
+    <VSSDKBuildToolsAutoSetup>true</VSSDKBuildToolsAutoSetup>
+    <!-- Installing into the Experimental instance is asked for: -p:DeployExtension=true. -->
+    <DeployExtension Condition="'$(DeployExtension)' == ''">false</DeployExtension>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- For compiling only: Visual Studio has these itself, so none goes in the .vsix. 17.0 is the oldest it runs on. -->
+    <PackageReference Include="Microsoft.VisualStudio.LanguageServer.Client" Version="17.0.5165" ExcludeAssets="runtime" />
+    <Reference Include="System.ComponentModel.Composition" />
+    <PackageReference Include="Microsoft.VSSDK.BuildTools" Version="18.12.1606" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Shared with the VS Code extension, so the two editors colour Piper alike. -->
+    <Content Include="..\vscode\syntaxes\piper.tmLanguage.json" Link="Grammars\piper.tmLanguage.json" />
+    <Content Include="..\vscode\language-configuration.json" Link="language-configuration.json" />
+    <Content Include="..\vscode\icon.png" Link="icon.png" />
+    <Content Include="..\vscode\LICENSE" Link="LICENSE" />
+    <Content Include="piper.pkgdef" />
+    <None Include="source.extension.vsixmanifest" SubType="Designer" />
+  </ItemGroup>
+</Project>
