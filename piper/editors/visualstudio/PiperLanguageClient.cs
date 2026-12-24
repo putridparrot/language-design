@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.ComponentModel.Composition;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.VisualStudio.LanguageServer.Client;
@@ -17,9 +16,6 @@ namespace Piper.VisualStudio;
 [ContentType(PiperContentType.Name)]
 internal sealed class PiperLanguageClient : ILanguageClient
 {
-    private const string NotFound =
-        "The `piper` command wasn't found. Install it with `dotnet tool install -g PiperLang`, then restart Visual Studio.";
-
     public string Name => "Piper";
 
     public IEnumerable<string>? ConfigurationSections => null;
@@ -45,7 +41,7 @@ internal sealed class PiperLanguageClient : ILanguageClient
         await TaskScheduler.Default.SwitchTo(alwaysYield: true);
         var server = Process.Start(new ProcessStartInfo
         {
-            FileName = FindPiper() ?? throw new FileNotFoundException(NotFound),
+            FileName = PiperTool.Find() ?? throw new FileNotFoundException(PiperTool.NotFound),
             Arguments = "lsp",
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
@@ -63,16 +59,4 @@ internal sealed class PiperLanguageClient : ILanguageClient
         {
             FailureMessage = $"The Piper language server didn't start. {initializationState.InitializationException?.Message ?? initializationState.StatusMessage}",
         });
-
-    /// <summary>
-    /// The installed <c>piper</c> tool: on the PATH, or in the folder .NET puts global tools in, which a Visual Studio
-    /// that was open when the first tool was installed doesn't have on its PATH.
-    /// </summary>
-    private static string? FindPiper() =>
-        (Environment.GetEnvironmentVariable("PATH") ?? "")
-            .Split([Path.PathSeparator], StringSplitOptions.RemoveEmptyEntries)
-            .Append(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".dotnet", "tools"))
-            .Where(folder => folder.IndexOfAny(Path.GetInvalidPathChars()) < 0)
-            .Select(folder => Path.Combine(folder.Trim(), "piper.exe"))
-            .FirstOrDefault(File.Exists);
 }

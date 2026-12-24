@@ -26,5 +26,6 @@
   <Assets>
     <Asset Type="Microsoft.VisualStudio.MefComponent" Path="Piper.VisualStudio.dll" />
     <Asset Type="Microsoft.VisualStudio.VsPackage" Path="piper.pkgdef" />
+    <Asset Type="Microsoft.VisualStudio.VsPackage" Path="Piper.VisualStudio.pkgdef" />
   </Assets>
 </PackageManifest>

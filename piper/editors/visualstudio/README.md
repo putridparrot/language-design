@@ -6,8 +6,13 @@ language that compiles to C# on .NET.
 - **Syntax highlighting**, from the same grammar as the [VS Code extension](../vscode/README.md).
 - **Language features** from the Piper language server (`piper lsp`), such as errors as you type, completion, hover and
   go to definition.
+- **Run Piper Program**, **Run Piper Tests** and **Debug Piper Program**, on the editor's right-click menu and the
+  Extensions menu while a `.piper` file is active. Each saves your files, then uses the file's whole program: the nearest
+  folder above it with a `piper.json` (or a `.csproj` using PiperLang.Build), or the file alone. Debugging has
+  breakpoints, stepping and variables in the `.piper` source.
 
-Running, testing and debugging a program from the editor aren't here yet: use `piper run` and `piper test` in a terminal.
+F5 isn't Piper's: it starts the solution's own project, if one is open. To give the commands keys, look for `Piper` under
+**Tools > Options > Environment > Keyboard**.
 
 ## Getting started
 

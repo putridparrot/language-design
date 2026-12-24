@@ -10,6 +10,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <VersionPrefix>0.1.0</VersionPrefix>
     <VSSDKBuildToolsAutoSetup>true</VSSDKBuildToolsAutoSetup>
+    <GeneratePkgDefFile>true</GeneratePkgDefFile>
     <!-- Installing into the Experimental instance is asked for: -p:DeployExtension=true. -->
     <DeployExtension Condition="'$(DeployExtension)' == ''">false</DeployExtension>
   </PropertyGroup>
@@ -17,8 +18,15 @@
   <ItemGroup>
     <!-- For compiling only: Visual Studio has these itself, so none goes in the .vsix. 17.0 is the oldest it runs on. -->
     <PackageReference Include="Microsoft.VisualStudio.LanguageServer.Client" Version="17.0.5165" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.VisualStudio.Shell.15.0" Version="17.0.31723.112" ExcludeAssets="runtime" />
     <Reference Include="System.ComponentModel.Composition" />
+    <!-- Newer than the one the packages above bring, which doesn't understand current C#. Build-time only. -->
+    <PackageReference Include="Microsoft.VisualStudio.Threading.Analyzers" Version="18.13.4" PrivateAssets="all" />
     <PackageReference Include="Microsoft.VSSDK.BuildTools" Version="18.12.1606" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <VSCTCompile Include="Piper.vsct" ResourceName="Menus.ctmenu" />
   </ItemGroup>
 
   <ItemGroup>
