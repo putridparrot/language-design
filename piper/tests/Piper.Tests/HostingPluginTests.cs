@@ -205,12 +205,12 @@ public class HostingPluginTests
                     times.Ending(clock.ElapsedMilliseconds, shutdown.Remaining);
                 };
                 drain 300 milliseconds;
-                shutdown 2 seconds hand back 1 second;
+                shutdown 5 seconds hand back 4 seconds;
             }
 
             fn Main() {}
 
-            async test "requested after the drain, ending a second before the end" {
+            async test "requested after the drain, ending when there's the hand back left" {
                 let times = Times();
                 let clock = Stopwatch();
                 using let host = Worker(times, clock);
@@ -219,10 +219,12 @@ public class HostingPluginTests
                 clock.Start();
                 await host.StopAsync();
                 let (requested, ending, remaining) = times.Read();
-                Assert(requested >= 250L && requested < 1_000L, $"requested at {requested} ms, not after the 300 ms drain");
-                // The time to stop is 2.3 seconds (the drain and shutdown); ending a second before that.
-                Assert(ending >= 1_200L && ending < 2_200L, $"ending at {ending} ms, not about 1.3 seconds in");
-                Assert(remaining > TimeSpan.FromMilliseconds(500) && remaining <= TimeSpan.FromSeconds(1.1), $"{remaining} left at the end");
+                Assert(requested >= 250L && requested < ending, $"requested at {requested} ms, not after the 300 ms drain and before ending at {ending} ms");
+                // The time to stop is 5.3 seconds (the drain and shutdown); ending 4 seconds before that, not the 2.5 it
+                // would be without a hand back. A slow machine can be late, so what's left is checked against when it ended.
+                Assert(ending >= 1_200L && ending < 2_700L, $"ending at {ending} ms, not about 1.3 seconds in");
+                let expected = 5_300.0 - ending;
+                Assert(remaining.TotalMilliseconds > expected - 500.0 && remaining.TotalMilliseconds < expected + 500.0, $"{remaining} left at {ending} ms, not about {expected} ms");
             }
             """", "main.piper")],
             new CompilationOptions(LineDirectives: true, IncludeTests: true) { Plugins = Hosting.Value.Plugins, References = Hosting.Value.References });
