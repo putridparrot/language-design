@@ -28,7 +28,7 @@ namespace Piper.Plugins.Messaging;
 /// exactly one handler; a handler's message is declared; a key is a field; and the messages' shape is recorded
 /// (<c>Orders.shape.json</c>), so a change that would break a running consumer, or messages waiting in a queue, is an error.
 /// </summary>
-public sealed class MessagingPlugin : IPiperPlugin
+public sealed partial class MessagingPlugin : IPiperPlugin
 {
     public string Name => "messaging";
 
@@ -67,17 +67,28 @@ public sealed class MessagingPlugin : IPiperPlugin
     ];
 
     /// <summary>A declared message: its name, whether it's a command, where it goes, and its key's field (an event's).</summary>
-    private sealed record Message(Token Name, bool Command, string Destination, Token? Key);
+    private sealed record Message(Token Name, bool Command, string Destination, Token? Key)
+    {
+        /// <summary>Its <c>///</c> comment, for <c>piper doc</c>.</summary>
+        public string? Documentation { get; init; }
+    }
 
-    private sealed record MessagesData(Token Name, ImmutableArray<Message> Messages);
+    private sealed record MessagesData(Token Name, ImmutableArray<Message> Messages)
+    {
+        public string? Documentation { get; init; }
+    }
 
-    private sealed record ConsumerData(Token Name, ImmutableArray<Token> Handles);
+    private sealed record ConsumerData(Token Name, ImmutableArray<Token> Handles)
+    {
+        public string? Documentation { get; init; }
+    }
 
     /// <summary>
     /// messages = "messages" IDENT "{" { ( "command" | "event" ) IDENT "(" fields ")" [ ( "queue" | "topic" ) STRING ] [ "key" IDENT ] ";" } "}" ;
     /// </summary>
     private static IEnumerable<DeclarationSyntax> Messages(PluginParser p)
     {
+        var documentation = p.Documentation;
         var name = p.Expect(TokenKind.Identifier);
         p.Expect(TokenKind.OpenBrace);
         var declarations = new List<DeclarationSyntax>();
@@ -127,7 +138,7 @@ public sealed class MessagingPlugin : IPiperPlugin
             p.Expect(TokenKind.Semicolon);
             if (messages.Any(m => m.Name.Text == message.Text))
                 p.Report(message.Span, $"{name.Text} already has a message called '{message.Text}'.");
-            messages.Add(new Message(message, command, destination, key));
+            messages.Add(new Message(message, command, destination, key) { Documentation = p.DocumentationBefore(kind) });
 
             var attribute = command
                 ? $"[Piper.Messaging.Command($destination)]"
@@ -138,7 +149,7 @@ public sealed class MessagingPlugin : IPiperPlugin
             declarations.AddRange(p.Template.Declarations($"{attribute}\nrecord $message($fields: unit);", [.. holes]));
         }
         p.Expect(TokenKind.CloseBrace);
-        p.Data = new MessagesData(name, [.. messages]);
+        p.Data = new MessagesData(name, [.. messages]) { Documentation = documentation };
         return declarations;
     }
 
@@ -147,6 +158,7 @@ public sealed class MessagingPlugin : IPiperPlugin
     /// </summary>
     private static IEnumerable<DeclarationSyntax> Consumer(PluginParser p)
     {
+        var documentation = p.Documentation;
         var name = p.Expect(TokenKind.Identifier);
         var parameters = new List<ParameterSyntax>();
         if (p.Current.Kind == TokenKind.OpenParen)
@@ -200,7 +212,7 @@ public sealed class MessagingPlugin : IPiperPlugin
                 : $"Piper.Messaging.Bus.Handler<{Hole(message)}>(({Hole(value)}: {Hole(message)}) => {Hole(body)})");
         }
         p.Expect(TokenKind.CloseBrace);
-        p.Data = new ConsumerData(name, [.. handles]);
+        p.Data = new ConsumerData(name, [.. handles]) { Documentation = documentation };
 
         return p.Template.Declarations($$"""
             class $name($parameters: unit) {

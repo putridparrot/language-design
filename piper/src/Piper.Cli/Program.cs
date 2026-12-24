@@ -56,9 +56,11 @@ const string Usage = """
       piper check <folder> [--since <ref>] Compare the shapes the program records (apis, messages, workflows,
                                            databases) with those at a git tag or commit (or on disk), listing what
                                            changed and whether it's compatible; fails if anything is breaking
-      piper doc   <folder> [-o <dir>] [--all]
+      piper doc   <folder> [-o <dir>] [--all] [--ops]
                                            Write the program's API as Markdown pages, from its declarations and ///
-                                           comments (default: <folder>/docs/api); only what's public, unless --all
+                                           comments (default: <folder>/docs/api); only what's public, unless --all.
+                                           Beside them, its configuration, endpoints and messages, for whoever runs
+                                           it; --ops writes only those
       piper lsp                          Run the language server (LSP over stdin and stdout), for editors
       piper --version                      Show the compiler's version
 

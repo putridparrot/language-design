@@ -8,6 +8,14 @@ What an existing program may notice:
   page per namespace, with each type's, function's, constant's and extension's signature and `///` comment. Records'
   fields, enums' variants and traits' methods are listed with theirs, and a signature that names a documented type
   links to it. Only `public` declarations by default; `--all` documents the rest too, marking what's private.
+- New: `piper doc` also writes pages for whoever runs the program, linked from the index (`--ops` writes only them).
+  - `configuration.md`: each `config`'s keys, with their types, defaults, `requires` and which are secret.
+  - `endpoints.md`: each route, with what it takes (route values, query values, the body) and answers (an Option's
+    404, a Result's statuses from its error's `[Status]`es), and its policy words.
+  - `messages.md`: each command's queue and event's topic (and key), its fields, and the consumers handling it.
+
+  Plugins write them through a new optional hook, `IPiperPlugin.Document`, with `PluginAnalysis.Document(page,
+  heading, markdown)`. `PluginParser.Documentation` and `DocumentationBefore(token)` give a construct's `///` comments.
 - New: distributed locks, Piper.Runtime's `IDistributedLocks` (`await using let held = await locks.Lock("nightly-report",
   30s);`, `TryLock`), chosen by `Locks:Provider`: `memory` locally, and with the data plugin `sqlite`, `postgres` and
   `sqlserver` (a `PiperLocks` table). A `HeldLock` is renewed while held, and has a fencing `Token` and a `Lost`

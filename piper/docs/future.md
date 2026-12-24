@@ -2149,8 +2149,11 @@ finds, and what was done.
     linked from the index; `piper doc --ops` writes only them, as they're for a different reader.
   - **Status:** ~~the API pages~~ done (see [language](language.md#api-documentation-piper-doc)): Markdown, an index
     and a page per namespace, signatures linked to the types they name, `requires` in signatures, and `///` comments.
-    Still to come: the operator pages (a service's surface and its configuration, and `--ops`), `else` messages beside
-    contracts, doc tests' output shown, and HTML.
+    ~~The operator pages~~ done too, written by the plugins (`IPiperPlugin.Document`): `configuration.md` (each
+    `config`'s keys), `endpoints.md` (routes, what they take and answer, policies) and `messages.md` (commands,
+    events, consumers), and `--ops` for only them. Still to come: on the configuration page, what a server's
+    `provider`, `database` and `bus` clauses read; an `api`'s calls, remote actors' messages and workflows; links from
+    the operator pages to the API's types; `else` messages beside contracts; doc tests' output shown; and HTML.
 - **MCP (Model Context Protocol), both ways.**
   - **`piper mcp`: the compiler as an MCP server,** for AI agents writing and changing Piper programs. An agent reading
     files and running the build sees text and error messages; the compiler knows the program. Over MCP (JSON-RPC over

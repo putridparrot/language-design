@@ -49,6 +49,11 @@ public sealed record AnalysisResult(
 {
     /// <summary>The plugins the program was analyzed with, whose keywords the editor offers.</summary>
     public ImmutableArray<IPiperPlugin> Plugins { get; init; } = [];
+
+    /// <summary>
+    /// What the plugins wrote for <c>piper doc</c>'s operator pages, when it was asked for (and the program has no errors).
+    /// </summary>
+    public IReadOnlyList<OperatorSection> OperatorSections { get; init; } = [];
 }
 
 /// <param name="LineDirectives">
@@ -130,10 +135,11 @@ public static class Compilation
     /// <summary>
     /// Parses and binds without lowering or emitting, recording what editor tooling needs: the syntax trees, the bound
     /// program and a <see cref="SemanticModel"/>. Works on incomplete code, as the parser and binder recover from errors.
+    /// With <paramref name="document"/>, the plugins also describe their constructs for <c>piper doc</c>'s operator pages.
     /// </summary>
     public static AnalysisResult Analyze(
         IEnumerable<SourceText> sources, ImmutableArray<IPiperPlugin> plugins = default, ProgramReferences? references = null,
-        ImmutableHashSet<string>? sharedFiles = null)
+        ImmutableHashSet<string>? sharedFiles = null, bool document = false)
     {
         var files = sources.ToImmutableArray();
         var diagnostics = new DiagnosticBag();
@@ -144,7 +150,8 @@ public static class Compilation
         registry.Analyze(program, diagnostics);
         foreach (var use in registry.KeywordsUsed)
             semantic.AddPluginKeyword(use);
-        return new AnalysisResult(files, [.. diagnostics], units, program, semantic) { Plugins = plugins.IsDefault ? [] : plugins };
+        var sections = document ? registry.Document(program, diagnostics) : [];
+        return new AnalysisResult(files, [.. diagnostics], units, program, semantic) { Plugins = plugins.IsDefault ? [] : plugins, OperatorSections = sections };
     }
 
     /// <summary>The units, with the `test` blocks of shared projects' files left out: those are their own projects' tests.</summary>

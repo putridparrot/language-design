@@ -25,11 +25,26 @@ public static partial class ApiDocs
 
         /// <summary>Files whose declarations aren't this program's own (a shared project's), so aren't documented.</summary>
         public ImmutableHashSet<string> SkippedFiles { get; init; } = [];
+
+        /// <summary>Write the API pages (<c>index.md</c> and the namespaces'); without them (<c>--ops</c>), only the operator pages.</summary>
+        public bool Api { get; init; } = true;
+
+        /// <summary>What the plugins wrote for the operator pages (<see cref="Plugins.OperatorPage"/>), each a page of its own.</summary>
+        public IReadOnlyList<Plugins.OperatorSection> Operators { get; init; } = [];
     }
 
     /// <param name="Pages">Each page's Markdown, by its path relative to the output folder (<c>index.md</c>, <c>Geometry.md</c>).</param>
-    /// <param name="Documented">How many declarations the pages document (types, functions, constants and extensions).</param>
+    /// <param name="Documented">How many declarations the API pages document (types, functions, constants and extensions).</param>
     public sealed record Result(ImmutableSortedDictionary<string, string> Pages, int Documented);
+
+    /// <summary>Each operator page's file, title, and what it's about, in the order the index lists them.</summary>
+    private static readonly (Plugins.OperatorPage Page, string Path, string Title, string About)[] OperatorPages =
+    [
+        (Plugins.OperatorPage.Configuration, "configuration.md", "Configuration",
+            "The settings the program reads, from appsettings.json, environment variables (`Smtp__Host` for `Smtp:Host`) or the command line."),
+        (Plugins.OperatorPage.Endpoints, "endpoints.md", "Endpoints", "What the program answers over HTTP."),
+        (Plugins.OperatorPage.Messages, "messages.md", "Messages", "The messages the program sends and handles."),
+    ];
 
     public static Result Write(BoundProgram program, Options options) => new Writer(program, options).Write();
 
@@ -79,8 +94,13 @@ public static partial class ApiDocs
                     (_types.TryGetValue(type.Name, out var list) ? list : _types[type.Name] = []).Add((type, page));
 
             var pages = ImmutableSortedDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
+            var operators = OperatorPages.Where(o => options.Operators.Any(s => s.Page == o.Page)).ToList();
+            foreach (var (page, path, title, about) in operators)
+                pages[path] = Operator(page, title, about);
+            if (!options.Api)
+                return new Result(pages.ToImmutable(), 0);
             var namespaces = _pages.Values.Where(p => p.Namespace is not null && p.Count > 0).OrderBy(p => p.Name, StringComparer.Ordinal).ToList();
-            pages[global.Path] = Index(global, namespaces);
+            pages[global.Path] = Index(global, namespaces, operators);
             foreach (var page in namespaces)
                 pages[page.Path] = Render(page, $"# {page.Name}\n\n[{options.Title}](index.md) › {page.Name}\n");
             return new Result(pages.ToImmutable(), _pages.Values.Sum(p => p.Count));
@@ -141,7 +161,19 @@ public static partial class ApiDocs
 
         // ---- Pages ----
 
-        private string Index(Page global, List<Page> namespaces)
+        /// <summary>An operator page: its sections, as the plugins wrote them, in the order they come in the program.</summary>
+        private string Operator(Plugins.OperatorPage page, string title, string about)
+        {
+            var text = new StringBuilder($"# {title}\n\n");
+            if (options.Api)
+                text.Append($"[{options.Title}](index.md) › {title}\n\n");
+            text.Append(about).Append('\n');
+            foreach (var section in options.Operators.Where(s => s.Page == page))
+                text.Append($"\n## {section.Heading}\n\n{section.Markdown.Trim()}\n");
+            return text.ToString();
+        }
+
+        private string Index(Page global, List<Page> namespaces, List<(Plugins.OperatorPage Page, string Path, string Title, string About)> operators)
         {
             var text = new StringBuilder($"# {options.Title}\n");
             if (namespaces.Count > 0)
@@ -149,6 +181,12 @@ public static partial class ApiDocs
                 text.Append("\n## Namespaces\n\n");
                 foreach (var page in namespaces)
                     text.Append($"- [{page.Name}]({page.Path}): {Counts(page)}\n");
+            }
+            if (operators.Count > 0)
+            {
+                text.Append("\n## Running it\n\n");
+                foreach (var (_, path, title, about) in operators)
+                    text.Append($"- [{title}]({path}): {about}\n");
             }
             if (global.Count == 0 && namespaces.Count == 0)
             {

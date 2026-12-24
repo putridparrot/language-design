@@ -349,7 +349,7 @@ piper fmt src/ --check   # list files that would change, and fail if any would (
   <tr><td><code>piper emit &lt;file&gt;</code></td><td>Print the generated C#.</td></tr>
   <tr><td><code>piper fmt &lt;path&gt;</code></td><td>Format <code>.piper</code> files; <code>--check</code> only reports.</td></tr>
   <tr><td><code>piper check &lt;path&gt; --since &lt;tag&gt;</code></td><td>Report what a release changes in its APIs, messages, workflows and databases, failing on a breaking change.</td></tr>
-  <tr><td><code>piper doc &lt;path&gt;</code></td><td>Write the program's public API as Markdown pages, with its <code>///</code> comments. <code>--all</code> documents everything; <code>-o</code> picks the folder.</td></tr>
+  <tr><td><code>piper doc &lt;path&gt;</code></td><td>Write the program's public API as Markdown pages, with its <code>///</code> comments, and pages for whoever runs it: its configuration, endpoints and messages. <code>--all</code> documents everything, <code>--ops</code> only the operator pages; <code>-o</code> picks the folder.</td></tr>
   <tr><td><code>piper package add|remove &lt;id&gt;</code></td><td>Add or remove a NuGet package in <code>piper.json</code>.</td></tr>
   <tr><td><code>piper plugin add|list|remove</code></td><td>Manage plugins that <code>piper.json</code> files can name. <code>piper plugin new</code> starts a new one.</td></tr>
   <tr><td><code>piper lsp</code></td><td>Run the language server, for editors.</td></tr>

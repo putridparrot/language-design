@@ -154,6 +154,17 @@ public sealed class PluginAnalysis
         }
     }
 
+    /// <summary>Where <see cref="Document"/> puts the sections, when <c>piper doc</c> asked for them.</summary>
+    internal List<OperatorSection>? Sections { get; init; }
+
+    /// <summary>
+    /// Adds a section to one of <c>piper doc</c>'s pages for whoever runs the program (see <see cref="OperatorPage"/>),
+    /// from the plugin's <see cref="IPiperPlugin.Document"/>: <paramref name="heading"/>, then <paramref name="markdown"/>.
+    /// Use Markdown that reads as text too: a list rather than a wide table.
+    /// </summary>
+    public void Document(OperatorPage page, string heading, string markdown) =>
+        Sections?.Add(new OperatorSection(page, Plugin.Name, heading, markdown));
+
     /// <summary>Reports an error at <paramref name="span"/> in <paramref name="file"/>; the message is followed by the plugin's name.</summary>
     public void ReportError(SourceText file, TextSpan span, string message)
     {
