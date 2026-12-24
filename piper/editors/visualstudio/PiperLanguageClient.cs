@@ -8,22 +8,35 @@ using System.Threading.Tasks;
 using Microsoft.VisualStudio.LanguageServer.Client;
 using Microsoft.VisualStudio.Threading;
 using Microsoft.VisualStudio.Utilities;
+using StreamJsonRpc;
 
 namespace Piper.VisualStudio;
 
 /// <summary>Starts the Piper language server, <c>piper lsp</c>, when a <c>.piper</c> file is opened.</summary>
 [Export(typeof(ILanguageClient))]
 [ContentType(PiperContentType.Name)]
-internal sealed class PiperLanguageClient : ILanguageClient
+internal sealed class PiperLanguageClient : ILanguageClient, ILanguageClientCustomMessage2
 {
     public string Name => "Piper";
 
     public IEnumerable<string>? ConfigurationSections => null;
 
-    public object? InitializationOptions => null;
+    public object? InitializationOptions => WorkspaceTrust.InitializationOptions;
 
-    /// <summary>A program's other files, and its project, which change what an open file means.</summary>
-    public IEnumerable<string> FilesToWatch => ["**/*.piper", "**/piper.json"];
+    private readonly WorkspaceTrust _trust = new();
+
+    public object? MiddleLayer => _trust;
+
+    public object? CustomMessageTarget => null;
+
+    public Task AttachForCustomMessageAsync(JsonRpc rpc) => _trust.AttachAsync(rpc);
+
+    /// <summary>
+    /// None. The server loads a piper.json it's told has changed, and Visual Studio tells it without going through
+    /// <see cref="WorkspaceTrust"/>, so one in an untrusted folder would be loaded while a trusted program is open. The
+    /// server reads piper.json at each edit anyway.
+    /// </summary>
+    public IEnumerable<string>? FilesToWatch => null;
 
     public bool ShowNotificationOnInitializeFailed => true;
 

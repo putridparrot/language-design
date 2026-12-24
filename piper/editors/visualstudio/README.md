@@ -32,9 +32,16 @@ To update the compiler, close Visual Studio first, as its language server holds 
 
 ## Trust
 
-Opening a `.piper` file starts the language server, which loads what the program's `piper.json` lists: plugins, packages
-and assemblies, whose code then runs. The VS Code extension leaves out those that come from a workspace you haven't
-trusted; this one doesn't check yet, so only open Piper programs you trust.
+A program's `piper.json` can list plugins, packages and assemblies, and loading them can run code. So the language server
+leaves them out until you trust the program's folder, and code using them shows errors. When something was left out, a bar
+across the top of Visual Studio offers **Trust this folder**, which covers the folders inside it too. Plugins that come
+with piper, or that you added with `piper plugin add`, always work.
+
+- The server has one setting for everything it has open. While a file outside your trusted folders is open, trusted
+  programs do without their plugins and packages as well; they come back when it's closed.
+- Trusted folders are remembered in `%LocalAppData%\Piper\VisualStudio\trusted-folders.txt`, one a line. To stop trusting
+  one, delete its line and restart Visual Studio.
+- The run, test and debug commands run the program, so they load everything it lists, trusted or not.
 
 ## Building
 
