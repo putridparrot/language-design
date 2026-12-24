@@ -16,7 +16,7 @@ namespace Piper.Plugins.Config;
 /// <item><c>fn SmtpFrom(configuration) =&gt; Smtp</c>, which throws with all of them: the fail-fast form for startup.</item>
 /// </list>
 /// </summary>
-public sealed class ConfigPlugin : IPiperPlugin
+public sealed partial class ConfigPlugin : IPiperPlugin
 {
     private const string Configuration = "Microsoft.Extensions.Configuration.IConfiguration";
     private const string Invariant = "System.Globalization.CultureInfo.InvariantCulture";
@@ -65,7 +65,14 @@ public sealed class ConfigPlugin : IPiperPlugin
     /// A field: <c>port: int = 587 requires port &gt; 0;</c>. A <paramref name="Secret"/> one (<c>secret password: string;</c>)
     /// is read as its type, then kept as a <c>Piper.Runtime.Secret</c>, which never shows its value.
     /// </summary>
-    private sealed record Field(Token Name, TypeSyntax Type, ExpressionSyntax? Default, ImmutableArray<ExpressionSyntax> Requires, bool Secret = false);
+    private sealed record Field(Token Name, TypeSyntax Type, ExpressionSyntax? Default, ImmutableArray<ExpressionSyntax> Requires, bool Secret = false)
+    {
+        /// <summary>Its <c>///</c> comment, for <c>piper doc</c>.</summary>
+        public string? Documentation { get; init; }
+    }
+
+    /// <summary>What a <c>config</c> noted for <c>piper doc</c> (ConfigDocs.cs): its section, its comment and its fields.</summary>
+    private sealed record ConfigData(Token Name, string Section, string? Documentation, ImmutableArray<Field> Fields, SourceText File);
 
     /// <summary>
     /// config = "config" IDENT [ "from" STRING ] "{" { field } "}" ;
@@ -73,13 +80,16 @@ public sealed class ConfigPlugin : IPiperPlugin
     /// </summary>
     private static IEnumerable<DeclarationSyntax> Config(PluginParser p)
     {
+        var documentation = p.Documentation;
         var name = p.Expect(TokenKind.Identifier);
         ExpressionSyntax section = p.Template.Expression("$section", ("section", Text(name.Span, name.Text)));
+        var sectionName = name.Text;
         if (p.AtWord("from"))
         {
             p.ReadWord();
             var token = p.Expect(TokenKind.StringLiteral);
             section = new LiteralExpressionSyntax(token.Span, token, token.Value ?? "");
+            sectionName = token.Value as string ?? "";
         }
         p.Expect(TokenKind.OpenBrace);
 
@@ -118,9 +128,10 @@ public sealed class ConfigPlugin : IPiperPlugin
             else if (secret is not null && Kind(type) is not ("scalar" or "optional"))
                 p.Report(secret.Span, $"A secret is one value, such as 'secret {field.Text}: string;' or 'string?': not a list or a section.");
             else
-                fields.Add(new Field(field, type, @default, requires.ToImmutable(), secret is not null));
+                fields.Add(new Field(field, type, @default, requires.ToImmutable(), secret is not null) { Documentation = p.DocumentationBefore(secret ?? field) });
         }
         p.Expect(TokenKind.CloseBrace);
+        p.Data = new ConfigData(name, sectionName, documentation, [.. fields], p.File);
 
         // The record's fields keep their defaults, so code making one (a test's) can leave them out, and a field added
         // later doesn't break every call: `Settings(connection)`. A record's defaults are constants, after the fields

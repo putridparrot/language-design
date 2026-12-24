@@ -148,6 +148,6 @@ public class ConstantTests
         var analysis = Compilation.Analyze([new SourceText("const Max = 5; fn F(n: int) => bool = n is Max || n > Max;", "main.piper")], []);
         var constant = Assert.Single(analysis.Program.Constants);
         Assert.Equal(3, analysis.Semantic.ReferencesTo(constant).Count());
-        Assert.Equal("const Max: int = 5", LanguageServer.SymbolDisplay.Describe(constant));
+        Assert.Equal("const Max: int = 5", SymbolDisplay.Describe(constant));
     }
 }

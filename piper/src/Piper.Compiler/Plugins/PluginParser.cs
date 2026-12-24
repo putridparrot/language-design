@@ -85,6 +85,18 @@ public sealed class PluginParser
     /// </summary>
     public object? Data { get; set; }
 
+    /// <summary>
+    /// The construct's <c>///</c> comment: the lines directly above its keyword. For the plugin to keep (in
+    /// <see cref="Data"/>, or on the declarations it writes) and document, as <c>piper doc</c>'s operator pages do.
+    /// </summary>
+    public string? Documentation => _parser.DocumentationBefore(Keyword.Span.Start);
+
+    /// <summary>
+    /// The <c>///</c> comment above <paramref name="token"/>, when it starts its line: a member of the construct's
+    /// (a config's field, an endpoint), documented as Piper's own declarations' members are.
+    /// </summary>
+    public string? DocumentationBefore(Token token) => _parser.DocumentationBefore(token.Span.Start);
+
     /// <summary>Reads the word <paramref name="word"/>, or reports it missing.</summary>
     public Token ExpectWord(string word)
     {

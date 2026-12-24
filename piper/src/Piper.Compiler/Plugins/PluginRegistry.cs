@@ -49,21 +49,47 @@ public sealed class PluginRegistry
     {
         foreach (var plugin in _plugins)
         {
-            var analysis = new PluginAnalysis(plugin, program, [.. _expansions.Where(e => e.Plugin == plugin).Select(e => e.Expansion)], diagnostics)
+            var analysis = new PluginAnalysis(plugin, program, ExpansionsOf(plugin), diagnostics)
             {
                 ShapeMode = shapes,
                 Baseline = baseline,
                 Comparisons = comparisons,
             };
-            try
-            {
-                plugin.Analyze(analysis);
-            }
-            catch (Exception exception)
-            {
-                diagnostics.CurrentSource = null;
-                diagnostics.ReportPluginAnalysisFailed(plugin.Name, PluginLoader.Explain(exception));
-            }
+            Run(plugin, diagnostics, () => plugin.Analyze(analysis));
+        }
+    }
+
+    /// <summary>
+    /// Runs each plugin's <see cref="IPiperPlugin.Document"/> over the analyzed <paramref name="program"/>, for
+    /// <c>piper doc</c>'s operator pages; nothing for a program with errors, whose types may be wrong.
+    /// </summary>
+    public IReadOnlyList<OperatorSection> Document(BoundProgram program, DiagnosticBag diagnostics)
+    {
+        var sections = new List<OperatorSection>();
+        if (diagnostics.HasErrors)
+            return sections;
+        foreach (var plugin in _plugins)
+        {
+            var analysis = new PluginAnalysis(plugin, program, ExpansionsOf(plugin), diagnostics) { Sections = sections };
+            Run(plugin, diagnostics, () => plugin.Document(analysis));
+        }
+        return sections;
+    }
+
+    private ImmutableArray<PluginExpansion> ExpansionsOf(IPiperPlugin plugin) =>
+        [.. _expansions.Where(e => e.Plugin == plugin).Select(e => e.Expansion)];
+
+    /// <summary>Runs a plugin's code; a plugin that throws is reported, and the others still run.</summary>
+    private static void Run(IPiperPlugin plugin, DiagnosticBag diagnostics, Action run)
+    {
+        try
+        {
+            run();
+        }
+        catch (Exception exception)
+        {
+            diagnostics.CurrentSource = null;
+            diagnostics.ReportPluginAnalysisFailed(plugin.Name, PluginLoader.Explain(exception));
         }
     }
 

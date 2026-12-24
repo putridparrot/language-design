@@ -357,6 +357,30 @@ public void Analyze(PluginAnalysis analysis)
 
 The actors plugin uses this to warn about messages that carry something mutable.
 
+### Documenting for operators: `piper doc`
+
+`piper doc` writes pages for whoever runs the program, beside its API pages: `configuration.md` (the settings it
+reads), `endpoints.md` (what it answers over HTTP) and `messages.md` (what it sends and handles). The compiler doesn't
+know what an `endpoints` block or a `config` means, so plugins write them, by implementing `Document`:
+
+```csharp
+public void Document(PluginAnalysis analysis)
+{
+    foreach (var config in analysis.Expansions.Select(e => e.Data).OfType<ConfigData>())
+        analysis.Document(OperatorPage.Configuration, config.Name.Text, "Read from the `Smtp` section:\n\n- `Smtp:host`: …");
+}
+```
+
+- **When:** only for `piper doc`, after `Analyze`, and only for a program without errors. It sees what `Analyze` sees.
+- **What it writes:** a section of an `OperatorPage`, with a heading and Markdown. A section's own headings are `###`.
+- **Comments:** `PluginParser.Documentation` is the `///` comment above the construct's keyword, and
+  `DocumentationBefore(token)` the one above a token inside it (a field, an endpoint). Keep them in `p.Data` to document.
+
+The config plugin lists each config's keys, with their types, defaults, rules and which are secret. The web plugin
+lists each endpoint's route, what it takes (route values, query values, the body), what it answers (an Option's 404, a
+Result's statuses from its error's `[Status]`es) and its policies. The messaging plugin lists each message's queue or
+topic, fields and consumers.
+
 ### Loading and errors
 
 `PluginLoader` loads each assembly into its own load context:
