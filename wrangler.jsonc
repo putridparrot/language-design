@@ -1,0 +1,12 @@
+// For Cloudflare's branch previews, which run `npx wrangler preview` from here.
+// main deploys with piper/wrangler.jsonc: keep the two in step.
+{
+  "name": "piper",
+  "compatibility_date": "2026-12-18",
+  "previews": {},
+  "assets": {
+    "directory": "./piper/website",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}
