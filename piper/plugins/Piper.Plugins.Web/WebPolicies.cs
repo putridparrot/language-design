@@ -76,7 +76,23 @@ public sealed partial class WebPlugin
 
         /// <summary>Each endpoint: its HTTP method, its full route (the group's prefix and its own), and its handler.</summary>
         public ImmutableArray<(string Method, string Route, Token RouteToken, LambdaExpressionSyntax Handler)> Routes { get; init; } = [];
+
+        /// <summary>The block's <c>///</c> comment, for <c>piper doc</c>.</summary>
+        public string? Documentation { get; init; }
+
+        /// <summary>Each endpoint as <c>piper doc</c> describes it (WebDocs.cs).</summary>
+        public ImmutableArray<EndpointDoc> Endpoints { get; init; } = [];
     }
+
+    /// <summary>
+    /// An endpoint for <c>piper doc</c>: its method and full route, its handler, its <c>///</c> comment, and the policy
+    /// words that apply to it (its own, and its group's it doesn't replace), as written: <c>authorize "admin"</c>.
+    /// </summary>
+    private sealed record EndpointDoc(string Method, string Route, LambdaExpressionSyntax Handler, string? Documentation, ImmutableArray<string> Policies);
+
+    /// <summary>A policy word as it's written: <c>authorize "admin", "owner"</c>, <c>ratelimit off</c>, <c>idempotent</c>.</summary>
+    private static string DescribePolicy(PolicyWord word) =>
+        word.Word.Text + (word.Off ? " off" : "") + (word.Names.IsEmpty ? "" : " " + string.Join(", ", word.Names.Select(n => $"\"{n.Value}\"")));
 
     /// <summary>What a <c>policies</c> block noted for the analysis: the policies it declares.</summary>
     private sealed record PoliciesData(ImmutableArray<PolicyName> Declared);

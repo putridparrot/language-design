@@ -2144,9 +2144,16 @@ finds, and what was done.
     dependencies; HTML later, through a small renderer of Piper's own rather than a static site generator.
   - **With doc tests** (above, [ideas from other languages](#ideas-from-other-languages)): the examples in `///`
     comments run by `piper test`, and shown in the docs with their output, so documentation can't drift from the code.
-  - **To decide:** what's included (public declarations only, as for a library, or everything, for a service's own
-    team), and whether the service and configuration pages are their own command (`piper doc --ops`), as they're for
-    a different reader.
+  - **Decided:** public declarations only by default, as for a library, with `--all` for everything, for a service's
+    own team. The service and configuration pages come from the same command, as pages of their own beside the API's,
+    linked from the index; `piper doc --ops` writes only them, as they're for a different reader.
+  - **Status:** ~~the API pages~~ done (see [language](language.md#api-documentation-piper-doc)): Markdown, an index
+    and a page per namespace, signatures linked to the types they name, `requires` in signatures, and `///` comments.
+    ~~The operator pages~~ done too, written by the plugins (`IPiperPlugin.Document`): `configuration.md` (each
+    `config`'s keys), `endpoints.md` (routes, what they take and answer, policies) and `messages.md` (commands,
+    events, consumers), and `--ops` for only them. Still to come: on the configuration page, what a server's
+    `provider`, `database` and `bus` clauses read; an `api`'s calls, remote actors' messages and workflows; links from
+    the operator pages to the API's types; `else` messages beside contracts; doc tests' output shown; and HTML.
 - **MCP (Model Context Protocol), both ways.**
   - **`piper mcp`: the compiler as an MCP server,** for AI agents writing and changing Piper programs. An agent reading
     files and running the build sees text and error messages; the compiler knows the program. Over MCP (JSON-RPC over

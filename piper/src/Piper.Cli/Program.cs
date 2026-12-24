@@ -56,7 +56,12 @@ const string Usage = """
       piper check <folder> [--since <ref>] Compare the shapes the program records (apis, messages, workflows,
                                            databases) with those at a git tag or commit (or on disk), listing what
                                            changed and whether it's compatible; fails if anything is breaking
-      piper lsp                           Run the language server (LSP over stdin and stdout), for editors
+      piper doc   <folder> [-o <dir>] [--all] [--ops]
+                                           Write the program's API as Markdown pages, from its declarations and ///
+                                           comments (default: <folder>/docs/api); only what's public, unless --all.
+                                           Beside them, its configuration, endpoints and messages, for whoever runs
+                                           it; --ops writes only those
+      piper lsp                          Run the language server (LSP over stdin and stdout), for editors
       piper --version                      Show the compiler's version
 
     Inputs are .piper files or directories (searched recursively for .piper files);
@@ -96,6 +101,9 @@ if (args is ["db", .. var dbArguments])
 
 if (args is ["check", .. var checkArguments])
     return Check.Run(checkArguments);
+
+if (args is ["doc", .. var docArguments])
+    return Doc.Run(docArguments);
 
 if (args.Length < 2 || args[0] is not ("build" or "emit" or "run" or "test"))
 {

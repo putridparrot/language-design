@@ -262,7 +262,7 @@ public sealed partial class Parser
     /// on its line (a field after another on the same line has none). One space after `///` is dropped; `////` isn't a
     /// doc comment.
     /// </summary>
-    private string? DocumentationBefore(int position)
+    internal string? DocumentationBefore(int position)
     {
         int lineStart = position;
         while (lineStart > 0 && _source[lineStart - 1] != '\n')
