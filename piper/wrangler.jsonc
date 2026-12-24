@@ -4,6 +4,7 @@
 {
   "name": "piper",
   "compatibility_date": "2026-12-18",
+  "previews": {},                           // required by `wrangler preview`, which builds branches; assets come from below
   "assets": {
     "directory": "./website",               // relative to this file
     "html_handling": "auto-trailing-slash", // install.html is served at /install

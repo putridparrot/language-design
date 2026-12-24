@@ -1,13 +1,23 @@
-using Piper.Binding;
+namespace Piper.Binding;
 
-namespace Piper.LanguageServer;
-
-/// <summary>Describes symbols in Piper syntax, for hovers and completion details: <c>fn area() =&gt; double</c>.</summary>
+/// <summary>Describes symbols in Piper syntax, for the editor's hovers and completion details and <c>piper doc</c>: <c>fn area() =&gt; double</c>.</summary>
 public static class SymbolDisplay
 {
     /// <remarks>An exported top-level declaration (or a method a <c>public extend</c> adds) shows its <c>public</c>.</remarks>
     public static string Describe(Symbol symbol) =>
         (symbol.IsExported && symbol is GenericTypeDefinition or FunctionSymbol ? "public " : "") + DescribeCore(symbol);
+
+    /// <summary>
+    /// A type's member as it's written in the type, without the type's name in front: <c>fn area() =&gt; double</c>, not
+    /// <c>fn Shape.area() =&gt; double</c>. For pages that list members under their type.
+    /// </summary>
+    public static string DescribeMember(Symbol member) => member switch
+    {
+        MethodSymbol { IsAccessor: true, IsIndexerAccessor: false } getter when getter.Name.StartsWith("get_", StringComparison.Ordinal) =>
+            $"{(getter.IsStatic ? "static " : "")}prop {getter.DisplayName} => {getter.ReturnType} {{ get; }}",
+        MethodSymbol { IsConstructor: false } method => Function(method, ""),
+        _ => DescribeCore(member),
+    };
 
     private static string DescribeCore(Symbol symbol) => symbol switch
     {

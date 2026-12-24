@@ -52,6 +52,15 @@ public interface IPiperPlugin
     void Analyze(PluginAnalysis analysis)
     {
     }
+
+    /// <summary>
+    /// Describes the plugin's constructs for <c>piper doc</c>'s operator pages, with <see cref="PluginAnalysis.Document"/>:
+    /// a service's routes, its messages, the configuration it reads. Called only by <c>piper doc</c>, after
+    /// <see cref="Analyze"/>, for a program without errors. By default it adds nothing.
+    /// </summary>
+    void Document(PluginAnalysis analysis)
+    {
+    }
 }
 
 /// <summary>

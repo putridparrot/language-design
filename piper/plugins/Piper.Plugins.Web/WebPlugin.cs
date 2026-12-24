@@ -98,6 +98,7 @@ public sealed partial class WebPlugin : IPiperPlugin
     /// </summary>
     private static IEnumerable<DeclarationSyntax> Endpoints(PluginParser p)
     {
+        var documentation = p.Documentation;
         var name = p.Expect(TokenKind.Identifier);
         // `endpoints Api: TrackerApi`: they answer an api plugin's `api`, checked once types are known.
         Token? api = null;
@@ -137,6 +138,7 @@ public sealed partial class WebPlugin : IPiperPlugin
         // Each mapped handler, in order, for the servers' checks of what they take (WebServer.cs).
         var handlers = new List<LambdaExpressionSyntax>();
         var answered = new List<(string, string, Token, LambdaExpressionSyntax)>();
+        var documented = new List<EndpointDoc>();
         var mapped = new HashSet<string>();
         var routeNames = new HashSet<string>();
         var routeFunctions = new List<string>();
@@ -193,6 +195,8 @@ public sealed partial class WebPlugin : IPiperPlugin
             CheckRoute(p, routeToken, (string)route.Value!, handler);
             handlers.Add(handler);
             answered.Add((verb.Text.ToUpperInvariant(), JoinRoute((string?)prefix?.Value, (string)route.Value!), routeToken, handler));
+            documented.Add(new EndpointDoc(verb.Text.ToUpperInvariant(), JoinRoute((string?)prefix?.Value, (string)route.Value!), handler,
+                p.DocumentationBefore(verb), [.. words.Values.Where(w => w.Concern != Concern.Tags).Select(DescribePolicy)]));
             if (endpointName is not null)
                 routeFunctions.Add(RouteFunction(endpointName, (string?)prefix?.Value + (string)route.Value!, routeToken.Span, handler, routeHoles));
 
@@ -205,7 +209,7 @@ public sealed partial class WebPlugin : IPiperPlugin
             mappings.Add(new ExpressionStatementSyntax(endpoint.Span, ApplyPolicies(p, endpoint, words.Values)));
         }
         p.Expect(TokenKind.CloseBrace);
-        p.Data = new EndpointsData(name, [.. policyUses], [.. policyWords], [.. handlers]) { Api = api, Prefix = (string?)prefix?.Value, Routes = [.. answered] };
+        p.Data = new EndpointsData(name, [.. policyUses], [.. policyWords], [.. handlers]) { Api = api, Prefix = (string?)prefix?.Value, Routes = [.. answered], Documentation = documentation, Endpoints = [.. documented] };
 
         if (router is not null)
             mappings.Insert(0, p.Template.Statement($"let $group = {Routing}.MapGroup(app, $prefix);", ("group", router), ("prefix", prefix!)));

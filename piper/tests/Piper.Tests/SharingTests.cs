@@ -205,7 +205,7 @@ public class SharingTests
         Assert.Equal("Hits with a mut field 'count'", Sharing.Check(type("Hits"), SharingLevel.Immutable));
         Assert.Equal("Hits", Sharing.Check(type("Hits"), SharingLevel.Data));
         Assert.Equal("Named with a mut field 'last'", Sharing.Check(type("Named"), SharingLevel.Shareable));
-        Assert.Equal("[Shareable] Hits (safe on several threads, taken on trust)", LanguageServer.SymbolDisplay.Describe(type("Hits")));
+        Assert.Equal("[Shareable] Hits (safe on several threads, taken on trust)", SymbolDisplay.Describe(type("Hits")));
     }
 
     [Fact]
