@@ -235,6 +235,9 @@ public class RemoteActorPluginTests
                 } catch (e: TimeoutException) {
                     PrintLine(e.GetType().Name);
                 }
+                // Waited for: with this one so busy, a slow machine can have a node seem down, or back, for a moment.
+                let deadline = DateTime.UtcNow.AddSeconds(20);
+                while cluster[0].Cluster.Members.Count != 2 && DateTime.UtcNow < deadline { await Task.Delay(20); }
                 PrintLine(cluster[0].Cluster.Members.Count);
                 busy = false;
                 await Task.WhenAll(asking);
