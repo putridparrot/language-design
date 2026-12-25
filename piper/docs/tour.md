@@ -453,6 +453,9 @@ It also brings in `Piper.Runtime`, the small library that defines `Option` and `
 enums and traits are ordinary C# types, so C# code can call Piper code directly. Errors appear in the build output
 against `.piper` lines, and stack traces and the debugger show Piper source.
 
+The program can start from either language: a `fn Main` in Piper, or the project's C#. A project with top-level statements in
+C# starts from those; one with a `Main` in both says which with `<StartupObject>` (`PiperEntryPoint` for Piper's).
+
 ## Where next
 
 - [language.md](language.md): the full reference, including exactly how each construct maps to C#.

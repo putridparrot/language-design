@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: a `PiperLang.Build` project that builds an executable can have its `Main` in Piper. It failed with CS0017, "more
+  than one entry point". A project whose C# has top-level statements still starts from those, and one with a `Main` in
+  both C# and Piper says which with `<StartupObject>` (`PiperEntryPoint` for Piper's).
+
 ## 0.1.5
 
 - Fixed: in a simulation, `SimulatedCluster.SettleAsync` (and `CalmAsync`, which uses it) could say a cluster had settled

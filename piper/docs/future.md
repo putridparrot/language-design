@@ -34,8 +34,8 @@ from tests. The binary should hold the bare minimum the program needs.
 
 Done: the targets write the project's resolved references (`@(ReferencePath)`, frameworks by name) to
 `obj/…/piper.references`, which `piper build --references` reads, and the Piper code is compiled again when they change.
-Found on the way: a `fn Main` in a Piper.Build project that's an executable gives C# two entry points (`MainModule.Main`
-and `PiperEntryPoint.Main`); the project's C# has to be the entry point for now.
+A `fn Main` in a Piper.Build project that's an executable is its entry point too (it once gave C# two, `MainModule.Main`
+and `PiperEntryPoint.Main`).
 
 `piper.json`'s `"packages"`, `"frameworks"` and `"references"` work for a program folder. In a project using Piper.Build,
 the `.piper` files are still only checked against .NET's own assemblies, not the project's `PackageReference`s. The

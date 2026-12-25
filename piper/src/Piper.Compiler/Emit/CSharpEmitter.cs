@@ -84,8 +84,12 @@ public sealed partial class CSharpEmitter
     /// <summary>Extern aliases for referenced assemblies whose types C# can only name by alias (see <see cref="ProgramReferences.Aliases"/>).</summary>
     private readonly IReadOnlyDictionary<string, string> _aliases;
 
-    private CSharpEmitter(BoundProgram program, bool lineDirectives, IReadOnlyDictionary<string, string> aliases)
+    /// <summary>See <see cref="CompilationOptions.ProjectExecutable"/>.</summary>
+    private readonly bool _projectExecutable;
+
+    private CSharpEmitter(BoundProgram program, bool lineDirectives, IReadOnlyDictionary<string, string> aliases, bool projectExecutable)
     {
+        _projectExecutable = projectExecutable;
         _program = program;
         _lineDirectives = lineDirectives;
         _aliases = aliases;
@@ -163,10 +167,12 @@ public sealed partial class CSharpEmitter
     /// </param>
     /// <param name="aliases">Extern aliases for referenced assemblies (assembly name → alias), whose types are named by them.</param>
     /// <param name="providers">Static methods registering the providers the program's plugins bring, called as it starts.</param>
+    /// <param name="projectExecutable">See <see cref="CompilationOptions.ProjectExecutable"/>.</param>
     public static ImmutableArray<GeneratedFile> Emit(
-        BoundProgram program, bool lineDirectives = false, IReadOnlyDictionary<string, string>? aliases = null, IReadOnlyList<string>? providers = null)
+        BoundProgram program, bool lineDirectives = false, IReadOnlyDictionary<string, string>? aliases = null, IReadOnlyList<string>? providers = null,
+        bool projectExecutable = false)
     {
-        var emitter = new CSharpEmitter(program, lineDirectives, aliases ?? ImmutableDictionary<string, string>.Empty);
+        var emitter = new CSharpEmitter(program, lineDirectives, aliases ?? ImmutableDictionary<string, string>.Empty, projectExecutable);
         var texts = program.Files.Select((file, i) => (File: file, Text: emitter.EmitFile(file, program.FileNamespaces[i]))).ToList();
 
         // Runtime support goes last, once every file has been written and we know what was used.
@@ -1399,9 +1405,18 @@ public sealed partial class CSharpEmitter
 
     /// <summary>e.g. <c>public static T first&lt;T&gt;(Pair&lt;T, T&gt; pair) where T : Show</c>; declares the parameter names.</summary>
     /// <param name="name">The C# name, if not the function's own (a local function's, made unique among its method's locals).</param>
+    /// <summary>
+    /// Whether <paramref name="function"/> is the program's Main, in C# where it mustn't be an entry point too. An optional
+    /// parameter sees to that (C# only starts from a Main taking nothing or a string[]), and C# still calls it as before.
+    /// </summary>
+    private bool IsHiddenMain(FunctionSymbol function) => _projectExecutable && function == _program.Main;
+
     private string Signature(FunctionSymbol symbol, string modifiers, string? name = null)
     {
-        var parameters = string.Join(", ", symbol.Parameters.Select(p => $"{InlineAttributes(p)}{(p.IsParams ? "params " : "")}{TypeName(p.Type)} {Escape(_names.Declare(p))}{DefaultValue(p.Default)}"));
+        var hidden = IsHiddenMain(symbol);
+        var parameters = string.Join(", ", symbol.Parameters.Select(p => $"{InlineAttributes(p)}{(p.IsParams && !hidden ? "params " : "")}{TypeName(p.Type)} {Escape(_names.Declare(p))}{DefaultValue(p.Default)}"));
+        if (hidden)
+            parameters += $"{(symbol.Parameters.IsEmpty ? "" : ", ")}bool {_names.Fresh("notEntryPoint")} = true";
         // `async` belongs to a body, so a required trait (interface) method never has it.
         var @async = symbol.IsAsync && symbol.Declaration?.HasBody == true ? "async " : "";
         // `operator +(other: T)` → `public static T operator +(T self, T other)` (C# operators are public and static).
@@ -1882,6 +1897,9 @@ public sealed partial class CSharpEmitter
             BoundArrayCreationExpression creation =>
                 ($"new {ArrayTypeName((ClrTypeSymbol)creation.Type, Arguments(creation.Sizes))}", PrimaryPrecedence),
             BoundLambdaExpression lambda => (Lambda(lambda), AssignmentPrecedence),
+            // The program's Main has an optional parameter there, so as a method group it wouldn't be an Action.
+            BoundFunctionReferenceExpression reference when IsHiddenMain(reference.Function) =>
+                (reference.Function.Parameters.IsEmpty ? $"() => {FunctionName(reference.Function)}()" : $"arguments => {FunctionName(reference.Function)}(arguments)", AssignmentPrecedence),
             // A method group; it converts to the delegate type the context gives it.
             BoundFunctionReferenceExpression reference =>
                 ($"{FunctionName(reference.Function)}{TypeArgumentList(reference.TypeArguments)}", PrimaryPrecedence),

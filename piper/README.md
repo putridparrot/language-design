@@ -119,6 +119,9 @@ reported against `.piper` lines, and stack traces and the debugger show Piper so
 project references, as its C# can: its `PackageReference`s, `ProjectReference`s, `Reference`s and shared frameworks
 (`<FrameworkReference Include="Microsoft.AspNetCore.App" />`).
 
+The program can start from either language: a `fn Main` in Piper, or the project's C#. A project with top-level statements in
+C# starts from those; one with a `Main` in both says which with `<StartupObject>` (`PiperEntryPoint` for Piper's).
+
 ## Editor support
 
 `piper lsp` runs a language server (the Language Server Protocol, over stdin and stdout). It gives any LSP editor the
