@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.4
 
 - A spread or list pattern written with C#'s `..` (`[0, ..xs]`, `{ ..p, y: 5 }`, `[first, ..rest]`) is one error saying
   Piper writes `...` (PIP0116), with a quick fix in the editor; before, it was an error about ranges, or several.

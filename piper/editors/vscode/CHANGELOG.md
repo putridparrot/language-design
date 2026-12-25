@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4
+
+- A quick fix for a spread written with two dots (`[0, ..xs]`): it changes them to Piper's `...`. It comes from the language
+  server, so it needs piper 0.1.4.
+
 ## 0.1.3
 
 - Highlighting for `by` in a stepped range (`for i in 0..<n by 2`), and for C#'s escapes `\u00e9` and `\U0001F600` in

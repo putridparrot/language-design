@@ -2,7 +2,7 @@
   "name": "piper-language",
   "displayName": "Piper",
   "description": "Piper language support: syntax highlighting, running and debugging, and diagnostics, hover, go to definition, references, rename, completion and an outline from the Piper language server.",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "publisher": "putridparrot",
   "license": "MIT",
   "icon": "icon.png",
