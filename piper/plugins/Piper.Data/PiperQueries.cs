@@ -11,7 +11,8 @@ namespace Piper.Data;
 /// <c>c.email == Some("a@b")</c> or a comparison with an Option variable to the value or NULL. EF Core sees Option as an
 /// ordinary struct, so on its own it would compare the column with a NULL parameter (<c>"email" = @p</c>), which SQL
 /// never finds true. Before a query is compiled, this rewrites each such comparison in terms of the column's stored
-/// value (<c>EF.Property&lt;string&gt;(c, "email") == null</c>), which EF Core understands.
+/// value (<c>EF.Property&lt;string&gt;(c, "email") == null</c>), which EF Core understands. The same goes for an optional
+/// column and another row's value, <c>i.ownerId == Some(p.id)</c>, and a join by them.
 /// </summary>
 public sealed class PiperQueries : IQueryExpressionInterceptor
 {
@@ -38,7 +39,8 @@ public sealed class PiperEvaluatableFilter(
 
 /// <summary>
 /// Rewrites comparisons of Option columns with None (see <see cref="PiperQueries"/>): <c>c.email == None</c> becomes
-/// <c>EF.Property&lt;string&gt;(c, "email") == null</c>, which EF Core translates to <c>IS NULL</c>.
+/// <c>EF.Property&lt;string&gt;(c, "email") == null</c>, which EF Core translates to <c>IS NULL</c>. And with a value from
+/// a row, <c>i.ownerId == Some(p.id)</c>, which isn't a parameter: the column is compared with <c>p.id</c> itself.
 /// </summary>
 internal sealed class OptionComparisons : ExpressionVisitor
 {
@@ -58,9 +60,44 @@ internal sealed class OptionComparisons : ExpressionVisitor
                 return Expression.MakeBinary(node.NodeType, left, rightNull);
             if (right is not null && Value(node.Left, stored) is { } leftNull)
                 return Expression.MakeBinary(node.NodeType, leftNull, right);
+            if (left is not null && RowValue(node.Right, stored) is { } rightValue)
+                return Expression.MakeBinary(node.NodeType, left, rightValue);
+            if (right is not null && RowValue(node.Left, stored) is { } leftValue)
+                return Expression.MakeBinary(node.NodeType, leftValue, right);
         }
         return base.VisitBinary(node);
     }
+
+    /// <summary>
+    /// A join by an optional column, <c>db.Issues.Join(db.People, i =&gt; i.ownerId, p =&gt; Some(p.id), …)</c>, as each
+    /// issue's people whose id is its owner's, which EF Core makes the same <c>INNER JOIN</c>. Given the join itself,
+    /// it would find that an Option is never the value it holds. A row whose column is None joins none, as in SQL.
+    /// </summary>
+    protected override Expression VisitMethodCall(MethodCallExpression node)
+    {
+        if (node.Method.DeclaringType != typeof(Queryable) || node.Method.Name != nameof(Queryable.Join) || node.Arguments.Count != 5 ||
+            node.Method.GetGenericArguments() is not [var outer, var inner, var key, var result] || OptionValueType(key) is not { } stored ||
+            Lambda(node.Arguments[2]) is not { } outerKey || Lambda(node.Arguments[3]) is not { } innerKey ||
+            Stored(outerKey.Body, stored) is not { } outerValue || Stored(innerKey.Body, stored) is not { } innerValue)
+        {
+            return base.VisitMethodCall(node);
+        }
+        var matching = Expression.Call(typeof(Queryable), nameof(Queryable.Where), [inner],
+            Visit(node.Arguments[1]), Expression.Quote(Expression.Lambda(Expression.Equal(outerValue, innerValue), innerKey.Parameters)));
+        var matches = Expression.Lambda(typeof(Func<,>).MakeGenericType(outer, typeof(IEnumerable<>).MakeGenericType(inner)), matching, outerKey.Parameters);
+        return Expression.Call(typeof(Queryable), nameof(Queryable.SelectMany), [outer, inner, result],
+            Visit(node.Arguments[0]), Expression.Quote(matches), Visit(node.Arguments[4]));
+
+        static LambdaExpression? Lambda(Expression argument) =>
+            argument is UnaryExpression { NodeType: ExpressionType.Quote, Operand: LambdaExpression lambda } ? lambda : null;
+    }
+
+    /// <summary>The value stored for a join's key: an optional column's, or what <c>Some(…)</c> of a row's value holds.</summary>
+    private Expression? Stored(Expression key, Type stored) => Column(key, stored) ?? RowValue(key, stored);
+
+    /// <summary>What <c>Some(p.id)</c> holds, for a value from a row (any other is a parameter), as the type stored; null for anything else.</summary>
+    private Expression? RowValue(Expression option, Type stored) =>
+        IsSome(option) && UsesRows(option) ? Expression.Convert(Visit(((MethodCallExpression)option).Arguments[0]), stored) : null;
 
     /// <summary>
     /// An entity's Option property, as the value its column stores: <c>EF.Property&lt;string&gt;(c, "email")</c>. Null if

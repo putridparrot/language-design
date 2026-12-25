@@ -315,6 +315,61 @@ public class DatabaseServerTests(DatabaseServers servers, ITestOutputHelper outp
                      "its line: saved\nremove the customer: refused\nremove the order: saved\n0\n", Run(result));
     }
 
+    /// <summary>
+    /// Optional foreign keys, which Piper.Data adds as EnsureCreated makes the tables: migrated to and created alike, one
+    /// declared before the table it refers to, one with a name too long for PostgreSQL; and joined by in a query.
+    /// </summary>
+    [Theory]
+    [InlineData("postgres")]
+    [InlineData("sqlserver")]
+    public void Optional_foreign_keys_are_the_servers_own(string provider)
+    {
+        if (Server(provider) is not { } server)
+            return;
+        using var folder = new Folder();
+        static string Program(string main = "fn Main() { }") => Prelude + $$"""
+            newtype CustomerId = int;
+            record Customer(id: CustomerId, name: string);
+            record Order(id: OrderId, customerId: CustomerId?, replacesId: OrderId?, theCustomerWhoRecommendedThisOrderToItsCustomerId: CustomerId?);
+            database Shop {
+                table Orders: Order key id foreign key customerId references Customers on delete set null
+                    foreign key replacesId references Orders
+                    foreign key theCustomerWhoRecommendedThisOrderToItsCustomerId references Customers;
+                table Customers: Customer key id;
+            }
+
+            {{main}}
+            """;
+        Migration(folder, Program());
+        var result = Compile(folder, Program(Open(provider, server) + $$"""
+            fn ForeignKeys(db: Shop) => string = string.Join("\n", db.Database.SqlQueryRaw<string>("{{ForeignKeysQuery(provider)}}").ToList());
+
+            fn Main() {
+                using let db = Open("{{Database()}}");
+                PrintLine(string.Join(", ", db.Migrate()));
+                using let created = Open("{{Database()}}");
+                let _ = created.Database.EnsureCreated();
+                PrintLine(ForeignKeys(db) == ForeignKeys(created) && Schema(db) == Schema(created));
+                PrintLine(ForeignKeys(created).Split("\n").Length);
+
+                created.Customers.Add(Customer(CustomerId(0), "ann"));
+                let _ = created.SaveChanges();
+                created.Orders.Add(Order(OrderId(0), Some(CustomerId(1)), None, None));
+                created.Orders.Add(Order(OrderId(0), None, None, None));
+                let _ = created.SaveChanges();
+                PrintLine(created.Orders.Join(created.Customers, o => o.customerId, c => Some(c.id), (o, c) => c.name).Single());
+                created.Orders.Add(Order(OrderId(0), Some(CustomerId(9)), None, None));
+                try { let _ = created.SaveChanges(); PrintLine("saved"); } catch (e: DbUpdateException) { PrintLine("refused"); }
+                created.ChangeTracker.Clear();
+                created.Customers.Remove(created.Customers.Single());
+                let _ = created.SaveChanges();
+                created.ChangeTracker.Clear();
+                PrintLine(created.Orders.Count(o => o.customerId == None));
+            }
+            """));
+        Assert.Equal("0001-baseline\nTrue\n3\nann\nrefused\n2\n", Run(result));
+    }
+
     [Theory]
     [InlineData("postgres")]
     [InlineData("sqlserver")]

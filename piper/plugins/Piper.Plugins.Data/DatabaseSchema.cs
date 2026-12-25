@@ -75,7 +75,7 @@ internal static class DatabaseSchema
             {
                 var foreignKeys = new JsonObject();
                 foreach (var foreign in table.ForeignKeys)
-                    foreignKeys[string.Join(", ", foreign.Names)] = new JsonObject { ["references"] = foreign.References.Text, ["onDelete"] = foreign.Cascade ? "cascade" : "refuse" };
+                    foreignKeys[string.Join(", ", foreign.Names)] = new JsonObject { ["references"] = foreign.References.Text, ["onDelete"] = foreign.OnDelete };
                 shape["foreignKeys"] = foreignKeys;
             }
             tables[table.Table.Text] = shape;
@@ -197,6 +197,9 @@ internal static class DatabaseSchema
                 var at = database.Tables.FirstOrDefault(t => t.Table.Text == name)?.ForeignKeys.FirstOrDefault(f => string.Join(", ", f.Names) == columns)?.Word.Span ?? At(name);
                 if (oldKeys[columns] is not JsonObject previous)
                 {
+                    // On a column that's new too, the release running now leaves it empty, so it refers to nothing.
+                    if (columns.Split(", ").Any(c => old["columns"]?[c] is null))
+                        continue;
                     yield return (at, $"'{name}.{columns}' refers to '{references}' now, but the release running now may save a row whose {references} isn't there, or remove one still referred to");
                 }
                 else if ((string?)previous["references"] is var was && was != references)
@@ -205,9 +208,19 @@ internal static class DatabaseSchema
                 }
                 else if ((string?)previous["onDelete"] != onDelete)
                 {
-                    yield return (at, onDelete == "cascade"
-                        ? $"removing a row of '{references}' removes its rows of '{name}' now, which the release running now expects to be refused"
-                        : $"removing a row of '{references}' is refused now while '{name}' refers to it, which the release running now expects to remove them");
+                    var does = onDelete switch
+                    {
+                        "cascade" => $"removes its rows of '{name}' now",
+                        "set null" => $"clears '{name}.{columns}' now",
+                        _ => $"is refused now while '{name}' refers to it",
+                    };
+                    var expected = (string?)previous["onDelete"] switch
+                    {
+                        "cascade" => $"to remove its rows of '{name}'",
+                        "set null" => $"to clear '{name}.{columns}'",
+                        _ => "to be refused",
+                    };
+                    yield return (at, $"removing a row of '{references}' {does}, which the release running now expects {expected}");
                 }
             }
         }

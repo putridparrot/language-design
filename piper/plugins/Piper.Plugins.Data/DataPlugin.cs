@@ -43,6 +43,7 @@ public sealed class DataPlugin : IPiperPlugin
                 ["on"] = "What removing the row referred to does. Without `on delete`, it's refused while others refer to it.",
                 ["delete"] = "What removing the row referred to does. Without `on delete`, it's refused while others refer to it.",
                 ["cascade"] = "Removing the row referred to removes these too.",
+                ["set"] = "`on delete set null`: removing the row referred to leaves these, their column None. It must be optional.",
                 ["key"] = "The field (or fields, in parentheses) identifying each row: `HasKey`. Without it, EF Core looks for one named `id` or `<type>Id`.",
                 ["index"] = "An index on the field (or fields, in parentheses), for faster lookups: `HasIndex`.",
                 ["outbox"] = "A table of messages saved with the changes they tell of (`PiperOutbox`), and an `Outbox` property: " +
@@ -181,7 +182,7 @@ public sealed class DataPlugin : IPiperPlugin
                 if (tables.FirstOrDefault(t => t.Table.Text == foreign.References.Text) is not { } target)
                     continue;
                 var only = table.ForeignKeys.Count(f => f.References.Text == foreign.References.Text) == 1;
-                model.Add(p.Template.Statement($"Piper.Data.PiperModel.ForeignKey<$entity, $target>(model, {(foreign.Cascade ? "true" : "false")}, {(only ? "true" : "false")}, $columns);",
+                model.Add(p.Template.Statement($"Piper.Data.PiperModel.ForeignKey<$entity, $target>(model, \"{foreign.OnDelete}\", {(only ? "true" : "false")}, $columns);",
                     ("entity", table.Entity), ("target", target.Entity), ("columns", foreign.Columns.Cast<ExpressionSyntax>().ToList())));
             }
         }

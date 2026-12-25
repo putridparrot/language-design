@@ -8,7 +8,9 @@
 - New: `foreign key projectId references Projects` on a `database`'s table. The database refuses a row referring to
   nothing, and removing one still referred to, unless `on delete cascade` says to remove those too. The key's types are
   checked as it compiles, and it's in the recorded shape and migrations. Adding one to a table already there is a
-  breaking change. Optional columns can't have one yet.
+  breaking change. An optional column (`parentId: IssueId?`) can have one too, and `on delete set null` clears it.
+- Queries can compare an optional column with another row's value, `i.ownerId == Some(p.id)`, and `Join` by one. They
+  failed as the query ran.
 - A class's list of another table's rows (`orders: List<Order>`) with no foreign key declared for it is a warning: EF Core
   makes a cascading one that migrations leave out.
 - Fixed: endpoints answering an `api` couldn't take a record the server registers as a service (`singleton Settings =
