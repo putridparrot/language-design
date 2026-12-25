@@ -4,6 +4,8 @@
 
 - A spread or list pattern written with C#'s `..` (`[0, ..xs]`, `{ ..p, y: 5 }`, `[first, ..rest]`) is one error saying
   Piper writes `...` (PIP0116), with a quick fix in the editor; before, it was an error about ranges, or several.
+- New: each release has the Visual Studio extension, `Piper.VisualStudio.vsix`, to download from its GitHub release, so
+  installing it no longer means building it. It takes the release's version.
 
 ## 0.1.3
 
