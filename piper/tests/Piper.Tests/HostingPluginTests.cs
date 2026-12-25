@@ -186,6 +186,7 @@ public class HostingPluginTests
 
             class Times {
                 let gate = Lock();
+                public let started = TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 mut requested = -1L;
                 mut ending = -1L;
                 mut remaining = TimeSpan.Zero;
@@ -199,6 +200,7 @@ public class HostingPluginTests
                 singleton Times = times;
                 worker async (shutdown: Shutdown, times: Times) => {
                     AssertEqual(Timeout.InfiniteTimeSpan, shutdown.Remaining);
+                    times.started.SetResult();
                     try { await Task.Delay(Timeout.Infinite, shutdown.Requested); } catch (_: OperationCanceledException) {}
                     times.Requested(clock.ElapsedMilliseconds);
                     try { await Task.Delay(Timeout.Infinite, shutdown.Ending); } catch (_: OperationCanceledException) {}
@@ -215,7 +217,9 @@ public class HostingPluginTests
                 let clock = Stopwatch();
                 using let host = Worker(times, clock);
                 await host.StartAsync();
-                await Task.Delay(50);
+                // Not a delay: .NET starts a worker on the thread pool, and one a busy machine hasn't started by the time
+                // the drain is over never runs, so there'd be nothing to read.
+                await times.started.Task;
                 clock.Start();
                 await host.StopAsync();
                 let (requested, ending, remaining) = times.Read();
