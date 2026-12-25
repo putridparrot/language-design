@@ -338,6 +338,7 @@ public class WebPluginTests
     {
         var result = Compilation.Compile([new SourceText(""""
             using System.Collections.Generic;
+            using System.Diagnostics;
             using System.Linq;
             using System.Net;
             using System.Net.Http;
@@ -355,13 +356,16 @@ public class WebPluginTests
                 let lines: List<string> = [];
                 fn Add(line: string) { lock gate { lines.Add(line); } }
                 fn Lines() => List<string> { lock gate { return List<string>(lines); } }
+                mut stopping = -1L;
+                fn Stopping(at: long) { lock gate { stopping = at; lines.Add("stopping"); } }
+                fn StoppingAt() => long { lock gate { return stopping; } }
             }
 
             endpoints Api "/api" {
                 get "/hi" () => "hi";
             }
 
-            server Shop(gate: Gate, log: Log) {
+            server Shop(gate: Gate, log: Log, clock: Stopwatch) {
                 urls "http://127.0.0.1:0";
                 logging off;
                 singleton Gate = gate;
@@ -373,8 +377,8 @@ public class WebPluginTests
                     log.Add("started");
                 };
                 worker (log: Log) => log.Add("worker");
-                drain 1 second;
-                stopping (log: Log) => log.Add("stopping");
+                drain 3 seconds;
+                stopping (log: Log) => log.Stopping(clock.ElapsedMilliseconds);
                 shutdown 5 seconds;
             }
 
@@ -383,7 +387,8 @@ public class WebPluginTests
             async test "ready waits for starting, and a drain keeps serving" {
                 let gate = Gate();
                 let log = Log();
-                let app = Shop(gate, log);
+                let clock = Stopwatch();
+                let app = Shop(gate, log, clock);
                 await app.StartAsync();
                 let url = app.Urls.First();
                 using let http = HttpClient();
@@ -401,14 +406,16 @@ public class WebPluginTests
                 }
                 AssertEqual(["started", "worker"], log.Lines());
 
+                clock.Start();
                 let stopped = app.StopAsync();
                 await Task.Delay(200);
                 AssertEqual(HttpStatusCode.ServiceUnavailable, (await http.GetAsync($"{url}/ready")).StatusCode);
                 AssertEqual("hi", await http.GetStringAsync($"{url}/api/hi"));   // still served while draining
                 AssertEqual(HttpStatusCode.OK, (await http.GetAsync($"{url}/healthz")).StatusCode);
-                AssertEqual(["started", "worker"], log.Lines());                  // stopping waits for the drain
                 await stopped;
                 AssertEqual(["started", "worker", "stopping"], log.Lines());
+                // By the clock, not by what's logged after those requests, which a slow machine can take the whole drain over.
+                Assert(log.StoppingAt() >= 2_900L, $"stopping ran at {log.StoppingAt()} ms, not after the 3 second drain");
             }
             """", "main.piper")],
             new CompilationOptions(LineDirectives: true, IncludeTests: true) { Plugins = Web.Value.Plugins, References = Web.Value.References });

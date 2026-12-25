@@ -65,7 +65,7 @@ public class IdempotencyTests
         var packages = plugins.SelectMany(p => p.Packages).ToDictionary(p => p.Key, p => p.Value);
         packages["Microsoft.EntityFrameworkCore.Sqlite"] = "10.0.14";
         var (references, referenceErrors) = ProgramReferences.Resolve(
-            Path.Combine(Path.GetTempPath(), "piper-outbox-tests"), packages,
+            Path.Combine(Path.GetTempPath(), "piper-idempotency-tests"), packages,
             [.. plugins.SelectMany(p => p.Frameworks).Distinct()], [.. plugins.SelectMany(PluginLoader.References)]);
         Assert.Empty(referenceErrors);
         return (plugins, references);
