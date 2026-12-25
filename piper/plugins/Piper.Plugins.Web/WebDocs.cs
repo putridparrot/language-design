@@ -1,6 +1,7 @@
 using System.Text;
 using Piper.Binding;
 using Piper.Plugins;
+using Piper.Plugins.Shared;
 using Piper.Syntax;
 using static Piper.Plugins.Shared.ServiceChecks;
 
@@ -9,7 +10,8 @@ namespace Piper.Plugins.Web;
 /// <summary>
 /// <c>piper doc</c>'s endpoints page: each <c>endpoints</c> block's routes, with what a caller sends (route values, query
 /// values and the body: the handler's other parameters are the server's own services), what it's answered with (an
-/// Option's 404, a Result's error statuses from its <c>[Status]</c>es), and the policies that apply.
+/// Option's 404, a Result's error statuses from its <c>[Status]</c>es), and the policies that apply. And its
+/// configuration page: what each <c>server</c>'s `bus`, `provider` and `database` clauses read.
 /// </summary>
 public sealed partial class WebPlugin
 {
@@ -18,6 +20,7 @@ public sealed partial class WebPlugin
         foreach (var expansion in analysis.Expansions.Where(e => e.Data is EndpointsData))
         {
             var data = (EndpointsData)expansion.Data!;
+            var services = ServicesOf(analysis, data.Name.Text).Types;
             var bound = FunctionOf(analysis, expansion) is { } map ? MappedHandlers(map.Body, data) : [];
             var text = new StringBuilder();
             if (data.Documentation is { } documentation)
@@ -30,17 +33,39 @@ public sealed partial class WebPlugin
             if (facts.Count > 0)
                 text.Append(string.Join(", ", facts)).Append(".\n\n");
             foreach (var endpoint in data.Endpoints)
-                Endpoint(text, endpoint, bound.GetValueOrDefault(endpoint.Handler));
+                Endpoint(text, endpoint, bound.GetValueOrDefault(endpoint.Handler), services);
             analysis.Document(OperatorPage.Endpoints, data.Name.Text, text.ToString());
+        }
+        foreach (var expansion in analysis.Expansions)
+        {
+            if (expansion.Data is ServerData server)
+                HostDocs.Document(analysis, expansion.File, server.Name, server.Sections);
         }
     }
 
-    private static void Endpoint(StringBuilder text, EndpointDoc endpoint, BoundLambdaExpression? lambda)
+    /// <summary>
+    /// The types registered as services where <paramref name="endpoints"/> are answered: by every server that maps them,
+    /// or, mapped by hand (<c>Api(app);</c>), anywhere in the program. ASP.NET Core gives a handler one of these itself,
+    /// a record too, rather than reading it from the body. <c>MayBeHidden</c> is whether a registration may be out of sight.
+    /// </summary>
+    private static (HashSet<TypeSymbol> Types, bool MayBeHidden) ServicesOf(PluginAnalysis analysis, string endpoints)
+    {
+        var servers = analysis.Expansions
+            .Where(e => e.Data is ServerData server && server.Endpoints.Any(name => name.Text == endpoints))
+            .Select(e => FunctionOf(analysis, e)).OfType<BoundFunction>().ToList();
+        var registered = (servers.Count > 0 ? servers : [.. analysis.Program.Functions])
+            .Select(function => RegisteredBy(analysis.Program, function)).ToList();
+        // A server that doesn't register it reads it from the body, whatever another does.
+        var types = registered.SelectMany(r => r.Services.Keys).Where(type => servers.Count == 0 || registered.All(r => r.Services.ContainsKey(type)));
+        return ([.. types], registered.Any(r => r.MayBeHidden));
+    }
+
+    private static void Endpoint(StringBuilder text, EndpointDoc endpoint, BoundLambdaExpression? lambda, HashSet<TypeSymbol> services)
     {
         text.Append($"### {endpoint.Method} {endpoint.Route}\n\n");
         if (endpoint.Documentation is { } documentation)
             text.Append(documentation.Trim()).Append("\n\n");
-        var takes = lambda is null ? [] : Takes(endpoint, lambda).ToList();
+        var takes = lambda is null ? [] : Takes(endpoint, lambda, services).ToList();
         text.Append($"- **Takes:** {(takes.Count == 0 ? "nothing" : string.Join("; ", takes))}\n");
         if (lambda is not null)
             text.Append($"- **Answers:** {Answers(Unwrapped(lambda.BodyType))}\n");
@@ -50,7 +75,7 @@ public sealed partial class WebPlugin
     }
 
     /// <summary>What a caller sends: each route value, query value and body, by name and type, with where it goes.</summary>
-    private static IEnumerable<string> Takes(EndpointDoc endpoint, BoundLambdaExpression lambda)
+    private static IEnumerable<string> Takes(EndpointDoc endpoint, BoundLambdaExpression lambda, HashSet<TypeSymbol> services)
     {
         var routeValues = RouteValues(endpoint.Route);
         foreach (var (parameter, type) in Parameters(endpoint.Handler, lambda))
@@ -60,7 +85,7 @@ public sealed partial class WebPlugin
                 yield return $"{value} in the route";
             else if (type.IsOption || IsQueryValue(parameter.Type!))
                 yield return $"{value} in the query{(type.IsOption ? ", optional" : "")}";
-            else if (type.OriginalDefinition is RecordSymbol || type.OriginalDefinition is EnumSymbol && !type.IsResult)
+            else if (!services.Contains(type) && (type.OriginalDefinition is RecordSymbol || type.OriginalDefinition is EnumSymbol && !type.IsResult))
                 yield return $"{value} as the JSON body";
             // Anything else (a service, the user, the request) is the server's own, not the caller's to send.
         }

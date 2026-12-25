@@ -60,7 +60,8 @@ public sealed partial class WebPlugin
     /// server redirecting to HTTPS.
     /// </summary>
     private sealed record ServerData(Token Name, ImmutableArray<Token> Endpoints, bool HasPolicies, ImmutableArray<LambdaExpressionSyntax> Checks, ImmutableArray<LambdaExpressionSyntax> Hooks,
-        ImmutableArray<LambdaExpressionSyntax> Workers, TextSpan? PlainUrls, bool HasReady, LifecycleData Lifecycle);
+        ImmutableArray<LambdaExpressionSyntax> Workers, TextSpan? PlainUrls, bool HasReady, LifecycleData Lifecycle,
+        ImmutableArray<SectionRead> Sections);
 
     /// <summary>
     /// server  = "server" IDENT [ lambdaParameters ] "{" { clause } "}" ;
@@ -260,7 +261,7 @@ public sealed partial class WebPlugin
         p.Data = new ServerData(name, [.. endpointNames], hasPolicies, [.. checks], [.. host.Hooks], [.. host.Workers],
             // Behind a proxy (`forwarded`), TLS ends there, so listening on http:// alone is expected.
             https.Count > 0 && forwarded.Count == 0 && urls is not null && OnlyPlainUrls(urls) ? urls.Span : null,
-            hasReady, host.Lifecycle);
+            hasReady, host.Lifecycle, [.. host.Sections]);
 
         // The proxy's forwarded headers first, so everything after sees the scheme and client it saw; then problems, so
         // it sees every exception; then HTTPS, so nothing is answered over HTTP; then the app's own

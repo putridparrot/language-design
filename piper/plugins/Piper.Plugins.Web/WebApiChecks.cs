@@ -38,6 +38,9 @@ public sealed partial class WebPlugin
             // The handlers as bound, to compare their parameters' and results' types with the calls'.
             var bound = FunctionOf(analysis, expansion) is { } map ? MappedHandlers(map.Body, data) : [];
 
+            // Found only if a handler takes what might be one, as few do.
+            var services = new Lazy<(HashSet<TypeSymbol> Types, bool MayBeHidden)>(() => ServicesOf(analysis, data.Name.Text));
+
             var answered = new HashSet<ApiCall>();
             foreach (var (method, route, routeToken, handler) in data.Routes)
             {
@@ -50,7 +53,7 @@ public sealed partial class WebPlugin
                 answered.Add(call);
                 if (!bound.TryGetValue(handler, out var lambda))
                     continue;
-                CheckHandler(call, api, routeToken, handler, lambda, Error);
+                CheckHandler(call, api, routeToken, handler, lambda, services, Error, (span, message) => analysis.ReportWarning(expansion.File, span, message));
             }
 
             foreach (var call in calls.Where(c => !answered.Contains(c)))
@@ -96,11 +99,12 @@ public sealed partial class WebPlugin
 
     /// <summary>
     /// The handler takes each value the call sends, by name, as its type; takes nothing else the client would have to
-    /// send (a required simple value, or a body); and answers the call's type.
+    /// send (a required simple value, or a body, which a record is unless it's one of <paramref name="services"/>); and
+    /// answers the call's type. Where a registration may be out of sight, a record is a warning, not an error.
     /// </summary>
     private static void CheckHandler(
         ApiCall call, Token api, Token routeToken, LambdaExpressionSyntax handler, BoundLambdaExpression lambda,
-        Action<Piper.Text.TextSpan, string> error)
+        Lazy<(HashSet<TypeSymbol> Types, bool MayBeHidden)> services, Action<Piper.Text.TextSpan, string> error, Action<Piper.Text.TextSpan, string> warning)
     {
         var name = $"{api.Text}.{call.Symbol.Name}";
         var parameters = Parameters(handler, lambda).ToList();
@@ -118,8 +122,11 @@ public sealed partial class WebPlugin
             if (call.Symbol.Parameters.Any(p => !IsCancellation(p.Type) && p.Name.Equals(parameter.Name.Text, StringComparison.OrdinalIgnoreCase)) || type.IsOption)
                 continue;
             // A service, the user or the request is the server's own; a value or a body would have to come from the client.
-            if (IsQueryValue(parameter.Type!) || type.OriginalDefinition is RecordSymbol || (type.OriginalDefinition is EnumSymbol && !type.IsResult))
-                error(parameter.Span, $"This handler takes '{parameter.Name.Text}' ({type}), which {name} doesn't send: add it to the call, or make it optional.");
+            var message = $"This handler takes '{parameter.Name.Text}' ({type}), which {name} doesn't send: add it to the call, or make it optional.";
+            if (IsQueryValue(parameter.Type!))
+                error(parameter.Span, message);
+            else if ((type.OriginalDefinition is RecordSymbol || (type.OriginalDefinition is EnumSymbol && !type.IsResult)) && !services.Value.Types.Contains(type))
+                (services.Value.MayBeHidden ? warning : error)(parameter.Span, message);
         }
 
         var expected = Answered(call.Symbol.ReturnType);

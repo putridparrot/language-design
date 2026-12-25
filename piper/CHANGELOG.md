@@ -5,6 +5,14 @@
 - In a cluster, an unexpected error in a node's heartbeat is reported on stderr, and the heartbeat goes on. It used to end
   it, silently, so the node stopped pinging the others and finding them down.
 - A transport provider that throws as it sends (none should) no longer ends the actor that was answering.
+- Fixed: endpoints answering an `api` couldn't take a record the server registers as a service (`singleton Settings =
+  settings;`). It was an error saying the call "doesn't send" it.
+- `piper doc`, and `piper mcp`'s `program_docs`:
+  - Fixed: the endpoints page said a record the server registers as a service (`singleton Settings = settings;`) was the
+    JSON body a caller sends.
+  - The configuration page has what a server's or host's `bus`, `provider` and `database` clauses read
+    (`Messaging:Provider`, `Events:Connection`), with the providers to choose from, the one used if none is set, and
+    what each needs.
 
 ## 0.1.6
 

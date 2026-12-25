@@ -343,6 +343,42 @@ public class ApiPluginTests
             Assert.Contains(result.FormattedDiagnostics, d => d.Contains(expected));
     }
 
+    /// <summary>
+    /// A record a handler takes that its call doesn't send is the server's own where every server answering the
+    /// endpoints registers it, or, mapped by hand, where the program does; anywhere else it's a body no client sends.
+    /// </summary>
+    [Theory]
+    [InlineData("server Web(limits: Limits) { singleton Limits = limits; endpoints Api; }", null)]
+    [InlineData("""
+        fn Serve() {
+            let builder = WebApplication.CreateBuilder();
+            builder.Services.AddSingleton<Limits>(_ => Limits(5));
+            Api(builder.Build());
+        }
+        """, null)]
+    [InlineData("server Web { endpoints Api; }", "error")]
+    [InlineData("server Web(limits: Limits) { singleton Limits = limits; endpoints Api; }  server Other { endpoints Api; }", "error")]
+    [InlineData("server Web { configure { builder.Services.AddSingleton(typeof(Limits), Limits(5)); } endpoints Api; }", "warning")]
+    public void A_registered_record_isnt_something_the_client_should_send(string serves, string? expected)
+    {
+        var result = Compile($$"""
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+
+            record Limits(most: int);
+            api LimitsApi "/api" { fn Most() => int = get "/most"; }
+            endpoints Api: LimitsApi "/api" { get "/most" (limits: Limits) => limits.most; }
+            {{serves}}
+            fn Main() { }
+            """);
+
+        Assert.True(result.Success == (expected != "error"), string.Join("\n", result.FormattedDiagnostics));
+        if (expected is null)
+            Assert.Empty(result.FormattedDiagnostics);
+        else
+            Assert.Contains(result.FormattedDiagnostics, d => d.Contains($"{expected} PIP") && d.Contains("This handler takes 'limits' (Limits), which LimitsApi.Most doesn't send"));
+    }
+
     /// <summary>A call's values must be what the handler takes, by name and type; and the api must exist.</summary>
     [Theory]
     [InlineData("""put "/items/{id:int}/name" (id: int, name: string, store: Store) => Rename(store, ItemId(id), name);""",
