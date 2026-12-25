@@ -24,6 +24,9 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Piper.Compiler\Piper.Compiler.csproj" />
     <ProjectReference Include="..\..\src\Piper.LanguageServer\Piper.LanguageServer.csproj" />
+    <ProjectReference Include="..\..\src\Piper.Mcp\Piper.Mcp.csproj" />
+    <!-- Run by the MCP tests as an agent runs it, not referenced. -->
+    <ProjectReference Include="..\..\src\Piper.Cli\Piper.Cli.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
 
   <!-- The plugins that come with piper, beside the tests as beside the CLI, so samples can name them in piper.json. -->

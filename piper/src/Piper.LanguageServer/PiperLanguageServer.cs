@@ -459,7 +459,7 @@ public sealed class PiperLanguageServer
     /// What the <c>requires</c> analysis knew at a name: for a variable's use, its facts (<c>Known here: amount &gt; 0m</c>)
     /// or that nothing reaches it; for a call with <c>requires</c>, each condition and whether it always holds there.
     /// </summary>
-    private static string? Known(SemanticModel semantic, SourceText source, SymbolOccurrence occurrence)
+    public static string? Known(SemanticModel semantic, SourceText source, SymbolOccurrence occurrence)
     {
         if (occurrence.IsDeclaration)
             return null;

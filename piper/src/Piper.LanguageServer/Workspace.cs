@@ -97,10 +97,9 @@ public sealed class Workspace
         }
     }
 
-    /// <summary>Analyzes <paramref name="path"/>'s program afresh (after an edit) and remembers it for each of its files.</summary>
-    public AnalysisResult Analyze(string path)
+    /// <summary>The sources of <paramref name="path"/>'s program, and the files among them that are shared projects'.</summary>
+    private (List<SourceText> Sources, List<string> Shared) SourcesOf(string path, string? root)
     {
-        var root = ProgramRoot(path);
         var own = ProgramFiles(path);
         // The projects it shares code with (piper.json's "projects") are compiled in, without their tests.
         var shared = SharedFiles(root).Where(f => !own.Contains(f, PathComparer)).ToList();
@@ -109,8 +108,30 @@ public sealed class Workspace
             .Where(f => f.Text is not null)
             .Select(f => new SourceText(f.Text!, f.File))
             .ToList();
+        return (sources, shared);
+    }
+
+    /// <summary>
+    /// Compiles <paramref name="path"/>'s program to C#, for reading: any shapes it records are checked, not written.
+    /// </summary>
+    public CompilationResult Compile(string path)
+    {
+        var root = ProgramRoot(path);
+        var (sources, shared) = SourcesOf(path, root);
         var project = ProjectOf(root);
-        var analysis = Compilation.Analyze(sources, project.Plugins, project.References, [.. shared]);
+        return Compilation.Compile(sources, new CompilationOptions { Plugins = project.Plugins, References = project.References, SharedFiles = [.. shared] });
+    }
+
+    /// <summary>
+    /// Analyzes <paramref name="path"/>'s program afresh (after an edit) and remembers it for each of its files; with
+    /// <paramref name="document"/>, its plugins also write their part of <c>piper doc</c>'s pages.
+    /// </summary>
+    public AnalysisResult Analyze(string path, bool document = false)
+    {
+        var root = ProgramRoot(path);
+        var (sources, shared) = SourcesOf(path, root);
+        var project = ProjectOf(root);
+        var analysis = Compilation.Analyze(sources, project.Plugins, project.References, [.. shared], document);
         // A shared file's own analysis is its own project's, so only this program's files remember this one.
         foreach (var source in sources.Where(s => !shared.Contains(s.FileName, PathComparer)))
             _analyses[source.FileName] = analysis;
@@ -118,7 +139,7 @@ public sealed class Workspace
     }
 
     /// <summary>The .piper files of the projects <paramref name="root"/>'s program shares code with, open ones' too.</summary>
-    private IEnumerable<string> SharedFiles(string? root)
+    public IEnumerable<string> SharedFiles(string? root)
     {
         if (root is null)
             return [];

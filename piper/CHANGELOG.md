@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- New: `piper mcp [<folder>] [--trust]`, the compiler as an MCP (Model Context Protocol) server, so an AI agent can ask
+  it about a program rather than guess: its errors with their fixes as edits, what a name is and where it's used, its
+  declarations, layout, generated C# and documentation, and Piper's own reference by topic. With `--trust` it also runs
+  tests and checks recorded shapes for breaking changes. It never changes a source file. See
+  [README](README.md#ai-agents).
+- New: `piper test --results <file>` also writes each test's result to a file, as JSON.
+
 ## 0.1.3
 
 What an existing program may notice:

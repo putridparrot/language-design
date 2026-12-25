@@ -4,6 +4,7 @@
     <Project Path="src/Piper.Cli/Piper.Cli.csproj" />
     <Project Path="src/Piper.Compiler/Piper.Compiler.csproj" />
     <Project Path="src/Piper.LanguageServer/Piper.LanguageServer.csproj" />
+    <Project Path="src/Piper.Mcp/Piper.Mcp.csproj" />
     <Project Path="src/Piper.Runtime/Piper.Runtime.csproj" />
   </Folder>
   <Folder Name="/plugins/">

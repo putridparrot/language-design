@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The Piper MCP server (Model Context Protocol), run by `piper mcp`: the compiler, for AI agents to ask. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Piper.Compiler\Piper.Compiler.csproj" />
+    <ProjectReference Include="..\Piper.LanguageServer\Piper.LanguageServer.csproj" />
+  </ItemGroup>
+
+  <!-- Piper's reference, as this version has it, for the `reference` tool. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\docs\language.md" LogicalName="language.md" />
+    <EmbeddedResource Include="..\..\docs\plugins.md" LogicalName="plugins.md" />
+  </ItemGroup>
+
+</Project>

@@ -2173,6 +2173,11 @@ finds, and what was done.
     server does, only in a workspace the client trusts. Answers are structured (types as Piper spells them, spans,
     codes), not prose to parse. A language built so that an agent can ask it rather than guess is unusual, and suits
     how programs are increasingly written.
+
+    **Status:** ~~the server~~ done (see the [README](../README.md#ai-agents)), with tools for all four, reading and
+    running only: changes are left to the agent's own file tools. `--trust` is the person's say that programs' code
+    can run, as MCP has no workspace trust of its own. Still to come: what a function reaches (the clock, the database,
+    the network), shapes as resources, and `check_shapes` answering with structure rather than `piper check`'s text.
   - **An `mcp` clause in a server: a Piper service's endpoints as MCP tools,** for AI agents to call. The web plugin
     already knows each endpoint's inputs, answers and errors (the same as OpenAPI's and the recorded shapes'), so
     `mcp "/mcp" { tools Api; }` would serve the endpoints named as tools, with JSON schemas from their records (Options
@@ -2180,5 +2185,4 @@ finds, and what was done.
     them), the endpoints' policies applying to each call (`authorize`, rate limits, `idempotent`). Descriptions come from
     the endpoints' `///` comments. As OpenAPI made an API describable to code, this makes it callable by agents with no
     hand-written tool definitions to drift from it.
-  - **To decide:** whether `piper mcp` edits (applying a quick fix, renaming) or only reads and runs, leaving changes
-    to the agent's own file tools; and whether the server-side `mcp` is in the web plugin or a plugin of its own.
+  - **To decide:** whether the server-side `mcp` is in the web plugin or a plugin of its own.
