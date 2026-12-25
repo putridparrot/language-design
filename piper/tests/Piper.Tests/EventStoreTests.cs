@@ -22,7 +22,7 @@ public class EventStoreTests
         var packages = plugins.SelectMany(p => p.Packages).ToDictionary(p => p.Key, p => p.Value);
         packages["Microsoft.EntityFrameworkCore.Sqlite"] = "10.0.14";
         var (references, referenceErrors) = ProgramReferences.Resolve(
-            Path.Combine(Path.GetTempPath(), "piper-data-tests"), packages, [], [.. plugins.SelectMany(PluginLoader.References)]);
+            Path.Combine(Path.GetTempPath(), "piper-event-store-tests"), packages, [], [.. plugins.SelectMany(PluginLoader.References)]);
         Assert.Empty(referenceErrors);
         return (plugins, references);
     });
