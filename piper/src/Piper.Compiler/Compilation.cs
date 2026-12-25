@@ -94,6 +94,12 @@ public sealed record CompilationOptions(bool LineDirectives = false, bool Includ
     /// default anything not private.
     /// </summary>
     public ProgramRoots Roots { get; init; } = ProgramRoots.Visible;
+
+    /// <summary>
+    /// Whether the C# is for a .NET project that builds an executable (Piper.Build), so that C# compiler looks for the
+    /// entry point: only <c>PiperEntryPoint.Main</c> can be it, not the program's own <c>Main</c> as well.
+    /// </summary>
+    public bool ProjectExecutable { get; init; }
 }
 
 /// <summary>Runs the whole pipeline over a program's files: lex → parse → bind → lower → emit C#.</summary>
@@ -124,7 +130,7 @@ public static class Compilation
         // Tests are compiled in for `piper test`; otherwise they're left out, and so is what only they use.
         lowered = options.IncludeTests ? lowered.WithTestsAsFunctions() : TestOnlyCode.Remove(lowered, options.Roots);
         lowered = lowered.WithConstantsFor(options.Roots);
-        return new CompilationResult(files, sorted, CSharpEmitter.Emit(lowered, options.LineDirectives, options.References.Aliases, [.. options.Plugins.SelectMany(p => p.Providers).Distinct()]))
+        return new CompilationResult(files, sorted, CSharpEmitter.Emit(lowered, options.LineDirectives, options.References.Aliases, [.. options.Plugins.SelectMany(p => p.Providers).Distinct()], options.ProjectExecutable))
         {
             HasMain = program.Main is not null,
             TestCount = program.Tests.Length,

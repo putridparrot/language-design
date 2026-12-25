@@ -17,7 +17,8 @@ const string Usage = """
                                            Compile to a library: <name>.dll, .pdb and Piper.Runtime.dll
       piper emit  <inputs...>              Print the generated C# to stdout
                                            (build, emit, run and test take --references <file>: the assemblies a .NET
-                                           project references, a path a line, or framework:<name>; Piper.Build writes it)
+                                           project references, a path a line, or framework:<name>, and output:exe if it builds
+                                           an executable that starts from Main; Piper.Build writes it)
       piper run   <inputs...> [--watch] [-- <args...>]
                                            Transpile, compile and run; <args> go to Main(args: string[]). The `--` can be
                                            left out when the first starts with '-': piper run app --port 8001.
@@ -134,6 +135,7 @@ bool prune = false, timeline = false;
 bool executable = false, library = false, watch = false, publish = false, acceptBreaking = false;
 string? runtime = null;
 string? referencesFile = null;
+bool projectExecutable = false;
 bool windowed = false;
 string[] programArguments = [];
 for (int i = 1; i < args.Length; i++)
@@ -228,6 +230,7 @@ if (referencesFile is not null)
 {
     // A Piper.Build project's references, as MSBuild resolved them (its targets write the file): an assembly's path on
     // each line, or `framework:Microsoft.AspNetCore.App` for a shared framework. A program folder says its own in piper.json.
+    // `output:exe` says the project is an executable, whose C# compiler looks for the entry point.
     if (hasProject)
     {
         Console.Error.WriteLine($"--references is for files a .NET project compiles; a folder with a {PiperProject.FileName} lists its references there.");
@@ -239,6 +242,7 @@ if (referencesFile is not null)
         return 2;
     }
     var lines = File.ReadAllLines(referencesFile).Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
+    projectExecutable = lines.Remove("output:exe");
     var frameworks = lines.Where(l => l.StartsWith("framework:", StringComparison.Ordinal)).Select(l => l["framework:".Length..]).ToList();
     // Piper's own runtime is the compiler's already.
     var assemblies = lines.Where(l => !l.StartsWith("framework:", StringComparison.Ordinal) &&
@@ -286,6 +290,7 @@ var result = Compilation.Compile(sources, new CompilationOptions(LineDirectives:
 {
     Plugins = plugins,
     References = references,
+    ProjectExecutable = projectExecutable,
     SharedFiles = [.. sources.Take(sharedFiles.Length).Select(s => s.FileName)],
     // An api's shape (Name.shape.json) is checked, and recorded when it's new or the change is compatible; emit only reads.
     WireShapes = command == "emit" ? WireShapeMode.Check : acceptBreaking ? WireShapeMode.AcceptBreaking : WireShapeMode.Record,

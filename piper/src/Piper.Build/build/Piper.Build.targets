@@ -24,8 +24,9 @@
 
   <!--
     The project's references, as MSBuild resolved them (its PackageReferences, ProjectReferences and References), for
-    the Piper code to use too: an assembly's path a line, and a shared framework (ASP.NET Core's) by name. Written
-    only when they change, so the Piper code is compiled again only then.
+    the Piper code to use too: an assembly's path a line, and a shared framework (ASP.NET Core's) by name. And whether it
+    builds an executable that hasn't chosen its StartupObject, so a `fn Main` is called by the one entry point, rather than
+    being a second. Written only when they change, so the Piper code is compiled again only then.
   -->
   <Target Name="PiperReferences"
           DependsOnTargets="ResolveReferences"
@@ -35,6 +36,7 @@
       <_PiperReference Include="@(ReferencePath->'%(FullPath)')" Condition="'%(ReferencePath.FrameworkReferenceName)' == ''" />
       <_PiperFramework Include="%(ReferencePath.FrameworkReferenceName)" Condition="'%(ReferencePath.FrameworkReferenceName)' != ''" />
       <_PiperReference Include="@(_PiperFramework->'framework:%(Identity)')" />
+      <_PiperReference Include="output:exe" Condition="('$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe') and '$(StartupObject)' == ''" />
     </ItemGroup>
     <MakeDir Directories="$(IntermediateOutputPath)" />
     <WriteLinesToFile File="$(IntermediateOutputPath)piper.references" Lines="@(_PiperReference->Distinct())" Overwrite="true" WriteOnlyWhenDifferent="true" />

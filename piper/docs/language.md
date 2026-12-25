@@ -2675,7 +2675,9 @@ As in C#, functions and methods are PascalCase (`PrintLine`, `Main`, `Area()`), 
 
 - **Locals** get unique C# names (`x`, `x_1`, …), because C# forbids shadowing.
 - **Identifiers that are C# keywords** are escaped (`@class`).
-- **The module class** is named after the source file (`hello.piper` → `Hello`). A `PiperEntryPoint.Main` calls the program's `Main`.
+- **The module class** is named after the source file (`hello.piper` → `Hello`). A `PiperEntryPoint.Main` calls the program's `Main`. In a
+  Piper.Build project that builds an executable, the program's `Main` also has an optional parameter, so C# doesn't take
+  it for a second entry point.
 
 - **No double-checking:** Piper checks exhaustiveness and reachability itself. C# treats a switch arm it considers subsumed as an error, and its analysis isn't identical to Piper's.
 - **Jumps:** a `break` inside a C# `switch` statement would exit the switch rather than the enclosing loop.
