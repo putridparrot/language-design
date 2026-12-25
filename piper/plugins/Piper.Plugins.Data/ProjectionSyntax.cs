@@ -239,6 +239,20 @@ internal static class ProjectionSyntax
             foreach (var table in projection.Tables.Where(t => !tables.Contains(t.Text)))
                 analysis.ReportError(file, table.Span, $"{database.Name.Text} has no table {table.Text}.");
 
+            // Events of different actors are applied in no promised order, and a rebuild empties the tables: a row can be
+            // there before the one it refers to, or go while it's referred to.
+            foreach (var table in projection.Tables)
+            {
+                var other = database.Tables.SelectMany(t => t.ForeignKeys.Select(f => (From: t.Table.Text, To: f.References.Text)))
+                    .FirstOrDefault(f => f.From == table.Text || f.To == table.Text);
+                if (other.From is not null)
+                {
+                    analysis.ReportError(file, table.Span,
+                        $"{name} writes {table.Text}, which can't be in a foreign key ('{other.From}' refers to '{other.To}'): events of different actors are applied in no " +
+                        "promised order, and a rebuild empties its tables, so a row can be there without the one it refers to.");
+                }
+            }
+
             // A handler uses only the projection's own tables: a rebuild empties those and makes them again, so any other
             // it changed would keep what it did before, and one it read could differ by the time it's rebuilt.
             var own = projection.Tables.Select(t => t.Text).ToHashSet();

@@ -8,7 +8,7 @@ namespace Piper.Plugins.Data;
 /// <summary>
 /// A database's shape, as recorded in <c>TrackerDb.schema.json</c> beside its declaration: each table's columns, as
 /// Piper types and as what they're stored as (a newtype as its value, an Option as a nullable column, a fieldless enum
-/// as its variant's name, as Piper.Data's converters store them), its key and its indexes, and which of Piper's own
+/// as its variant's name, as Piper.Data's converters store them), its key, indexes and foreign keys, and which of Piper's own
 /// tables it has. Logical rather than SQL, so one shape serves every provider; <c>piper db migrate</c> turns the change
 /// between two shapes into each provider's SQL. A change that would break the release still running beside the new one
 /// (a column removed, or added required) is an error, unless it's accepted.
@@ -27,14 +27,7 @@ internal static class DatabaseSchema
                 continue;
             }
             var type = program.Types.FirstOrDefault(t => t.Name == entityName);
-            IEnumerable<FieldSymbol>? fields = type switch
-            {
-                RecordSymbol record => record.Fields,
-                // A class's columns are its public fields and stored properties, as EF Core maps them.
-                ClassSymbol @class => @class.Fields.Where(f => !f.IsStatic && (f.IsProperty ? f.IsAutomatic : f.IsPublic)),
-                _ => null,
-            };
-            if (fields is null)
+            if (ForeignKeyChecks.FieldsOf(type) is not { } fields)
             {
                 warn(table.Entity.Span, $"'{entityName}' is a .NET type, whose columns migrations can't see, so they leave table '{table.Table.Text}' out.");
                 continue;
@@ -44,6 +37,9 @@ internal static class DatabaseSchema
             var stored = new Dictionary<string, (string Stored, bool Newtype)>();
             foreach (var field in fields)
             {
+                // A class's list of another table's rows is a relationship, not a column (ForeignKeyChecks says if it isn't declared).
+                if (type is ClassSymbol && ForeignKeyChecks.Related(program, database, field) is not null)
+                    continue;
                 if (Stored(field.Type) is not { } column)
                 {
                     warn(table.Table.Span,
@@ -60,10 +56,7 @@ internal static class DatabaseSchema
                 stored[field.Name] = (column.Stored, column.Newtype);
             }
 
-            // Without a `key`, EF Core's: a field named `id`, or the type's name and `Id`, in any case.
-            var found = stored.Keys.FirstOrDefault(c => c.Equals("id", StringComparison.OrdinalIgnoreCase))
-                ?? stored.Keys.FirstOrDefault(c => c.Equals(entityName + "Id", StringComparison.OrdinalIgnoreCase));
-            var key = table.Key ?? (found is null ? [] : [found]);
+            var key = ForeignKeyChecks.KeyOf(table, stored.Keys);
             var shape = new JsonObject
             {
                 ["entity"] = entityName,
@@ -78,6 +71,13 @@ internal static class DatabaseSchema
             shape["columns"] = columns;
             if (table.Indexes.Count > 0)
                 shape["indexes"] = new JsonArray([.. table.Indexes.Select(i => (JsonNode)new JsonArray([.. i.Select(c => (JsonNode)c)]))]);
+            if (table.ForeignKeys.Count > 0)
+            {
+                var foreignKeys = new JsonObject();
+                foreach (var foreign in table.ForeignKeys)
+                    foreignKeys[string.Join(", ", foreign.Names)] = new JsonObject { ["references"] = foreign.References.Text, ["onDelete"] = foreign.Cascade ? "cascade" : "refuse" };
+                shape["foreignKeys"] = foreignKeys;
+            }
             tables[table.Table.Text] = shape;
         }
 
@@ -182,6 +182,32 @@ internal static class DatabaseSchema
                 {
                     yield return (At(name),
                         $"column '{name}.{column}' is new and required, but the rows the release running now adds won't have it (add it as an Option, `{value?["type"]}?`, first, and make it required once every instance writes it)");
+                }
+            }
+        }
+        // A table made now has no rows of the old release's; one there already does.
+        foreach (var (name, node) in newTables)
+        {
+            if (oldTables[name] is not JsonObject old)
+                continue;
+            var oldKeys = old["foreignKeys"] as JsonObject ?? [];
+            foreach (var (columns, value) in node?["foreignKeys"] as JsonObject ?? [])
+            {
+                var (references, onDelete) = ((string?)value?["references"], (string?)value?["onDelete"]);
+                var at = database.Tables.FirstOrDefault(t => t.Table.Text == name)?.ForeignKeys.FirstOrDefault(f => string.Join(", ", f.Names) == columns)?.Word.Span ?? At(name);
+                if (oldKeys[columns] is not JsonObject previous)
+                {
+                    yield return (at, $"'{name}.{columns}' refers to '{references}' now, but the release running now may save a row whose {references} isn't there, or remove one still referred to");
+                }
+                else if ((string?)previous["references"] is var was && was != references)
+                {
+                    yield return (at, $"'{name}.{columns}' refers to '{references}' now, not '{was}', whose rows the release running now saves in it");
+                }
+                else if ((string?)previous["onDelete"] != onDelete)
+                {
+                    yield return (at, onDelete == "cascade"
+                        ? $"removing a row of '{references}' removes its rows of '{name}' now, which the release running now expects to be refused"
+                        : $"removing a row of '{references}' is refused now while '{name}' refers to it, which the release running now expects to remove them");
                 }
             }
         }

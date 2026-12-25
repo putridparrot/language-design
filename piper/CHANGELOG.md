@@ -5,6 +5,12 @@
 - In a cluster, an unexpected error in a node's heartbeat is reported on stderr, and the heartbeat goes on. It used to end
   it, silently, so the node stopped pinging the others and finding them down.
 - A transport provider that throws as it sends (none should) no longer ends the actor that was answering.
+- New: `foreign key projectId references Projects` on a `database`'s table. The database refuses a row referring to
+  nothing, and removing one still referred to, unless `on delete cascade` says to remove those too. The key's types are
+  checked as it compiles, and it's in the recorded shape and migrations. Adding one to a table already there is a
+  breaking change. Optional columns can't have one yet.
+- A class's list of another table's rows (`orders: List<Order>`) with no foreign key declared for it is a warning: EF Core
+  makes a cascading one that migrations leave out.
 - Fixed: endpoints answering an `api` couldn't take a record the server registers as a service (`singleton Settings =
   settings;`). It was an error saying the call "doesn't send" it.
 - `piper doc`, and `piper mcp`'s `program_docs`:

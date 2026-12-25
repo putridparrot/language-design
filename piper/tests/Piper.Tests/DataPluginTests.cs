@@ -340,6 +340,182 @@ public class DataPluginTests
         Assert.Contains("'Order' has no field 'totl'", errors[1].Message);
     }
 
+    /// <summary>Records and classes with newtype keys, the table referred to declared after the one referring to it.</summary>
+    private const string Library = """
+        using System;
+        using System.Collections.Generic;
+        using System.Linq;
+        using System.Threading.Tasks;
+        using Microsoft.EntityFrameworkCore;
+
+        newtype AuthorId = int;
+        class Author(id: AuthorId, name: string) {
+            public let id = id;
+            public mut name = name;
+            public let books: List<Book> = [];
+        }
+        record Book(id: int, authorId: AuthorId, title: string);
+        record Page(bookId: int, number: int);
+        record Note(id: int, bookId: int, page: int, text: string);
+
+        database Library {
+            table Notes: Note key id foreign key (bookId, page) references Pages;
+            table Pages: Page key (bookId, number) foreign key bookId references Books on delete cascade;
+            table Books: Book key id foreign key authorId references Authors;
+            table Authors: Author key id;
+        }
+
+        fn Open() => Library {
+            let db = Library(DbContextOptionsBuilder<Library>().UseSqlite("Data Source=:memory:").Options);
+            db.Database.OpenConnection();
+            let _ = db.Database.EnsureCreated();
+            db
+        }
+
+        /// Whether the database takes the change, on a context that remembers nothing after it.
+        fn Try(db: Library, what: string, change: Action<Library>) {
+            change(db);
+            try {
+                let _ = db.SaveChanges();
+                PrintLine($"{what}: saved");
+            } catch (e: DbUpdateException) {
+                PrintLine($"{what}: refused");
+            }
+            db.ChangeTracker.Clear();
+        }
+
+        """;
+
+    [Fact]
+    public void A_foreign_key_refuses_a_row_with_no_parent_and_removing_one_referred_to()
+    {
+        var output = Run(Library + """
+            fn Main() {
+                using let db = Open();
+                Try(db, "a book by nobody", db => { db.Books.Add(Book(1, AuthorId(9), "Lost")); });
+                Try(db, "an author, with a book in the list", db => {
+                    let ann = Author(AuthorId(0), "Ann");
+                    ann.books.Add(Book(1, AuthorId(0), "Tea"));
+                    db.Authors.Add(ann);
+                });
+                // In the order that refers forwards: saved in the order the foreign keys need.
+                Try(db, "a note, its page", db => { db.Notes.Add(Note(1, 1, 2, "!")); db.Pages.Add(Page(1, 2)); db.Pages.Add(Page(1, 3)); });
+                Try(db, "a note on no page", db => { db.Notes.Add(Note(2, 1, 9, "?")); });
+                Try(db, "remove an author with books", db => { db.Authors.Remove(db.Authors.Single()); });
+                Try(db, "remove a book whose page has a note", db => { db.Books.Remove(db.Books.Single()); });
+                PrintLine($"{db.Authors.Include(a => a.books).Single().books.Count} book, {db.Pages.Count()} pages");
+                db.ChangeTracker.Clear();
+                Try(db, "remove the note", db => { db.Notes.Remove(db.Notes.Single()); });
+                Try(db, "then the book", db => { db.Books.Remove(db.Books.Single()); });
+                PrintLine($"{db.Pages.Count()} pages");
+            }
+            """);
+        Assert.Equal("a book by nobody: refused\nan author, with a book in the list: saved\na note, its page: saved\na note on no page: refused\n" +
+                     "remove an author with books: refused\nremove a book whose page has a note: refused\n1 book, 2 pages\n" +
+                     "remove the note: saved\nthen the book: saved\n0 pages\n", output);
+    }
+
+    [Theory]
+    [InlineData("foreign key ownerId references Peeple", "Peeple", "Shop has no table 'Peeple'.")]
+    [InlineData("foreign key owner references People", "owner ", "'Item' has no field 'owner'")]
+    [InlineData("foreign key shopId references People", "shopId ", "'shopId' is a ShopId, but 'People' is identified by 'id', a PersonId, so it can't refer to one.")]
+    [InlineData("foreign key giverId references People", "giverId ", "'giverId' is optional, which a foreign key's column can't be yet.")]
+    [InlineData("foreign key (ownerId, shopId) references People", "People;", "'People' is identified by (id), so a foreign key to it needs 1 column, not 2.")]
+    [InlineData("foreign key ownerId references Keyless", "Keyless;", "'Keyless' has no key to refer to")]
+    [InlineData("foreign key ownerId references People foreign key ownerId references People", "foreign key ownerId references People;", "There's already a foreign key on 'ownerId' in table 'Items'.")]
+    [InlineData("foreign key ownerId references People on delete set null", "set ", "Expected 'cascade'")]
+    public void A_foreign_key_that_cant_be_is_an_error(string clause, string at, string message)
+    {
+        var text = $$"""
+            newtype PersonId = int;
+            newtype ShopId = int;
+            record Item(id: int, ownerId: PersonId, shopId: ShopId, giverId: PersonId?);
+            record Person(id: PersonId);
+            record Nameless(name: string);
+
+            database Shop {
+                table Items: Item key id {{clause}};
+                table People: Person key id;
+                table Keyless: Nameless;
+            }
+
+            fn Main() { }
+            """;
+        var error = Assert.Single(Compile(text).Diagnostics);
+        Assert.Equal(("PIP0503", text.IndexOf(at, text.IndexOf("table Items", StringComparison.Ordinal), StringComparison.Ordinal)), (error.Code, error.Span.Start));
+        Assert.Contains(message, error.Message);
+    }
+
+    /// <summary>What SQL Server won't make: rows removed through a cycle, or by two paths. Refusing keys don't count.</summary>
+    [Theory]
+    [InlineData("", "", "", null)]
+    [InlineData(" on delete cascade", "", " on delete cascade", null)]
+    [InlineData(" on delete cascade", " on delete cascade", " on delete cascade", "Removing a row of 'Projects' would reach 'Notes' by two paths")]
+    public void Cascades_reaching_a_table_twice_are_a_warning(string issues, string notes, string projects, string? message)
+    {
+        var diagnostics = Compile($$"""
+            record Project(id: int);
+            record Issue(id: int, projectId: int);
+            record Note(id: int, issueId: int, projectId: int);
+            database Tracker {
+                table Projects: Project key id;
+                table Issues: Issue key id foreign key projectId references Projects{{issues}};
+                table Notes: Note key id foreign key issueId references Issues{{notes}} foreign key projectId references Projects{{projects}};
+            }
+            fn Main() { }
+            """).Diagnostics;
+        if (message is null)
+            Assert.Empty(diagnostics);
+        else
+            Assert.Contains(message, Assert.Single(diagnostics).Message);
+    }
+
+    [Fact]
+    public void A_cascade_to_the_same_table_is_a_warning()
+    {
+        var warning = Assert.Single(Compile("""
+            record Folder(id: int, parentId: int);
+            database Files { table Folders: Folder key id foreign key parentId references Folders on delete cascade; }
+            fn Main() { }
+            """).Diagnostics);
+        Assert.Contains("Removing a row of 'Folders' would reach 'Folders' again, in a cycle, which SQL Server refuses to make", warning.Message);
+    }
+
+    /// <summary>EF Core relates the tables by the list alone, with a cascade nothing in the program says: declare it.</summary>
+    [Theory]
+    [InlineData("", "'Person.items' relates 'Items' to 'People' by EF Core's conventions")]
+    [InlineData("foreign key ownerId references People foreign key makerId references People", "'Person.items' could be by any of the foreign keys from 'Items' to 'People', so it's left empty")]
+    [InlineData("foreign key ownerId references People", null)]
+    public void A_list_of_another_tables_rows_needs_one_foreign_key(string clause, string? message)
+    {
+        var text = $$"""
+            using System.Collections.Generic;
+            using System.Linq;
+            using Microsoft.EntityFrameworkCore;
+
+            class Person(id: int) { public let id = id; public mut items: List<Item> = []; }
+            record Item(id: int, ownerId: int, makerId: int);
+            database Shop {
+                table People: Person key id;
+                table Items: Item key id {{clause}};
+            }
+            fn Main() {
+                using let db = Shop(DbContextOptionsBuilder<Shop>().UseSqlite("Data Source=:memory:").Options);
+                PrintLine(db.Database.GenerateCreateScript().Split("REFERENCES").Length - 1);
+            }
+            """;
+        var result = Compile(text);
+        if (message is null)
+            Assert.Empty(result.Diagnostics);
+        else
+            Assert.Contains(message, Assert.Single(result.Diagnostics).Message);
+        if (clause.Length > 0)
+        {
+            var run = Runner.Run(result.Files, references: result.References);
+            Assert.Equal((clause.Split("references").Length - 1).ToString(), run.Output.Trim());
+        }
+    }
+
     [Fact]
     public void A_table_declared_twice_is_an_error()
     {

@@ -1028,7 +1028,7 @@ Server-side HTML belongs with [UI](#ui) (htmx over plain endpoints), not Razor.
   provider chosen by configuration (sqlite, sqlserver, postgres), scoped, and `db` a factory for the clauses after
   (apps/tracker uses it), and so are ~~migrations~~ (a database's shape recorded and checked as it builds, and
   `piper db migrate` writing reviewed SQL scripts from it; see [plugins](plugins.md#migrations-a-databases-shape-and-the-sql-that-changes-it)).
-  Still to come: relationships between tables (navigation properties), and comparing an optional column with an
+  Still to come: [relationships between tables](#relationships-between-tables-a-design), designed below, and comparing an optional column with an
   optional variable in a query.
 - ~~**Background work**~~ in a `server`, done: `hosted Mailer;` (`AddHostedService`), and `worker` handlers whose
   parameters are services, run for the app's life or `every` period (apps/auction's clock is one), and in a `host` too.
@@ -1147,6 +1147,111 @@ deploy Stock {
    `shutdown 20 seconds hand back 8 seconds;` changes it.
 3. **The word is `starting`,** to pair with `stopping`, which already means "as it stops, before the end". (`warmup`
    says what it's for, but not when it runs.)
+
+### Relationships between tables: a design
+
+**Status:** agreed (see Decided, below), and step 1 is built: `foreign key` on required columns, its checks, shape and
+migrations, and class lists using it (see [plugins](plugins.md#foreign-keys)). Next: optional columns, then apps/tracker.
+
+**The problem.** A `database` declares keys and indexes, but not that one table's column refers to another's rows, so the
+database accepts an issue whose project doesn't exist. apps/tracker checks for the project itself before adding an
+issue, and another request can remove it between the check and the save. Nothing says what removing a project does to
+its issues.
+
+**What happens today,** from trying it with SQLite:
+
+| Tried | Result |
+|---|---|
+| A record with a field of another table's type (`customer: Customer`) | Fails as the model is built: EF Core can't give a constructor a related row |
+| A class with a list of another table's rows (`public mut orders: List<Order> = [];`) | Works with `Include`, and `EnsureCreated` makes a foreign key that **cascades**, which nothing in the program says. `piper db migrate` leaves the key out, so the two make different databases |
+| A class with an optional related row (`customer: Customer?`) | Fails as the model is built: EF Core doesn't map an Option of a row |
+| Joins (`db.Orders.Join(db.Customers, …)`) and `db.Orders.Any(o => o.customerId == c.id)` inside a query | Work, as SQL joins and `EXISTS`, on records, with newtype keys |
+| EF Core's own foreign key, set up by hand between two records | Works, with newtype keys: a row with no parent is refused |
+| The same with an optional column (`customerId: CustomerId?`) | Fails as the model is built: EF Core wants the column's type to be the key's |
+
+So queries across tables are already there. What's missing is the constraint: declared, checked, and in the migrations.
+
+**The proposal: `foreign key`, as SQL says it.**
+
+```piper
+database TrackerDb {
+    table Projects: Project key id;
+    table Issues: Issue key id index (projectId, status)
+        foreign key projectId references Projects;
+    table Comments: Comment key id
+        foreign key issueId references Issues on delete cascade;
+}
+```
+
+- **Several columns** go in parentheses, as `key`'s do: `foreign key (orderId, line) references OrderLines`. They refer
+  to the other table's key, in its order. A table can refer to itself (`parentId references Issues`), and can be named
+  before it's declared.
+- **Removing a row others refer to is refused,** unless the declaration says otherwise: `on delete cascade` removes them
+  too, and `on delete set null` clears their column, which must be optional. This is SQL's default, not EF Core's, which
+  cascades from a required column: rows being deleted should be written down.
+- **An index** on the columns comes with it, as EF Core adds, unless an `index` or the `key` already starts with them.
+
+**Checked as it compiles:**
+
+- The columns are the row type's, and the table referred to is this database's and has a `key`.
+- Each column has its key column's type. With newtype keys, `foreign key projectId references Customers` is an error, as
+  a `ProjectId` isn't a `CustomerId`.
+- `on delete set null` needs optional columns.
+- Cascades that make a cycle, or reach a table by two paths, are a warning: SQL Server refuses to make them.
+- A table a [projection](plugins.md#projections-the-read-side) writes can't have one. Different actors' events are
+  applied in no promised order, so a row can arrive before the one it refers to.
+
+**The shape and migrations.** `TrackerDb.schema.json` records each table's foreign keys, and `piper db migrate` writes
+them. EF Core's model differ already does this for a model with relationships. Alongside the release still running:
+
+| Change | |
+|---|---|
+| a new table with a foreign key | compatible |
+| a foreign key added to a table there already | **breaking**: the old release may add or remove rows it refuses |
+| a foreign key removed | compatible |
+| what `on delete` does changed | **breaking**: the old release's deletes do something else |
+
+Rows already there may refer to nothing. All three databases refuse to add the constraint then, and the migration rolls
+back. SQLite does it as the rows are copied into the table that replaces the old one, but doesn't say which foreign key
+failed, so Piper's message names the table.
+
+**Optional columns** need their own way in, as EF Core's model won't take them. Piper.Data adds the constraint as the
+tables are made, by extending EF Core's model differ (tried: the table is right, and a row with no parent is refused).
+It has two costs:
+
+- That class is internal to EF Core, so an upgrade may change it. Piper.Data already depends on one internal, for
+  nullable Options, and pins EF Core's version; its tests would show a break.
+- EF Core doesn't know of the relationship, so it doesn't order a save by it. A parent and a child added in one
+  `SaveChangesAsync` can be sent child first, and refused (tried). Save the parent first. A key the database numbers
+  needs that anyway, as the child must be given it.
+
+**Related rows in memory.**
+
+- **Records don't get them.** A related row in a record would have to be loaded always, or be missing without saying so.
+  The query says what it needs, joining into a record of its own: `db.Issues.Join(db.Projects, …, (i, p) => IssueLine(i.title, p.name))`.
+- **A class's list keeps working,** and uses the declared foreign key: `Customer.orders` with
+  `table Orders: Order key id foreign key customerId references Customers`. Without a declared one it's a warning, as it
+  makes a cascading key that migrations don't have. A list that wasn't loaded looks like an empty one, which is EF Core's
+  behaviour, and the docs should say so.
+- **Not proposed:** loading as a field is read (lazy loading), which hides a query per row; and generated members such as
+  `db.IssuesOf(project)`, which save little over `db.Issues.Where(i => i.projectId == project.id)`.
+
+**In order:**
+
+1. ~~`foreign key` on required columns~~, done: the clause, the checks, the model, the shape and its breaking changes,
+   migrations, and class lists using it. Tested on SQLite, PostgreSQL and SQL Server.
+2. Optional columns, and `on delete set null`.
+3. apps/tracker uses it, with a migration for the databases it has. Its own check stays, for the "no such project"
+   answer; the constraint covers the moment between the check and the save.
+
+**Left for later:** a refused save as a typed error, rather than a `DbUpdateException` whose cause differs by provider;
+and `unique` for an index, which `database` can't say today either.
+
+**Decided:**
+
+1. Removing a row others refer to is refused unless `on delete cascade` is written.
+2. Adding a foreign key to an existing table is breaking, and needs `--accept-breaking`.
+3. Records are joined in queries; only classes have lists of related rows.
 
 ## Cloud and distributed
 

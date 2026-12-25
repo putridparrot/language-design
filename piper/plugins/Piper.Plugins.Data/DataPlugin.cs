@@ -38,6 +38,11 @@ public sealed class DataPlugin : IPiperPlugin
             Words = new Dictionary<string, string>
             {
                 ["table"] = "A table, and the type of its rows: a `DbSet` property of the database. A record or a class with public fields or properties.",
+                ["foreign"] = "A foreign key: `foreign key projectId references Projects` says the field (or fields, in parentheses) holds a row of that table's key, so the database refuses one that isn't there.",
+                ["references"] = "The table a foreign key's fields refer to, by its key.",
+                ["on"] = "What removing the row referred to does. Without `on delete`, it's refused while others refer to it.",
+                ["delete"] = "What removing the row referred to does. Without `on delete`, it's refused while others refer to it.",
+                ["cascade"] = "Removing the row referred to removes these too.",
                 ["key"] = "The field (or fields, in parentheses) identifying each row: `HasKey`. Without it, EF Core looks for one named `id` or `<type>Id`.",
                 ["index"] = "An index on the field (or fields, in parentheses), for faster lookups: `HasIndex`.",
                 ["outbox"] = "A table of messages saved with the changes they tell of (`PiperOutbox`), and an `Outbox` property: " +
@@ -57,16 +62,16 @@ public sealed class DataPlugin : IPiperPlugin
 
     /// <summary>
     /// A table, for the analysis: the columns its `key` and `index` name (to check against its type), and its key and
-    /// indexes (for the database's shape). <see cref="Key"/> is null when it has no `key`, and EF Core finds one.
+    /// indexes (for the database's shape), and its foreign keys. <see cref="Key"/> is null when it has no `key`, and EF Core finds one.
     /// </summary>
-    internal sealed record TableColumns(Token Table, TypeSyntax Entity, List<LiteralExpressionSyntax> Columns, List<string>? Key, List<List<string>> Indexes);
+    internal sealed record TableColumns(Token Table, TypeSyntax Entity, List<LiteralExpressionSyntax> Columns, List<string>? Key, List<List<string>> Indexes, List<ForeignKey> ForeignKeys);
 
     /// <summary>A database, for the analysis: its tables, and whether it has Piper's own.</summary>
     internal sealed record DatabaseData(Token Name, List<TableColumns> Tables, bool Outbox, bool Idempotency, bool Projections = false);
 
     /// <summary>
     /// database = "database" IDENT "{" { table | "outbox" ";" | "idempotency" ";" | "projections" ";" } "}" ;
-    /// table    = "table" IDENT ":" type { ( "key" | "index" ) columns } ";" ;
+    /// table    = "table" IDENT ":" type { ( "key" | "index" ) columns | foreignKey } ";" ;   (foreignKey: see ForeignKey)
     /// columns  = IDENT | "(" IDENT { "," IDENT } ")" ;
     /// </summary>
     private static IEnumerable<DeclarationSyntax> Database(PluginParser p)
@@ -135,8 +140,16 @@ public sealed class DataPlugin : IPiperPlugin
             var columns = new List<LiteralExpressionSyntax>();
             List<string>? key = null;
             var indexes = new List<List<string>>();
-            while (p.AtWord("key") || p.AtWord("index"))
+            var foreignKeys = new List<ForeignKey>();
+            while (p.AtWord("key") || p.AtWord("index") || p.AtWord("foreign"))
             {
+                if (p.AtWord("foreign"))
+                {
+                    var foreign = ForeignKey.Parse(p, Columns);
+                    columns.AddRange(foreign.Columns);
+                    foreignKeys.Add(foreign);
+                    continue;
+                }
                 var word = p.ReadWord();
                 var named = Columns(p);
                 columns.AddRange(named);
@@ -150,7 +163,7 @@ public sealed class DataPlugin : IPiperPlugin
             p.Expect(TokenKind.Semicolon);
             if (duplicate)
                 continue;
-            tables.Add(new TableColumns(table, entity, columns, key, indexes));
+            tables.Add(new TableColumns(table, entity, columns, key, indexes, foreignKeys));
 
             // `prop Orders => DbSet<Order> = Set<Order>();`
             int i = properties.Count;
@@ -159,6 +172,19 @@ public sealed class DataPlugin : IPiperPlugin
             holes.Add(($"entity{i}", entity));
         }
         p.Expect(TokenKind.CloseBrace);
+        // Foreign keys once every table's key is set, as one may refer to a table declared after it.
+        foreach (var table in tables)
+        {
+            foreach (var foreign in table.ForeignKeys)
+            {
+                // A table that isn't there is reported once types are known, and nothing runs.
+                if (tables.FirstOrDefault(t => t.Table.Text == foreign.References.Text) is not { } target)
+                    continue;
+                var only = table.ForeignKeys.Count(f => f.References.Text == foreign.References.Text) == 1;
+                model.Add(p.Template.Statement($"Piper.Data.PiperModel.ForeignKey<$entity, $target>(model, {(foreign.Cascade ? "true" : "false")}, {(only ? "true" : "false")}, $columns);",
+                    ("entity", table.Entity), ("target", target.Entity), ("columns", foreign.Columns.Cast<ExpressionSyntax>().ToList())));
+            }
+        }
         p.Data = new DatabaseData(name, tables, outbox, idempotency, projections);
         if (outbox)
         {
@@ -261,7 +287,7 @@ public sealed class DataPlugin : IPiperPlugin
     }
 
     /// <summary>
-    /// Checks each column a `key` or `index` names against its table's type, once types are known: EF Core would only
+    /// Checks each column a `key`, `index` or `foreign key` names against its table's type, once types are known: EF Core would only
     /// find a missing one when the model is first built. A record's fields count, and a class's public fields and
     /// properties (its private ones are C# fields, which EF Core doesn't map).
     /// Then records each database's shape in <c>Name.schema.json</c> beside it, checked against the one recorded (see
@@ -296,6 +322,8 @@ public sealed class DataPlugin : IPiperPlugin
                             $"'{entityName}' has no {(type is ClassSymbol ? "public field or property" : "field")} '{name}', which table '{table.Table.Text}' names.");
                 }
             }
+
+            ForeignKeyChecks.Check(analysis, expansion, database);
 
             // Its shape, recorded in `Name.schema.json` beside it, and checked against the last recorded.
             if (database.Name.IsMissing)

@@ -369,6 +369,22 @@ public class ProjectionTests
         Assert.Contains("taking a lock waits on other processes", error.Message);
     }
 
+    /// <summary>A view's row can be there before the one it refers to, whichever end of the foreign key the projection writes.</summary>
+    [Theory]
+    [InlineData("Levels")]
+    [InlineData("Shelves")]
+    public void A_table_a_projection_writes_cant_be_in_a_foreign_key(string table)
+    {
+        var program = Declared.Replace("table Levels: Level key sku;", "table Levels: Level key sku foreign key sku references Shelves;\n    table Shelves: Shelf key sku;") + $$"""
+            record Shelf(sku: string);
+            projection Stocked from Product into Views({{table}}) { ignore Received, Sold, Counted; }
+            fn Main() {}
+            """;
+        var result = Compilation.Compile([new SourceText(program, "main.piper")],
+            new CompilationOptions { Plugins = Plugins.Value.Plugins, References = Plugins.Value.References });
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains($"Stocked writes {table}, which can't be in a foreign key ('Levels' refers to 'Shelves')"));
+    }
+
     [Fact]
     public void A_projection_is_checked_against_its_actor_and_database()
     {
