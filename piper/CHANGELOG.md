@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- In a cluster, an unexpected error in a node's heartbeat is reported on stderr, and the heartbeat goes on. It used to end
+  it, silently, so the node stopped pinging the others and finding them down.
+- A transport provider that throws as it sends (none should) no longer ends the actor that was answering.
+
 ## 0.1.6
 
 - Fixed: a `PiperLang.Build` project that builds an executable can have its `Main` in Piper. It failed with CS0017, "more

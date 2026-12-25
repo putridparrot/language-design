@@ -251,6 +251,66 @@ public class RemoteActorPluginTests
         Assert.Equal("NodeDownException\n2\n", run.Output.Replace("\r\n", "\n"));
     }
 
+    /// <summary>
+    /// A heartbeat that fails is reported, and the next goes ahead: a node whose heartbeat ended would never find another
+    /// down. Here a transport throws, which none should, as a node passes on tells it held for actors another now owns.
+    /// </summary>
+    [Fact]
+    public void A_heartbeat_that_fails_doesnt_end_the_nodes_heartbeat()
+    {
+        var result = Compile("""
+            using System;
+            using System.Threading.Tasks;
+            using Piper.Actors.Remote;
+
+            record Note(n: int);
+
+            /// In memory, but throwing while it's broken.
+            class Breakable: IActorTransport {
+                let inner = MemoryActorTransport();
+                public mut broken = false;
+                public mut threw = 0;
+                public mut sent = 0;
+                fn StartAsync(receive: Action<ReadOnlyMemory<byte>>) => Task<string> = inner.StartAsync(receive);
+                fn Send(address: string, frame: ReadOnlyMemory<byte>) {
+                    if broken { threw += 1; throw InvalidOperationException("the transport is broken"); }
+                    sent += 1;
+                    inner.Send(address, frame);
+                }
+                fn DisposeAsync() => ValueTask = inner.DisposeAsync();
+            }
+
+            async fn Until(holds: () => bool) => Task<bool> {
+                let deadline = DateTime.UtcNow.AddSeconds(30);
+                while !holds() && DateTime.UtcNow < deadline { await Task.Delay(20); }
+                holds()
+            }
+
+            async fn Main() {
+                let options = ClusterOptions(TimeSpan.FromMilliseconds(50), TimeSpan.FromMinutes(1));
+                let transport = Breakable();
+                let a = await ActorSystem.StartAsync(transport);
+                await Cluster.JoinAsync(a, MemoryClusterMembership(), "heartbeat", options);
+                // Held, as nothing here hosts them; about half are the other node's once it joins.
+                for n in 0..<400 { a.Send(ActorRef.InCluster("Tally", $"{n}"), Note(n)); }
+                transport.broken = true;
+                let b = await PiperNode.StartInMemoryAsync();
+                await Cluster.JoinAsync(b, MemoryClusterMembership(), "heartbeat", options);
+                PrintLine(await Until(() => transport.threw > 20));
+                transport.broken = false;
+                await b.StopAsync();
+                // Only its heartbeat has anything to send now: pings to the node that left, until it forgets it.
+                let sent = transport.sent;
+                PrintLine(await Until(() => transport.sent > sent + 3));
+                await a.StopAsync();
+            }
+            """);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        var run = Runner.Run(result.Files, references: result.References);
+        Assert.True(run.Success, string.Join("\n", run.Errors));
+        Assert.Equal("True\nTrue\n", run.Output.Replace("\r\n", "\n"));
+    }
+
     /// <summary>A remote actor's own functions, shared by its handlers, as a local actor's are.</summary>
     [Fact]
     public void A_remote_actor_can_have_functions_its_handlers_share()
