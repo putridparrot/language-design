@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.3
 
 What an existing program may notice:
 
@@ -16,6 +16,8 @@ What an existing program may notice:
 
   Plugins write them through a new optional hook, `IPiperPlugin.Document`, with `PluginAnalysis.Document(page,
   heading, markdown)`. `PluginParser.Documentation` and `DocumentationBefore(token)` give a construct's `///` comments.
+- Fixed (remote actors plugin): stopping a node could throw an `HttpRequestException`, if its connection to another node
+  failed just before.
 - New: distributed locks, Piper.Runtime's `IDistributedLocks` (`await using let held = await locks.Lock("nightly-report",
   30s);`, `TryLock`), chosen by `Locks:Provider`: `memory` locally, and with the data plugin `sqlite`, `postgres` and
   `sqlserver` (a `PiperLocks` table). A `HeldLock` is renewed while held, and has a fencing `Token` and a `Lost`
@@ -252,6 +254,8 @@ What's new:
 - **Named arguments for enum variants**, as for records: `Shape.Rect(height: 3.0, width: 2.0)`, evaluated in the order
   written, and a variant's fields with defaults can be left out (`Label(text: string, size: int = 12)`,
   `Shape.Label("hi")`); before, both were errors (PIP0346, PIP0205).
+- **A Visual Studio extension**, built from source for now ([editors/visualstudio](editors/visualstudio/README.md)):
+  highlighting, the language server, and commands to run, test and debug. It asks before loading a program's plugins.
 
 ## 0.1.2
 
