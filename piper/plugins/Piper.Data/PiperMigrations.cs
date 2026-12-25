@@ -252,6 +252,7 @@ public static class PiperMigrations
     private static bool Apply(DbConnection connection, string provider, PiperMigration script, bool baseline)
     {
         var transaction = connection.BeginTransaction();
+        string? running = null;
         try
         {
             if (Rows(connection, transaction).ContainsKey(script.Number))
@@ -261,6 +262,7 @@ public static class PiperMigrations
             }
             foreach (var (sql, outside) in Statements(script.Script))
             {
+                running = sql;
                 if (baseline && Creates(sql) is { } made && Exists(connection, transaction, provider, made.Kind, made.Name))
                     continue;
                 if (outside)
@@ -281,7 +283,11 @@ public static class PiperMigrations
         catch (Exception ex) when (ex is not InvalidOperationException)
         {
             transaction.Rollback();
-            throw new InvalidOperationException($"Migration {script.Id} failed, and was rolled back: {ex.Message}", ex);
+            // SQLite says only that a foreign key failed; the others name it.
+            var orphans = running is not null && ex.Message.Contains("FOREIGN KEY constraint failed", StringComparison.Ordinal) && Rebuilt.Match(running) is { Success: true } rebuilt
+                ? $" '{rebuilt.Groups[1].Value}' has rows referring to ones that aren't there: remove them, or add what they refer to, and migrate again."
+                : "";
+            throw new InvalidOperationException($"Migration {script.Id} failed, and was rolled back: {ex.Message}{orphans}", ex);
         }
         finally
         {
@@ -311,6 +317,9 @@ public static class PiperMigrations
                 lines.Add(line);
         }
     }
+
+    /// <summary>A table's rows being copied into the one that replaces it, as SQLite's scripts change a table.</summary>
+    private static readonly Regex Rebuilt = new(@"^\s*INSERT INTO ""ef_temp_([^""]+)""", RegexOptions.CultureInvariant);
 
     private static readonly Regex Create = new(
         @"^\s*(?:--[^\n]*\n\s*)*CREATE\s+(?:UNIQUE\s+)?(TABLE|INDEX)\s+(?:IF\s+NOT\s+EXISTS\s+)?[\[""`]?([^\s\]""`(]+)",

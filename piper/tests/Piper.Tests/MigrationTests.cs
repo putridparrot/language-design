@@ -179,7 +179,9 @@ public class MigrationTests
                 $"SELECT m.name || '.' || c.name || ' ' || c.type || ' ' || c.\"notnull\" || ' ' || c.pk || ' ' || (m.sql LIKE '%AUTOINCREMENT%') AS Value FROM sqlite_master m JOIN pragma_table_info(m.name) c WHERE {tables} ORDER BY m.name, c.name").ToList();
             let indexes = db.Database.SqlQueryRaw<string>(
                 "SELECT i.name || ' ' || i.tbl_name || ' ' || c.seqno || ' ' || c.name AS Value FROM sqlite_master i JOIN pragma_index_info(i.name) c WHERE i.type = 'index' AND i.name NOT LIKE 'sqlite%' ORDER BY i.name, c.seqno").ToList();
-            string.Join("\n", columns.Concat(indexes))
+            let foreignKeys = db.Database.SqlQueryRaw<string>(
+                "SELECT m.name || ' ' || f.id || ' ' || f.seq || ' ' || f.\"from\" || ' ' || f.\"table\" || '.' || f.\"to\" || ' ' || f.on_delete AS Value FROM sqlite_master m JOIN pragma_foreign_key_list(m.name) f WHERE m.type = 'table' ORDER BY m.name, f.id, f.seq").ToList();
+            string.Join("\n", columns.Concat(indexes).Concat(foreignKeys))
         }
 
         fn Main() {
@@ -291,6 +293,86 @@ public class MigrationTests
         var output = Run(Compile(folder, Shop(Order + ", region: string?, channel: string?", "table Orders: Order key id index customer index region;", CompareSchemas)));
         Assert.Equal("0001-baseline, 0002-orders-region-and-more, 0003-sales-channel\n0\nTrue\nTrue\n" +
                      "0001-baseline True\n0002-orders-region-and-more True\n0003-sales-channel True\n", output);
+    }
+
+    private const string Related = "record Customer(id: int, name: string);\nrecord Order(id: OrderId, customerId: int);\nrecord Line(orderId: OrderId, number: int);\n";
+
+    private static string RelatedShop(string orders, string lines, string main = "fn Main() { }") =>
+        Usings + Types + Related + $"database Shop {{\n    table Customers: Customer key id;\n    table Orders: Order key id{orders};\n    table Lines: Line key (orderId, number){lines};\n}}\n\n{main}\n";
+
+    private const string ToCustomers = " foreign key customerId references Customers", ToOrders = " foreign key orderId references Orders on delete cascade";
+
+    /// <summary>Foreign keys in a new database, and added to one there already, are those EnsureCreated makes.</summary>
+    [Fact]
+    public void Foreign_keys_are_in_the_shape_and_its_migrations()
+    {
+        using var folder = new Folder();
+        Assert.True(Compile(folder, RelatedShop(ToCustomers, "")).Success);
+        Assert.Equal("""{"customerId":{"references":"Customers","onDelete":"refuse"}}""", folder.Schema["tables"]!["Orders"]!["foreignKeys"]!.ToJsonString());
+        DatabaseMigrations.Write(Plugins.Value.References, folder.Database);
+
+        Assert.True(Compile(folder, RelatedShop(ToCustomers, ToOrders), WireShapeMode.AcceptBreaking).Success);
+        var written = DatabaseMigrations.Write(Plugins.Value.References, folder.Database);
+        Assert.Equal(["0002-lines-foreign-keys.json", "0002-lines-foreign-keys.sql"], written.Files.Select(Path.GetFileName));
+
+        var main = CompareSchemas.Replace("Orders.id INTEGER 1 1 0", "Lines 0 0 orderId Orders.id CASCADE\\nOrders 0 0 customerId Customers.id RESTRICT");
+        Assert.Equal("0001-baseline, 0002-lines-foreign-keys\n0\nTrue\nTrue\n0001-baseline True\n0002-lines-foreign-keys True\n",
+            Run(Compile(folder, RelatedShop(ToCustomers, ToOrders, main))));
+    }
+
+    [Theory]
+    [InlineData("", "", ToCustomers, "", "'Orders.customerId' refers to 'Customers' now, but the release running now may save a row whose Customers isn't there")]
+    [InlineData("", ToOrders, "", " foreign key orderId references Orders", "removing a row of 'Orders' is refused now while 'Lines' refers to it")]
+    [InlineData(ToCustomers, "", ToCustomers + " on delete cascade", "", "removing a row of 'Customers' removes its rows of 'Orders' now")]
+    [InlineData(ToCustomers, ToOrders, "", "", null)]
+    public void A_foreign_key_the_running_release_doesnt_know_of_is_a_breaking_change(string orders, string lines, string newOrders, string newLines, string? message)
+    {
+        using var folder = new Folder();
+        Assert.True(Compile(folder, RelatedShop(orders, lines)).Success);
+        var result = Compile(folder, RelatedShop(newOrders, newLines));
+        Assert.Equal(message is null, result.Success);
+        if (message is not null)
+            Assert.Contains($"A breaking change to Shop: {message}", Assert.Single(result.FormattedDiagnostics));
+    }
+
+    /// <summary>A new table's foreign keys aren't: the release running now has no rows in it.</summary>
+    [Fact]
+    public void A_new_table_with_a_foreign_key_isnt_a_breaking_change()
+    {
+        using var folder = new Folder();
+        const string orders = "table Orders: Order key id;";
+        Assert.True(Compile(folder, Shop(Order, orders) + "record Line(orderId: OrderId, number: int);").Success);
+        Assert.True(Compile(folder, Shop(Order, orders + "\n    table Lines: Line key (orderId, number)" + ToOrders + ";") + "record Line(orderId: OrderId, number: int);").Success);
+    }
+
+    /// <summary>Two tables changed at once, the second with a row referring to nothing: neither is, and it says which.</summary>
+    [Fact]
+    public void Rows_referring_to_nothing_stop_a_migration_adding_a_foreign_key()
+    {
+        using var folder = new Folder();
+        Assert.True(Compile(folder, RelatedShop("", "")).Success);
+        DatabaseMigrations.Write(Plugins.Value.References, folder.Database);
+        Assert.True(Compile(folder, RelatedShop(ToCustomers, ToOrders), WireShapeMode.AcceptBreaking).Success);
+        DatabaseMigrations.Write(Plugins.Value.References, folder.Database);
+
+        foreach (var (table, orphan) in new[] { ("Orders", "INSERT INTO Orders VALUES (5, 9)"), ("Lines", "INSERT INTO Lines VALUES (9, 1)") })
+        {
+            var output = Run(Compile(folder, RelatedShop(ToCustomers, ToOrders, $$"""
+                fn Main() {
+                    using let db = Shop(DbContextOptionsBuilder<Shop>().UseSqlite("Data Source=:memory:").Options);
+                    db.Database.OpenConnection();
+                    let _ = Piper.Data.PiperMigrations.Migrate(db, db.Migrations.Where(m => m.Number == 1));
+                    let _ = db.Database.ExecuteSqlRaw("INSERT INTO Customers VALUES (1, 'ann'); INSERT INTO Orders VALUES (1, 1); INSERT INTO Lines VALUES (1, 1)");
+                    let _ = db.Database.ExecuteSqlRaw("{{orphan}}");
+                    try { PrintLine(string.Join(", ", db.Migrate())); } catch (e: InvalidOperationException) { PrintLine(e.Message); }
+                    let _ = db.Database.ExecuteSqlRaw("DELETE FROM Orders WHERE id = 5; DELETE FROM Lines WHERE orderId = 9");
+                    PrintLine($"{string.Join(", ", db.Migrate())}: {db.Orders.Count()}, {db.Lines.Count()}");
+                }
+                """)));
+            Assert.Equal("Migration 0002-orders-foreign-keys-and-more failed, and was rolled back: SQLite Error 19: 'FOREIGN KEY constraint failed'. " +
+                         $"'{table}' has rows referring to ones that aren't there: remove them, or add what they refer to, and migrate again.\n" +
+                         "0002-orders-foreign-keys-and-more: 1, 1\n", output);
+        }
     }
 
     [Fact]

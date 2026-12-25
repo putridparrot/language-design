@@ -244,6 +244,77 @@ public class DatabaseServerTests(DatabaseServers servers, ITestOutputHelper outp
         Assert.Equal("0002-orders-region-and-more, 0003-customers-and-more\n0\nTrue\nTrue\n1\n", Run(result));
     }
 
+    private static string ForeignKeysQuery(string provider) => provider == "postgres"
+        ? "SELECT conrelid::regclass::text || ' ' || conname || ' ' || pg_get_constraintdef(oid) AS \\\"Value\\\" FROM pg_constraint WHERE contype = 'f' ORDER BY 1"
+        : "SELECT OBJECT_NAME(parent_object_id) + ' ' + name + ' ' + OBJECT_NAME(referenced_object_id) + ' ' + delete_referential_action_desc COLLATE DATABASE_DEFAULT AS Value FROM sys.foreign_keys ORDER BY 1";
+
+    /// <summary>
+    /// Foreign keys, one made with its table and one added to a table there already (refused while a row refers to
+    /// nothing, and the migration rolled back), are those EnsureCreated makes, and refuse and remove rows as they say.
+    /// </summary>
+    [Theory]
+    [InlineData("postgres")]
+    [InlineData("sqlserver")]
+    public void Foreign_keys_are_the_servers_own(string provider)
+    {
+        if (Server(provider) is not { } server)
+            return;
+        using var folder = new Folder();
+        static string Program(string orders, string main = "fn Main() { }") => Prelude + $$"""
+            record Customer(id: string, name: string);
+            record Order(id: OrderId, customerId: string);
+            record Line(orderId: OrderId, number: int);
+            database Shop {
+                table Customers: Customer key id;
+                table Orders: Order key id{{orders}};
+                table Lines: Line key (orderId, number) foreign key orderId references Orders on delete cascade;
+            }
+
+            {{main}}
+            """;
+        const string toCustomers = " foreign key customerId references Customers";
+        Migration(folder, Program(""));
+        var path = System.IO.Path.Combine(folder.Path, "shop.piper");
+        var accepted = Compilation.Compile([new SourceText(Program(toCustomers), path)],
+            new CompilationOptions { Plugins = Plugins.Value.Plugins, References = Plugins.Value.References, WireShapes = WireShapeMode.AcceptBreaking });
+        Assert.True(accepted.Success, string.Join("\n", accepted.FormattedDiagnostics));
+        Migration(folder, Program(toCustomers));
+
+        var result = Compile(folder, Program(toCustomers, Open(provider, server) + $$"""
+            fn ForeignKeys(db: Shop) => string = string.Join("\n", db.Database.SqlQueryRaw<string>("{{ForeignKeysQuery(provider)}}").ToList());
+
+            fn Try(db: Shop, what: string, change: Action<Shop>) {
+                change(db);
+                try { let _ = db.SaveChanges(); PrintLine($"{what}: saved"); } catch (e: DbUpdateException) { PrintLine($"{what}: refused"); }
+                db.ChangeTracker.Clear();
+            }
+
+            fn Main() {
+                using let db = Open("{{Database()}}");
+                PrintLine(string.Join(", ", Piper.Data.PiperMigrations.Migrate(db, db.Migrations.Where(m => m.Number == 1))));
+                let _ = db.Database.ExecuteSqlRaw("INSERT INTO \"Orders\" (\"customerId\") VALUES ('nobody')");
+                try { PrintLine(string.Join(", ", db.Migrate())); } catch (e: InvalidOperationException) { PrintLine($"rolled back: {e.Message.Contains("FK_Orders_Customers_customerId")}"); }
+                let _ = db.Database.ExecuteSqlRaw("DELETE FROM \"Orders\"");
+                PrintLine(string.Join(", ", db.Migrate()));
+
+                using let created = Open("{{Database()}}");
+                let _ = created.Database.EnsureCreated();
+                PrintLine(ForeignKeys(db) == ForeignKeys(created) && Schema(db) == Schema(created));
+                PrintLine(ForeignKeys(db).Split("\n").Length);
+
+                Try(db, "an order by nobody", db => { db.Orders.Add(Order(OrderId(0), "nobody")); });
+                Try(db, "an order and its customer", db => { db.Orders.Add(Order(OrderId(0), "ann")); db.Customers.Add(Customer("ann", "Ann")); });
+                let id = db.Orders.Single().id;
+                Try(db, "its line", db => { db.Lines.Add(Line(id, 1)); });
+                Try(db, "remove the customer", db => { db.Customers.Remove(db.Customers.Single()); });
+                Try(db, "remove the order", db => { db.Orders.Remove(db.Orders.Single()); });
+                PrintLine(db.Lines.Count());
+            }
+            """));
+        Assert.Equal("0001-baseline\nrolled back: True\n0002-orders-foreign-keys\nTrue\n2\nan order by nobody: refused\nan order and its customer: saved\n" +
+                     "its line: saved\nremove the customer: refused\nremove the order: saved\n0\n", Run(result));
+    }
+
     [Theory]
     [InlineData("postgres")]
     [InlineData("sqlserver")]

@@ -1582,6 +1582,7 @@ let big = await shop.Orders.Where(o => o.total > 100m).OrderBy(o => o.placed).To
 - **Rows:**
   - A class with `public mut` fields is tracked: change one and `SaveChangesAsync()` updates its row.
   - A record is read, added and removed whole. To change one, `Update` a copy.
+- **[Foreign keys](#foreign-keys)** say which table's rows a column refers to, for the database to keep.
 - **Optional fields** are nullable columns, None being NULL, and a query compares one with `== None` (SQL's
   `IS NULL`), `!= None` or `== Some(value)`. It can't compare one with an optional variable, as EF Core reads only
   the variable's container. That's an error when the query runs, saying to choose the query by the variable instead.
@@ -1620,14 +1621,46 @@ let big = await shop.Orders.Where(o => o.total > 100m).OrderBy(o => o.placed).To
   `DatabaseIdempotency.Store(() => Db(options))`. Several pods share it: a key is claimed by inserting its row, which
   only one request can do. **`projections;`** adds the tables where [projections](#projections-the-read-side) into
   the database note their versions and how far they've read.
-- **Checked:** a `key` or `index` naming a field its type doesn't have (a class's must be public, as EF Core maps
+- **Checked:** a `key`, `index` or `foreign key` naming a field its type doesn't have (a class's must be public, as EF Core maps
   properties), and a table declared twice.
+
+#### Foreign keys
+
+`foreign key` says that a column holds the key of another table's row, so the database refuses a row that refers to
+nothing:
+
+```piper
+database TrackerDb {
+    table Projects: Project key id;
+    table Issues: Issue key id foreign key projectId references Projects;
+    table Comments: Comment key id foreign key issueId references Issues on delete cascade;
+}
+```
+
+- **Removing a row others refer to** is refused, or with `on delete cascade` removes them too. EF Core's own default is to
+  cascade; here it has to be written.
+- **A refused change** is a `DbUpdateException` from `SaveChangesAsync`, and none of that save is kept. Removing a row
+  while EF Core is tracking ones that refer to it is an `InvalidOperationException` instead, before the database is asked.
+- **Several columns** go in parentheses, in the order of the other table's key:
+  `foreign key (bookId, page) references Pages`. A table can refer to itself, or to one declared after it.
+- **An index** on the columns is made too, unless a `key` or `index` starts with them.
+- **Checked as it compiles:** the table is there and has a key, and each column has its key column's type, so with
+  [newtype](language.md#newtypes) keys a `ProjectId` can't refer to `Customers`. Cascades that reach a table twice (a
+  cycle, or two paths) are a warning, as SQL Server refuses to make them. A table a
+  [projection](#projections-the-read-side) writes can't be in a foreign key: events of different actors are applied in
+  no promised order, so a row can be there before the one it refers to.
+- **Related rows:** a record doesn't hold them. Join the tables in a query:
+  `db.Issues.Join(db.Projects, i => i.projectId, p => p.id, (i, p) => i.title + " in " + p.name)`. A class can have a list
+  of them, which the foreign key fills when a query asks: `public let issues: List<Issue> = [];` with
+  `db.Projects.Include(p => p.issues)`. Without `Include` it's empty, as if there were none. A list no foreign key is
+  declared for is a warning: EF Core makes a cascading one of its own, which migrations leave out.
+- **Not yet:** an optional column (`parentId: IssueId?`), and `on delete set null`, which needs one.
 
 #### Migrations: a database's shape, and the SQL that changes it
 
 Building a program records each database's shape in `Shop.schema.json`, beside the declaration, as an api's calls are
 recorded in its `.shape.json`. The shape lists each table's columns, both as Piper types and as what they're stored
-as, along with the key, the indexes and Piper's own tables. The shape is the same for every provider. A change that
+as, along with the key, the indexes, the foreign keys and Piper's own tables. The shape is the same for every provider. A change that
 would break the release still running beside the new one is an error where the table is declared:
 
 | Change | Alongside the old release |
@@ -1637,6 +1670,9 @@ would break the release still running beside the new one is an error where the t
 | a column or table removed or renamed, or its stored type changed | **breaking**: the old release still reads and writes it |
 | a column made required | **breaking**: the old release leaves it empty |
 | a column made optional | compatible |
+| a foreign key on a new table, or one removed | compatible |
+| a foreign key added to a table already there | **breaking**: the old release may save rows it refuses, or remove ones referred to |
+| a foreign key's table or `on delete` changed | **breaking**: the old release expects what it did before |
 
 The usual way through is expand, then contract. Add the new column as an Option, and have the release write it. Once
 every instance runs that release, a later one makes the column required or drops the old one. `--accept-breaking`
@@ -1672,6 +1708,10 @@ piper db status apps/tracker [--connection …]       # which migrations there a
 - **A database made before migrations** (by `EnsureCreated`) takes the baseline without remaking what's there: the
   baseline's statements making a table or index that already exists are skipped, and the rest run. apps/tracker's
   `tracker.db` had no `PiperIdempotency` table, and the baseline added it.
+- **A foreign key added to a table with rows** needs each of them to refer to one that's there. If one doesn't, the
+  migration fails and is rolled back, naming the table or the foreign key: put the rows right, and migrate again. The
+  baseline skips tables already there, so to add foreign keys to a database made before migrations, write the baseline
+  first and declare them after.
 - **Tests** can keep using `EnsureCreated`, which makes a database of the current shape. Piper's own tests check
   that applying every migration in turn makes the same schema as `EnsureCreated`.
 - **Piper's own tables have versions.** The outbox's, the idempotency keys' and the migrations' tables are

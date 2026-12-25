@@ -182,6 +182,8 @@ public static partial class DatabaseMigrations
             names.AddRange(oldColumns.Where(c => !newColumns.ContainsKey(c.Key)).Select(c => $"drop-{table}-{c.Key}"));
             if (!JsonNode.DeepEquals(oldTables[table]?["indexes"], node?["indexes"]))
                 names.Add($"{table}-indexes");
+            if (!JsonNode.DeepEquals(oldTables[table]?["foreignKeys"], node?["foreignKeys"]))
+                names.Add($"{table}-foreign-keys");
         }
         names.AddRange(oldTables.Where(t => !newTables.ContainsKey(t.Key)).Select(t => $"drop-{t.Key}"));
         var oldPiper = PiperTables(before);

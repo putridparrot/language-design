@@ -88,6 +88,7 @@ public static class PiperModel
             foreach (var property in entity.ClrType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
             {
                 if (property is { CanRead: true, CanWrite: false } && entity.FindProperty(property.Name) is null &&
+                    entity.FindNavigation(property.Name) is null &&
                     entity.ClrType.GetField($"<{property.Name}>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic) is not null &&
                     model.Model.FindEntityType(property.PropertyType) is null)
                 {
@@ -110,6 +111,32 @@ public static class PiperModel
                 key.ValueGenerated = Microsoft.EntityFrameworkCore.Metadata.ValueGenerated.OnAdd;
             }
         }
+    }
+
+    /// <summary>
+    /// From <c>OnModelCreating</c>, once every table has its key: <c>foreign key customerId references Customers</c>.
+    /// Removing a row referred to is refused, or with <paramref name="cascade"/> removes these too. A class's list of the
+    /// other's rows (<c>Customer.orders</c>), or its field for one, is filled by it if it's the <paramref name="only"/>
+    /// foreign key from the one table to the other; with another, nothing says which it's by, so it's left as it is.
+    /// </summary>
+    public static void ForeignKey<TRow, TReferenced>(ModelBuilder model, bool cascade, bool only, params string[] columns)
+        where TRow : class where TReferenced : class
+    {
+        var (row, referenced) = (model.Entity<TRow>(), model.Entity<TReferenced>());
+        string? list = Only(typeof(TReferenced), typeof(IEnumerable<TRow>)), one = Only(typeof(TRow), typeof(TReferenced));
+        if (!only)
+        {
+            if (list is not null)
+                referenced.Ignore(list);
+            if (one is not null)
+                row.Ignore(one);
+            (list, one) = (null, null);
+        }
+        row.HasOne(typeof(TReferenced), one).WithMany(list).HasForeignKey(columns)
+            .OnDelete(cascade ? DeleteBehavior.Cascade : DeleteBehavior.Restrict);
+
+        static string? Only(Type type, Type held) =>
+            type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => held.IsAssignableFrom(p.PropertyType)).ToList() is [var property] ? property.Name : null;
     }
 
     private static void MakeNullable(Microsoft.EntityFrameworkCore.Metadata.IMutableProperty property)
