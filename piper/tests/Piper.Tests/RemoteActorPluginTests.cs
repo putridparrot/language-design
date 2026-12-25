@@ -73,6 +73,43 @@ public class RemoteActorPluginTests
     }
 
     /// <summary>
+    /// A node stopping just as its connection to another fails, which is no error. The gap is too short to meet by chance:
+    /// .NET says an exception is on its way (FirstChanceException) before it looks for a catch, so the node is stopped
+    /// there, once the failure has reached the loop that sends (PumpAsync).
+    /// </summary>
+    [Fact]
+    public void A_node_stopping_as_a_connection_fails_stops_without_an_error()
+    {
+        var result = Compile("using System;\nusing System.Runtime.ExceptionServices;\n" + Node + """
+            actor Echo() {
+                on Hear(text: string) { PrintLine(text); }
+            }
+
+            async fn Main() {
+                let node = await StartNode();
+                let stopping = TaskCompletionSource<Task>();
+                let failing: EventHandler<FirstChanceExceptionEventArgs> = (_, e) => {
+                    // Port 1, where nothing listens: not another test's failure, as the event is the whole process's.
+                    if e.Exception is _: System.Net.Http.HttpRequestException && e.Exception.Message.Contains("127.0.0.1:1)")
+                        && Environment.StackTrace.Contains("PumpAsync") && !stopping.Task.IsCompleted {
+                        stopping.SetResult(node.StopAsync());
+                    }
+                };
+                AppDomain.CurrentDomain.FirstChanceException += failing;
+                Echo.Connect(node, "127.0.0.1:1", "echo").Hear("hi");
+                let stopped = await stopping.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                AppDomain.CurrentDomain.FirstChanceException -= failing;
+                await stopped;
+                PrintLine("stopped");
+            }
+            """);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        var run = Runner.Run(result.Files, references: result.References);
+        Assert.True(run.Success, string.Join("\n", run.Errors));
+        Assert.Equal("stopped\n", run.Output.Replace("\r\n", "\n"));
+    }
+
+    /// <summary>
     /// A cluster in one process (Piper.Actors.Remote's PiperCluster), with faults injected: a node cut off, two split
     /// from each other, messages dropped one way, a slow node, a stopped one, one added; and healed again. Each ask
     /// goes from one node to another's counter, in memory or over HTTP/2 on loopback ports; one that can't get through
