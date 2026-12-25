@@ -394,7 +394,15 @@ public sealed class Cluster
         while (!_stop.IsCancellationRequested)
         {
             await _node.Runtime.Delay(_options.Heartbeat, _stop.Token);
-            await RoundAsync();
+            try
+            {
+                await RoundAsync();
+            }
+            catch (Exception error)
+            {
+                // Whatever it was, the next goes ahead: a node whose heartbeat ended would never find another down.
+                Console.Error.WriteLine($"Piper.Actors: a heartbeat of {_node.Address} failed: {error}");
+            }
         }
     }
 

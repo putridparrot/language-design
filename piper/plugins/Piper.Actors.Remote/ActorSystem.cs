@@ -631,7 +631,15 @@ public sealed class ActorSystem : IAsyncDisposable
             {
                 // The plugin's code catches a handler's exceptions; this is anything else, which mustn't end the loop.
                 Console.Error.WriteLine($"{self.Name}: {error.Message}");
-                envelope.Reply?.Fail(error.Message);
+                try
+                {
+                    envelope.Reply?.Fail(error.Message);
+                }
+                catch (Exception unsent)
+                {
+                    // Nor must a transport that throws, as none should: the sender's ask times out.
+                    Console.Error.WriteLine($"{self.Name}: the error couldn't be sent: {unsent.Message}");
+                }
             }
         }
     }

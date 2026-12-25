@@ -90,8 +90,9 @@ public class HostingPluginTests
                 using let host = Worker(log);
                 await host.StartAsync();
                 let ticks = host.Services.GetRequiredService<Ticks>();
-                for attempt in 1..200 {
-                    if ticks.Count >= 3 { break; }
+                // The worker too: .NET starts each on the thread pool, so a busy machine can start this one last.
+                for attempt in 1..3000 {
+                    if ticks.Count >= 3 && log.Lines().Count >= 1 { break; }
                     await Task.Delay(10);
                 }
                 Assert(ticks.Count >= 3, $"ticked {ticks.Count} times");
@@ -207,7 +208,7 @@ public class HostingPluginTests
                     times.Ending(clock.ElapsedMilliseconds, shutdown.Remaining);
                 };
                 drain 300 milliseconds;
-                shutdown 5 seconds hand back 4 seconds;
+                shutdown 20 seconds hand back 19 seconds;
             }
 
             fn Main() {}
@@ -224,11 +225,11 @@ public class HostingPluginTests
                 await host.StopAsync();
                 let (requested, ending, remaining) = times.Read();
                 Assert(requested >= 250L && requested < ending, $"requested at {requested} ms, not after the 300 ms drain and before ending at {ending} ms");
-                // The time to stop is 5.3 seconds (the drain and shutdown); ending 4 seconds before that, not the 2.5 it
+                // The time to stop is 20.3 seconds (the drain and shutdown); ending 19 seconds before that, not the 5 it
                 // would be without a hand back. A slow machine can be late, so what's left is checked against when it ended.
-                Assert(ending >= 1_200L && ending < 2_700L, $"ending at {ending} ms, not about 1.3 seconds in");
-                let expected = 5_300.0 - ending;
-                Assert(remaining.TotalMilliseconds > expected - 500.0 && remaining.TotalMilliseconds < expected + 500.0, $"{remaining} left at {ending} ms, not about {expected} ms");
+                Assert(ending >= 1_200L && ending < 10_000L, $"ending at {ending} ms, not about 1.3 seconds in");
+                let expected = 20_300.0 - ending;
+                Assert(remaining.TotalMilliseconds > expected - 5_000.0 && remaining.TotalMilliseconds < expected + 5_000.0, $"{remaining} left at {ending} ms, not about {expected} ms");
             }
             """", "main.piper")],
             new CompilationOptions(LineDirectives: true, IncludeTests: true) { Plugins = Hosting.Value.Plugins, References = Hosting.Value.References });

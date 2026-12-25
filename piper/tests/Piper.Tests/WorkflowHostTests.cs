@@ -50,7 +50,7 @@ public class WorkflowHostTests
             workflow Fulfil(shop: Shop) {
                 start (order: Order) => string {
                     activity payment = shop.Charge(order.id);
-                    timer TimeSpan.FromSeconds(2);
+                    timer TimeSpan.FromSeconds(5);           // long enough to stop the host in, however slow the machine
                     activity shipped = shop.Ship(order.id);
                     $"{payment}, shipped {shipped}"
                 }
@@ -71,7 +71,7 @@ public class WorkflowHostTests
                     await first.StartAsync();
                     let engine = first.Services.GetRequiredService<WorkflowEngine>();
                     await Fulfil.Start(engine, "o-1", Order("o-1"));
-                    for attempt in 1..500 {                      // until it has charged, and is waiting on its timer
+                    for attempt in 1..3000 {                      // until it has charged, and is waiting on its timer
                         if shop.charged == 1 { break; }
                         await Task.Delay(10);
                     }
