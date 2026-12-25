@@ -239,8 +239,10 @@ public sealed class HttpActorTransport(string host, int port) : IActorTransport
                         };
                         using var response = await transport._client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
                     }
-                    catch (Exception) when (!token.IsCancellationRequested)
+                    catch (Exception)
                     {
+                        // Even while this node stops (waiting for the next frame ends the loop then): a connection can fail
+                        // just before it does, which mustn't fail stopping.
                         while (Queue.Reader.TryRead(out _))
                         {
                         }
