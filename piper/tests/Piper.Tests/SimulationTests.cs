@@ -55,6 +55,38 @@ public class SimulationTests
         """;
 
     /// <summary>
+    /// A node cut off for a little less than it takes to be found down still has every member listed as the network
+    /// heals. Settled means the nodes have heard from each other since, so an ask straight after isn't failed by one
+    /// taking another to be down a moment later.
+    /// </summary>
+    [Fact]
+    public void A_cluster_settles_once_its_nodes_have_heard_from_each_other_again()
+    {
+        var output = Run(Tallies + """
+            async fn Scenario(sim: PiperSimulation, cut: int) {
+                let cluster = await Start(sim, MemoryEventStore(), NetworkFaults.None);
+                if !(await cluster.SettleAsync()) { throw InvalidOperationException("the cluster didn't settle"); }
+                let keys = [...Enumerable.Range(0, 8).Select(i => $"key-{i}")];
+                cluster.Isolate(2);
+                await sim.Delay(TimeSpan.FromMilliseconds(cut));
+                if await cluster.SettleAsync(TimeSpan.FromSeconds(1)) { throw InvalidOperationException("settled with a node cut off"); }
+                cluster.Heal();
+                if !(await cluster.SettleAsync()) { throw InvalidOperationException("the cluster didn't settle again"); }
+                await Task.WhenAll(keys.Select(key => Tally.InCluster(cluster[2], key).Add(1)));
+            }
+
+            fn Main() {
+                // Cut off, with the second above, from well before a node is found down (five seconds) to after it.
+                for cut in 0..<60 {
+                    PiperSimulation.Run(cut, sim => Scenario(sim, 2500 + cut * 40));
+                }
+                PrintLine("held");
+            }
+            """);
+        Assert.Equal("held\n", output);
+    }
+
+    /// <summary>
     /// A seed's run is the same every time, to the last message in its timeline; another seed's differs. A crashed node
     /// is found down after five seconds of simulated time, which passes in a moment.
     /// </summary>

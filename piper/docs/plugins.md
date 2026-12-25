@@ -1990,7 +1990,7 @@ PiperSimulation.Explore(200, async sim => {
     cluster.Partition(0);                          // node 0 apart from the rest
     cluster.Heal();
     await cluster.RestartAsync(1);                 // at the same address, with nothing but what's stored
-    await cluster.SettleAsync();                   // until every node sees the same members
+    await cluster.SettleAsync();                   // until every node sees the same members, and has heard from them
     sim.Log("checking");                           // into the run's timeline
     …                                              // throw if something isn't true
 });
