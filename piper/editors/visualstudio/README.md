@@ -23,9 +23,11 @@ The extension needs the Piper compiler, which comes as a .NET tool. With the
 dotnet tool install -g PiperLang
 ```
 
-Then build the extension (below), close Visual Studio, and open `Piper.VisualStudio.vsix` to install it. If errors show in
-`.piper` files but keywords and comments have no colours, Visual Studio hasn't read the grammar's registration yet: close it,
-run `devenv /updateconfiguration` in a Developer PowerShell, and open it again.
+Then download `Piper.VisualStudio.vsix` from the newest Piper release after 0.1.3 on the
+[releases page](https://github.com/putridparrot/language-design/releases), or build it (below), close Visual Studio, and
+open the file to install it. If errors show in `.piper` files but keywords and comments have no colours, Visual Studio
+hasn't read the grammar's registration yet: close it, run `devenv /updateconfiguration` in a Developer PowerShell, and
+open it again.
 
 To update the compiler, close Visual Studio first, as its language server holds the tool's files, then run
 `dotnet tool update -g PiperLang`.
@@ -60,6 +62,8 @@ VSIXInstaller /rootSuffix:Exp bin\Release\net472\Piper.VisualStudio.vsix
 devenv /rootSuffix Exp /updateconfiguration
 devenv /rootSuffix Exp hello.piper
 ```
+
+CI builds it the same way on each change, and a release's has the release's version.
 
 The grammar, the bracket and comment settings, the icon and the licence are the VS Code extension's own files, linked by
 the project, so change them there. `piper.pkgdef` tells Visual Studio where they are.

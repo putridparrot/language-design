@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- New: each release has the Visual Studio extension, `Piper.VisualStudio.vsix`, to download from its GitHub release, so
+  installing it no longer means building it. It takes the release's version.
+
 ## 0.1.3
 
 What an existing program may notice:
