@@ -257,7 +257,8 @@ public sealed class McpTools
     private JsonArray Fixes(AnalysisResult analysis, SourceText source, Diagnostic diagnostic)
     {
         var fixes = new JsonArray();
-        var asked = new JsonObject { ["code"] = diagnostic.Code };
+        // As an editor gives it: some fixes are matched by the code, some by the place too.
+        var asked = new JsonObject { ["code"] = diagnostic.Code, ["range"] = PiperLanguageServer.Range(source, diagnostic.Span) };
         foreach (var action in CodeActions.Actions(analysis, source, diagnostic.Span, [asked]).OfType<JsonObject>())
         {
             // An action says which of the diagnostics asked about it puts right.

@@ -140,6 +140,21 @@ public sealed class McpTests : IDisposable
         Assert.Contains("Green =>", edit["newText"]!.GetValue<string>());
     }
 
+    /// <summary>A fix for one place (a spread's dots) is given with that place's error only.</summary>
+    [Fact]
+    public async Task Each_diagnostic_has_its_own_fix()
+    {
+        WriteApp("fn F(xs: int[]) => int[] = [0, ..xs];\nfn G(xs: int[]) => int[] = [0, ..xs];\n");
+        var diagnostics = (await AskAsync("diagnostics", new JsonObject { ["path"] = "app" }))["diagnostics"]!.AsArray();
+        Assert.Equal(2, diagnostics.Count);
+        Assert.All(diagnostics, d =>
+        {
+            var edit = Assert.Single(Assert.Single(d!["fixes"]!.AsArray())!["edits"]!.AsArray())!;
+            Assert.Equal("...", edit["newText"]!.GetValue<string>());
+            Assert.Equal(d["line"]!.GetValue<int>(), edit["line"]!.GetValue<int>());
+        });
+    }
+
     [Fact]
     public async Task Each_answer_is_from_the_files_as_they_are_now()
     {
