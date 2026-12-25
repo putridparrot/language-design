@@ -2174,10 +2174,11 @@ finds, and what was done.
 - **Language server:**
   - `piper.json` errors while typing, not just on save;
   - signature help inside lambdas.
-- **`piper doc`: documentation from what the compiler knows.** Today `///` comments are shown in the editor and written
+- **~~`piper doc`: documentation from what the compiler knows~~: done,** but for what's listed as still to come under
+  Status, below. Before it, `///` comments were shown in the editor and written
   into the generated C# as XML documentation (`piper build --exe` and `--library` write the `.xml`), which .NET tools
   such as DocFX can read, but as the C# Piper becomes: Options, newtypes, enums and contracts appear as their C#
-  encodings. `piper doc app/ [-o docs/api]` would document the program as Piper, and what only Piper knows about it:
+  encodings. `piper doc app/ [-o docs/api]` documents the program as Piper, and what only Piper knows about it:
   - **The API, as written:** namespaces, records (fields and defaults), enums (variants and their fields), traits and
     what implements them, classes, functions and `extend` blocks, with their `///` comments. Types as Piper spells
     them (`string?`, `Result<Order, OrderError>`, `IssueId` with what it's stored as), linked to their pages.
@@ -2201,10 +2202,10 @@ finds, and what was done.
   - **Status:** ~~the API pages~~ done (see [language](language.md#api-documentation-piper-doc)): Markdown, an index
     and a page per namespace, signatures linked to the types they name, `requires` in signatures, and `///` comments.
     ~~The operator pages~~ done too, written by the plugins (`IPiperPlugin.Document`): `configuration.md` (each
-    `config`'s keys), `endpoints.md` (routes, what they take and answer, policies) and `messages.md` (commands,
-    events, consumers), and `--ops` for only them. Still to come: on the configuration page, what a server's
-    `provider`, `database` and `bus` clauses read; an `api`'s calls, remote actors' messages and workflows; links from
-    the operator pages to the API's types; `else` messages beside contracts; doc tests' output shown; and HTML.
+    `config`'s keys, and what a server's or host's `provider`, `database` and `bus` clauses read), `endpoints.md`
+    (routes, what they take and answer, policies) and `messages.md` (commands, events, consumers), and `--ops` for
+    only them. Still to come: an `api`'s calls, remote actors' messages and workflows; links from the operator pages
+    to the API's types; `else` messages beside contracts; doc tests' output shown; and HTML.
 - **MCP (Model Context Protocol), both ways.**
   - **`piper mcp`: the compiler as an MCP server,** for AI agents writing and changing Piper programs. An agent reading
     files and running the build sees text and error messages; the compiler knows the program. Over MCP (JSON-RPC over

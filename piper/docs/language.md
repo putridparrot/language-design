@@ -2550,9 +2550,11 @@ Wrote 3 pages to samples/library/docs/api, documenting 14 declarations.
   else too, for a program's own team, and marks what's private to its file. Tests, `Main`, what plugins generate, and
   a shared project's declarations are never included.
 - **For whoever runs it:** pages written by the program's plugins, linked from the index under "Running it". They are
-  `configuration.md` (each `config`'s keys, with their types, defaults, rules and which are secret), `endpoints.md`
-  (each route, what it takes and answers, including the statuses of its errors, and its policies), and `messages.md`
-  (each command's queue and event's topic, its fields and who handles it). `--ops` writes only these, for an
+  `configuration.md` (each `config`'s keys, with their types, defaults, rules and which are secret; and the sections a
+  server's or host's `bus`, `provider` and `database` clauses read, with the providers to choose from and what each
+  needs), `endpoints.md` (each route, what a caller sends and is answered, including the statuses of its errors, and its
+  policies; not the services the server gives its handlers), and `messages.md` (each command's queue and event's topic,
+  its fields and who handles it). `--ops` writes only these, for an
   operator's folder of their own: `piper doc app --ops -o ops/`.
 - **Errors:** a program with errors isn't documented; `piper doc` lists them and fails.
 

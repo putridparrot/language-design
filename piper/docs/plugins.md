@@ -373,6 +373,9 @@ public void Document(PluginAnalysis analysis)
 
 - **When:** only for `piper doc`, after `Analyze`, and only for a program without errors. It sees what `Analyze` sees.
 - **What it writes:** a section of an `OperatorPage`, with a heading and Markdown. A section's own headings are `###`.
+- **Which plugin writes what:** each plugin sees only its own constructs, so a page can have several plugins' sections.
+  The config plugin writes each `config`'s, and the web and hosting plugins what their `bus`, `provider` and
+  `database` clauses read.
 - **Comments:** `PluginParser.Documentation` is the `///` comment above the construct's keyword, and
   `DocumentationBefore(token)` the one above a token inside it (a field, an endpoint). Keep them in `p.Data` to document.
 
@@ -1235,7 +1238,8 @@ api TrackerApi "/api" {
   checks it once types are known:
   - every call has an endpoint of its method and route, and every endpoint is a call;
   - each handler takes what its call sends, by name and type, and takes nothing more the client would have to send
-    (a required simple value, or a body); services, the user and optional values are the server's own;
+    (a required simple value, or a body); services (a record too, where the server registers it, as `singleton Settings
+    = settings;` does), the user and optional values are the server's own;
   - each handler answers its call's type.
 
   A change to either side that the other doesn't follow is a compile error, rather than a failure in production.

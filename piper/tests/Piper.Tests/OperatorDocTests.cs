@@ -7,7 +7,7 @@ namespace Piper.Tests;
 
 /// <summary>
 /// <c>piper doc</c>'s operator pages: what the plugins write for whoever runs the program (<see cref="IPiperPlugin.Document"/>).
-/// The config, web and messaging plugins are loaded from their build output, as a program's piper.json would load them.
+/// The plugins that write them are loaded from their build output, as a program's piper.json would load them.
 /// </summary>
 public class OperatorDocTests
 {
@@ -19,6 +19,7 @@ public class OperatorDocTests
             "Piper.Plugins.Services/bin/plugin/Piper.Plugins.Services.dll",
             "Piper.Plugins.Web/bin/plugin/Piper.Plugins.Web.dll",
             "Piper.Plugins.Messaging/bin/plugin/Piper.Plugins.Messaging.dll",
+            "Piper.Plugins.Hosting/bin/plugin/Piper.Plugins.Hosting.dll",
         ]);
         Assert.Empty(errors);
         var (references, referenceErrors) = ProgramReferences.Resolve(
@@ -130,6 +131,133 @@ public class OperatorDocTests
                         "- **Answers:** `Book` (200, JSON), or `BookError` as ProblemDetails: 400 (Invalid), 404 (UnknownBook), 409 (AlreadyShelved)\n" +
                         "- **Policies:** `authorize \"librarian\"`\n", page);
         Assert.Contains("- **Takes:** `q: string?` in the query, optional; `page: int?` in the query, optional\n", page);
+    }
+
+    /// <summary>A record that's registered is given by the server, as a class is, however it's registered; any other is the body.</summary>
+    [Theory]
+    [InlineData("server Web(settings: Settings) { singleton Settings = settings; endpoints Shop; }")]
+    [InlineData("services Shared { singleton Settings = Settings(5); }  server Web { services Shared; endpoints Shop; }")]
+    [InlineData("""
+        fn Serve() {
+            let builder = WebApplication.CreateBuilder();
+            builder.Services.AddSingleton<Settings>(_ => Settings(5));
+            Shop(builder.Build());
+        }
+        """)]
+    public void A_registered_record_isnt_the_body(string registers)
+    {
+        var page = Document($$"""
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+
+            record Settings(limit: int);
+            record Order(sku: string);
+
+            endpoints Shop {
+                get "/limit" (settings: Settings) => settings.limit;
+                post "/orders/{id}" (id: int, order: Order, settings: Settings) => order;
+            }
+
+            {{registers}}
+
+            fn Main() { }
+            """).Pages["endpoints.md"];
+
+        Assert.Contains("### GET /limit\n\n- **Takes:** nothing\n", page);
+        Assert.Contains("### POST /orders/{id}\n\n- **Takes:** `id: int` in the route; `order: Order` as the JSON body\n", page);
+    }
+
+    /// <summary>What one server registers doesn't matter to endpoints another answers.</summary>
+    [Fact]
+    public void A_record_another_server_registers_is_still_the_body()
+    {
+        var page = Document("""
+            record Order(sku: string);
+            endpoints Shop { post "/orders" (order: Order) => order; }
+            endpoints Admin { get "/order" (order: Order) => order; }
+            server Public { endpoints Shop; }
+            server Private(order: Order) { singleton Order = order; endpoints Admin; }
+            fn Main() { }
+            """).Pages["endpoints.md"];
+
+        Assert.Contains("### POST /orders\n\n- **Takes:** `order: Order` as the JSON body\n", page);
+        Assert.Contains("### GET /order\n\n- **Takes:** nothing\n", page);
+    }
+
+    [Theory]
+    [InlineData("server Web { bus from \"Messaging\"; endpoints Shop; }  endpoints Shop { get \"/\" () => \"hello\"; }")]
+    [InlineData("host Web { bus from \"Messaging\"; }")]
+    public void A_bus_says_what_it_reads(string declares)
+    {
+        var page = Document($"{declares}  fn Main() {{ }}").Pages["configuration.md"];
+
+        Assert.Contains("## Messaging (Web)\n\nRead from the `Messaging` section as `Web` starts, to choose what its bus sends and receives messages through:\n\n" +
+                        "- `Messaging:Provider`: `string`, `memory` if it isn't set; or `rabbitmq` (the rabbitmq plugin)\n" +
+                        "- `Messaging:Connection`: `string`, required by `rabbitmq`", page);
+        Assert.Contains("- `Messaging:Prefetch`: `int`, `16` if it isn't set, for `rabbitmq`", page);
+    }
+
+    /// <summary>Two clauses reading one section are one section of the page, each saying what it chooses.</summary>
+    [Fact]
+    public void Clauses_reading_the_same_section_are_together()
+    {
+        var page = Document("""
+            using Piper.Runtime;
+
+            host Shop {
+                provider store: IEventStore from "Data";
+                provider IDistributedLocks from "Data";
+                provider IFeatureFlags from "Features";
+            }
+            fn Main() { }
+            """).Pages["configuration.md"];
+
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "## Data"));
+        Assert.Contains("to choose its `IEventStore`:\n\n- `Data:Provider`: `string`, `memory` if it isn't set; or `sqlite`, `sqlserver` or `postgres` (the data plugin", page);
+        Assert.Contains("- `Data:Connection`: `string`, required by `sqlite`, `sqlserver` or `postgres`", page);
+        Assert.Contains("to choose its `IDistributedLocks`:\n", page);
+        Assert.Contains("## Features (Shop)\n", page);
+        Assert.Contains("- `Features:Provider`: `string`, `config` if it isn't set\n- `Features:<flag>`: one for each flag", page);
+    }
+
+    /// <summary>A service of the program's own has providers only it knows, and a section named by code no name to give.</summary>
+    [Fact]
+    public void A_service_or_section_piper_doesnt_know_is_said_as_far_as_it_can_be()
+    {
+        var page = Document("""
+            trait Mailer { fn Send(to: string); }
+            host Shop(section: string) { provider Mailer from section; }
+            fn Main() { }
+            """).Pages["configuration.md"];
+
+        Assert.Contains("## section (Shop)\n\nRead from the section `section` names as `Shop` starts, to choose its `Mailer`:\n\n" +
+                        "- `Provider`: `string`, the name of a registered provider of `Mailer`", page);
+    }
+
+    /// <summary>
+    /// The page's providers are written beside the clauses, apart from the libraries registering them: each one a
+    /// library registers by name must be on the page.
+    /// </summary>
+    [Fact]
+    public void Every_provider_piper_registers_is_on_the_page()
+    {
+        var root = Path.GetDirectoryName(PluginsDirectory())!;
+        var documented = File.ReadAllText(Path.Combine(root, "plugins", "Shared", "HostDocs.cs"));
+        var registered = new[] { "plugins", "src" }
+            .SelectMany(folder => Directory.EnumerateFiles(Path.Combine(root, folder), "*.cs", SearchOption.AllDirectories))
+            .Where(file => !file.Split(Path.DirectorySeparatorChar).Contains("obj"))
+            .SelectMany(file => System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(file), @"^\s+(?:PiperProviders\.)?Register<(I\w+)>\((?:""(\w+)"")?", System.Text.RegularExpressions.RegexOptions.Multiline))
+            .Select(match => (Service: match.Groups[1].Value, Provider: match.Groups[2].Value)).ToList();
+
+        Assert.True(registered.Count >= 11, $"Found only {registered.Count} registrations.");
+        foreach (var (service, provider) in registered)
+        {
+            var entry = System.Text.RegularExpressions.Regex.Match(documented, $@"\[""{service}""\] = (.*)").Groups[1].Value;
+            Assert.True(entry.Length > 0, $"HostDocs has no {service}.");
+            // The data plugin registers its databases together, not by a name written there.
+            Assert.True(provider.Length == 0 ? entry.Contains("{Databases}") : entry.Contains($"\"{provider}\"") || entry.Contains($"`{provider}`"),
+                $"HostDocs has no {provider} provider of {service}.");
+        }
     }
 
     [Fact]

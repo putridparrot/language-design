@@ -43,7 +43,8 @@ public sealed class HostingPlugin : IPiperPlugin
 
     /// <summary>What a <c>host</c> noted for the analysis: its name, and its stopping hooks' and workers' handlers.</summary>
     private sealed record HostData(Token Name, System.Collections.Immutable.ImmutableArray<LambdaExpressionSyntax> Hooks,
-        System.Collections.Immutable.ImmutableArray<LambdaExpressionSyntax> Workers, LifecycleData Lifecycle);
+        System.Collections.Immutable.ImmutableArray<LambdaExpressionSyntax> Workers, LifecycleData Lifecycle,
+        System.Collections.Immutable.ImmutableArray<SectionRead> Sections);
 
     /// <summary>
     /// A host's workers and stopping hooks take services: one taking a service of the program's own that nothing in the
@@ -63,6 +64,16 @@ public sealed class HostingPlugin : IPiperPlugin
             ServiceChecks.CheckServices(analysis, expansion.File, host.Name, ServiceChecks.RegisteredBy(analysis.Program, function),
                 ServiceChecks.Pair(host.Hooks, hooks).Concat(ServiceChecks.Pair(host.Workers, workers)));
             host.Lifecycle.Check(analysis, expansion.File, host.Name.Text, ready: false, "a host has no readiness probe to turn off");
+        }
+    }
+
+    /// <summary><c>piper doc</c>'s configuration page: what each host's `bus`, `provider` and `database` clauses read.</summary>
+    public void Document(PluginAnalysis analysis)
+    {
+        foreach (var expansion in analysis.Expansions)
+        {
+            if (expansion.Data is HostData host)
+                HostDocs.Document(analysis, expansion.File, host.Name, host.Sections);
         }
     }
 
@@ -110,7 +121,7 @@ public sealed class HostingPlugin : IPiperPlugin
             }
         }
         p.Expect(TokenKind.CloseBrace);
-        p.Data = new HostData(name, [.. parts.Hooks], [.. parts.Workers], parts.Lifecycle);
+        p.Data = new HostData(name, [.. parts.Hooks], [.. parts.Workers], parts.Lifecycle, [.. parts.Sections]);
 
         return p.Template.Declarations($$"""
             fn $name({{(parameters.Count == 0 ? "" : "$parameters: unit")}}) => Microsoft.Extensions.Hosting.IHost {

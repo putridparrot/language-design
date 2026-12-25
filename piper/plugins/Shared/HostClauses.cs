@@ -20,6 +20,9 @@ internal sealed class HostParts(string host)
     public List<LambdaExpressionSyntax> Hooks { get; } = [];
     public List<LambdaExpressionSyntax> Workers { get; } = [];
 
+    /// <summary>The sections of the configuration its `bus`, `provider` and `database` clauses read, for `piper doc`.</summary>
+    public List<SectionRead> Sections { get; } = [];
+
     /// <summary>How many `sources` handlers lead <see cref="Building"/>, before anything reads configuration.</summary>
     public int Sources { get; set; }
 
@@ -201,6 +204,7 @@ internal static class HostClauses
                 var section = p.ParseExpression();
                 p.Expect(TokenKind.Semicolon);
                 var value = local ?? p.FreshName("provider");
+                parts.Sections.Add(new SectionRead("provider", TypeName(service), section));
                 parts.Building.Add(p.Template.Statement($"let $value = {Host}.Provider<$service>(builder, $section);",
                     ("value", value), ("service", service), ("section", section)));
                 return true;
@@ -231,6 +235,7 @@ internal static class HostClauses
                 {
                     p.ExpectWord("from");
                     var section = p.ParseExpression();
+                    parts.Sections.Add(new SectionRead("database", TypeName(database), section));
                     parts.Building.Add(p.Template.Statement(
                         $"let $value = Piper.Data.PiperDatabase.Factory<$database>({Host}.Settings(builder.Configuration, $section));",
                         ("value", value), ("database", database), ("section", section)));
@@ -349,6 +354,7 @@ internal static class HostClauses
                 p.ExpectWord("from");
                 var section = p.ParseExpression();
                 p.Expect(TokenKind.Semicolon);
+                parts.Sections.Add(new SectionRead("bus", "IMessageTransport", section));
                 var transport = p.FreshName("transport");
                 var bus = p.FreshName("bus");
                 parts.Building.Add(p.Template.Statement($"let $transport = {Host}.Provider<{Messaging}.IMessageTransport>(builder, $section);",
@@ -509,6 +515,9 @@ internal static class HostClauses
             return null;
         return new LambdaExpressionSyntax(TextSpan.FromBounds(async?.Span.Start ?? start, body.Span.End), parameters, body) { Async = async };
     }
+
+    /// <summary>A type's name as written, without its namespace.</summary>
+    private static string TypeName(TypeSyntax type) => type is NamedTypeSyntax named ? named.Name.Text : type.ToString();
 
     /// <summary>A call's arguments after a block's name, <c>(settings, 5)</c>, or none.</summary>
     public static List<ExpressionSyntax> Arguments(PluginParser p)
