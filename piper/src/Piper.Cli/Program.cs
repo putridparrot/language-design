@@ -23,14 +23,15 @@ const string Usage = """
                                            left out when the first starts with '-': piper run app --port 8001.
                                            --watch runs it again whenever a .piper file or piper.json changes,
                                            and reloads a web program's open pages
-      piper test  <inputs...> [--filter <text>] [--seed <n>] [--timeline] [--prune]
+      piper test  <inputs...> [--filter <text>] [--seed <n>] [--timeline] [--prune] [--results <file>]
                                            Run the program's test blocks (those whose name contains <text>);
                                            --seed repeats a property test's failure, from the seed it showed.
                                            --timeline shows a failed simulated run's whole timeline, not just
                                            what led up to the failure.
                                            Property and simulated tests' failures are saved in piper.failures.json
                                            (beside piper.json, or <file>.failures.json), and tried first every run;
-                                           commit it. --prune removes the cases no test can replay any more
+                                           commit it. --prune removes the cases no test can replay any more.
+                                           --results also writes each test's result to <file>, as JSON
       piper fmt   <inputs...> [--check]    Lay out .piper files as Piper is written (indentation and blank lines),
                                            rewriting those that change; --check only lists them, failing if any would
       piper new   <folder> [--template <name>]
@@ -62,6 +63,10 @@ const string Usage = """
                                            Beside them, its configuration, endpoints and messages, for whoever runs
                                            it; --ops writes only those
       piper lsp                          Run the language server (LSP over stdin and stdout), for editors
+      piper mcp   [<folder>] [--trust]     Run the MCP server (Model Context Protocol over stdin and stdout), for AI
+                                           agents to ask the compiler about the programs in <folder> (default: the
+                                           current one). --trust lets it load what their piper.json files list and
+                                           run their tests, which run their code
       piper --version                      Show the compiler's version
 
     Inputs are .piper files or directories (searched recursively for .piper files);
@@ -75,6 +80,9 @@ const string Usage = """
     records it anyway, when the break is meant.
     """;
 
+if (Environment.GetEnvironmentVariable(Mcp.Utf8Variable) is not null)
+    Console.OutputEncoding = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
 if (args is ["--version" or "-v"])
 {
     Console.WriteLine($"piper {PiperVersion.Current}");
@@ -83,6 +91,9 @@ if (args is ["--version" or "-v"])
 
 if (args is ["lsp", ..])
     return await Piper.LanguageServer.PiperLanguageServer.RunAsync(Console.OpenStandardInput(), Console.OpenStandardOutput());
+
+if (args is ["mcp", .. var mcpArguments])
+    return await Mcp.RunAsync(mcpArguments);
 
 if (args is ["new", .. var newArguments])
     return New(newArguments);
@@ -116,6 +127,7 @@ var inputs = new List<string>();
 string? outputDirectory = null;
 string? assemblyName = null;
 string? filter = null;
+string? resultsFile = null;
 int? seed = null;
 bool prune = false, timeline = false;
 bool executable = false, library = false, watch = false, publish = false, acceptBreaking = false;
@@ -142,6 +154,8 @@ for (int i = 1; i < args.Length; i++)
         seed = seedValue;
         i++;
     }
+    else if (args[i] == "--results" && i + 1 < args.Length && command == "test")
+        resultsFile = args[++i];
     else if (args[i] == "--prune" && command == "test")
         prune = true;
     else if (args[i] == "--timeline" && command == "test")
@@ -294,6 +308,7 @@ switch (command)
     {
         if (result.TestCount == 0)
         {
+            WriteResults(resultsFile, new TestRunResult([], []));
             Console.WriteLine("No tests found; write them as test \"name\" { … } blocks.");
             return 0;
         }
@@ -326,6 +341,8 @@ switch (command)
         var tests = Runner.RunTests(result.Files, filter, result.References, seed, failures, timeline);
         foreach (var error in tests.Errors)
             Console.Error.WriteLine(error);
+        if (tests.Errors.IsEmpty)
+            WriteResults(resultsFile, tests);
         foreach (var test in tests.Results)
         {
             Console.WriteLine($"{(test.Passed ? "PASS" : "FAIL")} {test.Name}");
@@ -398,6 +415,27 @@ switch (command)
         foreach (var error in run.Errors)
             Console.Error.WriteLine(error);
         return run.Success ? 0 : 3;
+}
+
+// `piper test app --results results.json`: each test's result, for a program to read, as what the tests print is mixed
+// with what `piper test` does.
+static void WriteResults(string? path, TestRunResult tests)
+{
+    if (path is null)
+        return;
+    var results = new System.Text.Json.Nodes.JsonObject
+    {
+        ["passed"] = tests.Results.Count(t => t.Passed),
+        ["failed"] = tests.Results.Count(t => !t.Passed),
+        ["tests"] = new System.Text.Json.Nodes.JsonArray([.. tests.Results.Select(t =>
+        {
+            var test = new System.Text.Json.Nodes.JsonObject { ["name"] = t.Name, ["passed"] = t.Passed };
+            if (t.Failure is { } failure)
+                test["failure"] = failure;
+            return test;
+        })]),
+    };
+    File.WriteAllText(path, results.ToJsonString(new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
 }
 
 // `piper plugin add plugins/My.Plugin`, `piper plugin remove my-plugin`, `piper plugin list`.

@@ -16,6 +16,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Piper.Compiler\Piper.Compiler.csproj" />
     <ProjectReference Include="..\Piper.LanguageServer\Piper.LanguageServer.csproj" />
+    <ProjectReference Include="..\Piper.Mcp\Piper.Mcp.csproj" />
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
     <None Include="..\..\assets\package-icon.png" Pack="true" PackagePath="\" />
   </ItemGroup>

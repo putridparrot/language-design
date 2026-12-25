@@ -145,6 +145,41 @@ The server needs to know which files make up a program. A file is analyzed toget
 nearest folder above it that has a `piper.json` file or a `.csproj` using Piper.Build.
 A file outside any such folder is a program on its own.
 
+## AI agents
+
+`piper mcp` runs an MCP server (the Model Context Protocol, over stdin and stdout), so an AI agent can ask the compiler
+about a program instead of guessing from its text. To add it to Claude Code, in the folder your programs are in:
+
+```
+claude mcp add piper -- piper mcp
+```
+
+Other clients take the same command, usually as JSON:
+
+```json
+{ "mcpServers": { "piper": { "command": "piper", "args": ["mcp"] } } }
+```
+
+| Tool | What it answers |
+|---|---|
+| `diagnostics` | a program's errors and warnings, with quick fixes as edits to make |
+| `describe` | what a name is: its signature, documentation, declaration, and what a function calls |
+| `references` | every use of a name, and the function or type each is in |
+| `symbols` | a program's declarations |
+| `format` | a file as `piper fmt` lays it out |
+| `generated_csharp` | the C# a file compiles to |
+| `program_docs` | `piper doc`'s pages: the API, configuration, endpoints and messages |
+| `reference` | Piper's own reference, by topic or by words in it |
+| `test` | runs the tests, by name or from a failure's seed (needs `--trust`) |
+| `check_shapes` | what changed in the recorded shapes, and what would break (needs `--trust`) |
+
+- **It doesn't change source files.** The agent makes edits with its own tools. Running tests does write what
+  `piper test` writes: new shapes, and property tests' failing cases.
+- **Trust:** by default it does nothing that could run a program's code. The program's own plugins, and all packages and
+  assemblies, aren't loaded, so code using them shows errors, and tests can't be run. For programs you trust, use
+  `piper mcp --trust`.
+- **Which programs:** those in the folder it's started in, or one you name: `piper mcp apps`.
+
 ## Compatibility
 
 Piper is experimental, and at 0.x any release may change the language in ways that stop a program compiling or
@@ -185,6 +220,7 @@ Linux and Windows for every push and pull request. Pushing a tag `piper-v1.1.0` 
 | [src/Piper.Compiler/Runner.cs](src/Piper.Compiler/Runner.cs) | In-memory Roslyn compile and run |
 | [src/Piper.Compiler/Binding/SemanticModel.cs](src/Piper.Compiler/Binding/SemanticModel.cs) | What the binder records for tooling: each name's symbol, declarations, expression types and scopes |
 | [src/Piper.LanguageServer](src/Piper.LanguageServer) | The language server (`piper lsp`) |
+| [src/Piper.Mcp](src/Piper.Mcp) | The MCP server for AI agents (`piper mcp`) |
 | [src/Piper.Cli](src/Piper.Cli) | `piper build / emit / run / lsp`, packed as the `Piper` dotnet tool |
 | [editors/vscode](editors/vscode) | The VS Code extension: highlighting, and a client for the language server |
 | [src/Piper.Runtime](src/Piper.Runtime) | The `Piper.Runtime` package: `Option`, `Result` and the interop helpers, shared by all compiled Piper code |

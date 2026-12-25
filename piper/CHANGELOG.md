@@ -6,6 +6,12 @@
   Piper writes `...` (PIP0116), with a quick fix in the editor; before, it was an error about ranges, or several.
 - New: each release has the Visual Studio extension, `Piper.VisualStudio.vsix`, to download from its GitHub release, so
   installing it no longer means building it. It takes the release's version.
+- New: `piper mcp [<folder>] [--trust]`, the compiler as an MCP (Model Context Protocol) server, so an AI agent can ask
+  it about a program rather than guess: its errors with their fixes as edits, what a name is and where it's used, its
+  declarations, layout, generated C# and documentation, and Piper's own reference by topic. With `--trust` it also runs
+  tests and checks recorded shapes for breaking changes. It never changes a source file. See
+  [README](README.md#ai-agents).
+- New: `piper test --results <file>` also writes each test's result to a file, as JSON.
 
 ## 0.1.3
 
