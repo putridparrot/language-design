@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: in a simulation, `SimulatedCluster.SettleAsync` (and `CalmAsync`, which uses it) could say a cluster had settled
+  just after the network healed, when a node was about to take another to be down, so an ask straight after could fail
+  with `NodeDownException`. It now waits until the nodes have heard from each other since it was called, which takes up
+  to a heartbeat of simulated time. A seed's run may differ from before in a test that calls either.
+
 ## 0.1.4
 
 - A spread or list pattern written with C#'s `..` (`[0, ..xs]`, `{ ..p, y: 5 }`, `[first, ..rest]`) is one error saying

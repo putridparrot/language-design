@@ -330,17 +330,20 @@ public sealed class SimulatedCluster
     }
 
     /// <summary>
-    /// Waits until every running node sees the same members (every running node), for up to <paramref name="within"/>
-    /// of simulated time (a minute): whether they did.
+    /// Waits until every running node sees the same members (every running node), and has heard from each of them since
+    /// this was called, for up to <paramref name="within"/> of simulated time (a minute): whether they did. Hearing takes
+    /// up to a heartbeat, even when nothing is wrong.
     /// </summary>
     public async Task<bool> SettleAsync(TimeSpan? within = null)
     {
+        // The same members isn't enough: a node cut off until just now still lists those it's about to take to be down.
+        var called = _simulation.Time.GetTimestamp();
         var until = _simulation.Elapsed + (within ?? TimeSpan.FromMinutes(1));
         while (true)
         {
             var up = Enumerable.Range(0, _nodes.Count).Where(IsUp).Select(i => _nodes[i]).ToList();
             var expected = up.Select(n => n.Address).Order(StringComparer.Ordinal).ToList();
-            if (up.All(n => n.Cluster.Members.SequenceEqual(expected)))
+            if (up.All(n => n.Cluster.Members.SequenceEqual(expected) && expected.All(member => n.Cluster.HeardSince(member, called))))
                 return true;
             if (_simulation.Elapsed >= until)
                 return false;

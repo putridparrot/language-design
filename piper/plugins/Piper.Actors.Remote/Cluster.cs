@@ -447,6 +447,10 @@ public sealed class Cluster
         _left.TryRemove(member, out _);
     }
 
+    /// <summary>Whether this node has heard from <paramref name="member"/> after <paramref name="timestamp"/> (itself, always).</summary>
+    internal bool HeardSince(string member, long timestamp) =>
+        member == _node.Address || (_known.TryGetValue(member, out var heard) && heard > timestamp);
+
     private void Learn(IEnumerable<string> members)
     {
         foreach (var member in members.Where(m => m != _node.Address && m.Length > 0))
