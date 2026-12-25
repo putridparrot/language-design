@@ -21,7 +21,8 @@ public sealed record ShapeBreak(SourceText File, TextSpan Span, string Change)
 /// <summary>
 /// What <see cref="WireShapeMode.Compare"/> found for one recorded shape (an api's <c>TrackerApi.shape.json</c>, a
 /// database's <c>TrackerDb.schema.json</c>): the shape it was compared with (<paramref name="Before"/>: none when it's
-/// new), the shape the program has now, and the changes that break what runs against the old one.
+/// new), the shape the program has now, and the changes that break what runs against the old one. Or, as
+/// <see cref="WireShapeMode.Record"/> writes one, what it replaced and what it is now.
 /// </summary>
 /// <param name="Plugin">The plugin that describes it: api, messaging, workflows, data, …</param>
 /// <param name="Path">The recorded shape's full path, beside the declaration.</param>

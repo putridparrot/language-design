@@ -174,7 +174,8 @@ Other clients take the same command, usually as JSON:
 | `check_shapes` | what changed in the recorded shapes, and what would break (needs `--trust`) |
 
 - **It doesn't change source files.** The agent makes edits with its own tools. Running tests does write what
-  `piper test` writes: new shapes, and property tests' failing cases.
+  `piper test` writes: new shapes and compatible changes to them, which its answer lists, and property tests' failing
+  cases.
 - **Trust:** by default it does nothing that could run a program's code. The program's own plugins, and all packages and
   assemblies, aren't loaded, so code using them shows errors, and tests can't be run. For programs you trust, use
   `piper mcp --trust`.

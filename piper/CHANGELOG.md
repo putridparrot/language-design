@@ -6,6 +6,14 @@
   just after the network healed, when a node was about to take another to be down, so an ask straight after could fail
   with `NodeDownException`. It now waits until the nodes have heard from each other since it was called, which takes up
   to a heartbeat of simulated time. A seed's run may differ from before in a test that calls either.
+- `piper mcp`, from trying it with an AI agent:
+  - Fixed: `references` and `symbols` could say a name was in a type a plugin generates (`ProductEvent`), not what's
+    written (`Product`).
+  - `test` says which shapes it recorded and what changed in them, as does `piper test --results`; and `check_shapes`
+    says that the shapes on disk have what tests recorded, so comparing with a commit shows more.
+  - `reference` finds a plugin's topic by its name in piper.json (`remote-actors`), and where two plugins share a word,
+    such as `actor`, gives the one the program uses.
+  - `reference`'s searches answer with whole paragraphs, not a line cut from one, and find words wrapped over two lines.
 
 ## 0.1.4
 

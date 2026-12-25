@@ -237,6 +237,62 @@ public sealed class McpTests : IDisposable
         Assert.Contains("No topic's name", await RefusedAsync("reference", new JsonObject { ["topic"] = "zzzz" }));
     }
 
+    /// <summary>Two plugins have `actor`: the one meant is the one the program uses.</summary>
+    [Theory]
+    [InlineData("actors", "### `actor` (the actor model)")]
+    [InlineData("remote-actors", "### `actor` across processes and machines")]
+    public async Task A_word_plugins_share_is_looked_up_for_the_programs_own(string plugin, string heading)
+    {
+        Write("app/piper.json", $$"""{ "plugins": ["{{plugin}}"] }""");
+        Write("app/main.piper", "fn Main() { }");
+        var (text, _) = await CallAsync("reference", new JsonObject { ["topic"] = "actor", ["path"] = "app" });
+        Assert.StartsWith(heading, text);
+        Assert.Contains("Other topics whose names have 'actor'", text);
+        // Without a program there's no telling, but the plugin's own name says which.
+        Assert.StartsWith("Several topics", (await CallAsync("reference", new JsonObject { ["topic"] = "actor" })).Text);
+        Assert.StartsWith(heading, (await CallAsync("reference", new JsonObject { ["topic"] = heading[4..] })).Text);
+        if (plugin == "remote-actors")
+            Assert.StartsWith(heading, (await CallAsync("reference", new JsonObject { ["topic"] = plugin })).Text);
+        // Topics of the language's aren't passed over for a plugin's.
+        Assert.StartsWith("Several topics", (await CallAsync("reference", new JsonObject { ["topic"] = "error", ["path"] = "app" })).Text);
+        Assert.Contains("There's no file or folder", await RefusedAsync("reference", new JsonObject { ["topic"] = "actor", ["path"] = "nope" }));
+    }
+
+    /// <summary>The documents are wrapped, so a line is half a sentence, and words can be on two.</summary>
+    [Fact]
+    public async Task Words_are_found_in_whole_paragraphs()
+    {
+        var (text, _) = await CallAsync("reference", new JsonObject { ["search"] = "messages are recorded in" });
+        Assert.Contains("the records and enums they carry. `piper build`", text);
+        Assert.All(text.Split('\n'), line => Assert.True(line.Length < 700, line));
+    }
+
+    /// <summary>An actor is also declarations nobody wrote, such as its events' type, in the same place.</summary>
+    [Fact]
+    public async Task A_use_in_a_plugins_construct_is_in_what_the_file_declares()
+    {
+        Write("app/piper.json", """{ "plugins": ["remote-actors"] }""");
+        Write("app/main.piper", """
+            using Piper.Runtime;
+            using Piper.Actors.Remote;
+
+            record Level(sku: string, onHand: int);
+
+            actor Product(sku: string) persisted by sku {
+                mut onHand = 0;
+                event Received(quantity: int) { onHand += quantity; }
+                on Receive(quantity: int) => Level { emit Received(quantity); Level(sku, onHand) }
+                on Show() => Level { Level(sku, onHand) }
+            }
+            """);
+        var answer = await AskAsync("references", new JsonObject { ["path"] = "app/main.piper", ["symbol"] = "Level" });
+        var uses = answer["references"]!.AsArray().Where(r => r!["declaration"] is null).ToList();
+        Assert.Equal(4, uses.Count);
+        Assert.All(uses, use => Assert.Matches(@"^Product(\.(Receive|Show))?$", use!["in"]!.GetValue<string>()));
+        var symbols = (await AskAsync("symbols", new JsonObject { ["path"] = "app" }))["symbols"]!.AsArray();
+        Assert.All(symbols, s => Assert.Contains(s!["in"]?.GetValue<string>(), new[] { null, "Level", "Product" }));
+    }
+
     // What it refuses
 
     [Fact]
@@ -297,6 +353,50 @@ public sealed class McpTests : IDisposable
         // …/bin/Release/net10.0/, as the tests' own.
         var output = new DirectoryInfo(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory));
         return Path.Combine(Path.GetDirectoryName(thisFile)!, "..", "..", "src", "Piper.Cli", "bin", output.Parent!.Name, output.Name, "piper.dll");
+    }
+
+    /// <summary>Tests record compatible changes to shapes, which then no longer show as changes: so the answer says what they were.</summary>
+    [Fact]
+    public async Task Tests_say_which_shapes_they_recorded()
+    {
+        void App(string more) => Write("app/main.piper", $$"""
+            using Piper.Runtime;
+            using Piper.Actors.Remote;
+
+            actor Counter(id: string) {
+                mut total = 0;
+                on Add(amount: int) => int { total += amount; total }
+                {{more}}
+            }
+
+            test "adds" { AssertEqual(2, 1 + 1); }
+            """);
+        Write("app/piper.json", """{ "plugins": ["remote-actors"] }""");
+        _piper = async (arguments, folder, cancellation) =>
+        {
+            _runs.Add(arguments);
+            var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = folder };
+            foreach (var argument in arguments.Prepend(PiperDll()))
+                start.ArgumentList.Add(argument);
+            using var process = Process.Start(start)!;
+            var (output, error) = (process.StandardOutput.ReadToEndAsync(cancellation), process.StandardError.ReadToEndAsync(cancellation));
+            await process.WaitForExitAsync(cancellation);
+            return (process.ExitCode, await output, await error);
+        };
+
+        App("");
+        var first = Assert.Single((await AskAsync("test", new JsonObject { ["path"] = "app" }, trusted: true))["recorded"]!.AsArray())!;
+        Assert.Equal("app/Counter.shape.json", first["file"]!.GetValue<string>());
+        Assert.True(first["new"]!.GetValue<bool>());
+
+        App("on Total() => int { total }");
+        var second = Assert.Single((await AskAsync("test", new JsonObject { ["path"] = "app" }, trusted: true))["recorded"]!.AsArray())!;
+        Assert.Contains("added: Counter.Total", second["changes"]!.AsArray().Select(c => c!.GetValue<string>()));
+
+        Assert.Null((await AskAsync("test", new JsonObject { ["path"] = "app" }, trusted: true))["recorded"]);
+        var (shapes, _) = await CallAsync("check_shapes", new JsonObject { ["path"] = "app" }, trusted: true);
+        Assert.StartsWith("Nothing breaking.", shapes);
+        Assert.Contains("give it as 'since'", shapes);
     }
 
     [Fact]

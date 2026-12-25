@@ -94,7 +94,7 @@ public sealed class PluginAnalysis
     /// </summary>
     internal Func<string, string?>? Baseline { get; init; }
 
-    /// <summary>Where <see cref="WireShapeMode.Compare"/> puts what it found.</summary>
+    /// <summary>Where <see cref="WireShapeMode.Compare"/> puts what it found, and recording, what it wrote.</summary>
     internal List<ShapeComparison>? Comparisons { get; init; }
 
     /// <summary>
@@ -136,7 +136,10 @@ public sealed class PluginAnalysis
                 return;
         }
         if (RecordsShapes && recorded?.ReplaceLineEndings("\n") != text)
+        {
             File.WriteAllText(path, text);
+            Comparisons?.Add(new ShapeComparison(Plugin.Name, name, path, Parse(recorded), shape, []));
+        }
     }
 
     /// <summary>A recorded shape's JSON, or null for none, or for text that isn't a JSON object.</summary>
