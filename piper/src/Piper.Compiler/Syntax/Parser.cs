@@ -2617,7 +2617,23 @@ public sealed partial class Parser
     }
 
     /// <summary>A `{` that starts a record spread rather than a block: no block starts with `...`.</summary>
-    private bool AtRecordSpread() => Current.Kind == TokenKind.OpenBrace && Peek(1).Kind == TokenKind.Ellipsis;
+    private bool AtRecordSpread() => Current.Kind == TokenKind.OpenBrace && (Peek(1).Kind == TokenKind.Ellipsis || AtSpreadWithTwoDots(1));
+
+    /// <summary>
+    /// C#'s `..` where a spread goes (`[0, ..xs]`, `{ ..p, y: 5 }`), rather than a range without a start (`..3`, `..^1`
+    /// or `..`), which isn't one there either but wasn't meant as a spread.
+    /// </summary>
+    private bool AtSpreadWithTwoDots(int offset = 0) =>
+        Peek(offset).Kind == TokenKind.DotDot &&
+        Peek(offset + 1).Kind is not (TokenKind.IntegerLiteral or TokenKind.Caret or TokenKind.CloseBracket or TokenKind.CloseBrace or TokenKind.Comma);
+
+    /// <summary>The `...` of a spread, or `..` in its place, which is an error saying to write `...` (<paramref name="example"/>) and otherwise a spread.</summary>
+    private Token NextSpreadDots(string example)
+    {
+        if (Current.Kind == TokenKind.DotDot)
+            ReportOnce(Current.Span, () => _diagnostics.ReportSpreadWithTwoDots(Current.Span, example));
+        return NextToken();
+    }
 
     /// <summary>
     /// recordSpread = "{" "..." expression { "," fieldUpdate } [ "," ] "}" ;
@@ -2626,7 +2642,7 @@ public sealed partial class Parser
     private RecordSpreadExpressionSyntax ParseRecordSpread()
     {
         var open = NextToken();
-        NextToken();
+        NextSpreadDots("{ ...p, y: 5 }");
         var source = ParseExpression();
         var updates = ImmutableArray.CreateBuilder<FieldUpdateSyntax>();
         while (Current.Kind == TokenKind.Comma)
@@ -2687,7 +2703,7 @@ public sealed partial class Parser
     /// <summary>collectionElement = "..." expression | expression [ ":" expression ] ;   (* key: value makes a dictionary *)</summary>
     private ExpressionSyntax ParseCollectionElement()
     {
-        if (Current.Kind != TokenKind.Ellipsis)
+        if (Current.Kind != TokenKind.Ellipsis && !AtSpreadWithTwoDots())
         {
             var element = ParseExpression();
             if (Current.Kind != TokenKind.Colon)
@@ -2696,7 +2712,7 @@ public sealed partial class Parser
             var value = ParseExpression();
             return new DictionaryEntrySyntax(Span(element, value), element, value);
         }
-        var ellipsis = NextToken();
+        var ellipsis = NextSpreadDots("[0, ...xs]");
         var source = ParseExpression();
         return new SpreadElementSyntax(TextSpan.FromBounds(ellipsis.Span.Start, source.Span.End), source);
     }
@@ -3193,9 +3209,10 @@ public sealed partial class Parser
 
     private PatternSyntax ParseListPatternElement()
     {
-        if (Current.Kind != TokenKind.Ellipsis)
+        // .. alone, or before a name, is C#'s; no pattern starts with one.
+        if (Current.Kind is not (TokenKind.Ellipsis or TokenKind.DotDot))
             return ParsePattern();
-        var ellipsis = NextToken();
+        var ellipsis = NextSpreadDots("[first, ...rest]");
         Token? name = Current.Kind == TokenKind.Identifier ? NextToken() : null;
         return new SlicePatternSyntax(SpanFrom(ellipsis), name);
     }

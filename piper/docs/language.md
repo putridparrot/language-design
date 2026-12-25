@@ -1730,7 +1730,7 @@ keyword is still an ordinary name wherever its construct can't start. See [plugi
 ### Collections
 
 - **Literals:** `[1, 2, 3]` is a `List<int>`. The element type comes from the expected type (`List<T>`, `IEnumerable<T>`, `IReadOnlyList<T>`, … or a .NET array) or else the elements' common type. `[]` needs an expected type. Elements that have no type of their own (`None`, `null`, `Ok(…)` and `Err(…)`, `[]`, a lambda with untyped parameters) take the others' common type, as if it were written: `[None, None, Some("ada")]` is a `List<string?>`, and `[[1], []]` a `List<List<int>>`. With nothing else to go on (`[None]`), it needs an annotation.
-- **Spread:** `[0, ...xs, 4]` puts every item of a sequence (a list, array, string, LINQ result or iterator: anything that is an `IEnumerable<T>`) into the literal, in order, as C#'s `[0, ..xs, 4]`. Its items count towards the common element type, and widen as C# allows (`let ys: long[] = [...ints];`), but not to an optional or a tuple of other element types.
+- **Spread:** `[0, ...xs, 4]` puts every item of a sequence (a list, array, string, LINQ result or iterator: anything that is an `IEnumerable<T>`) into the literal, in order, as C#'s `[0, ..xs, 4]`. Piper's `..` is only a range, so C#'s spelling is an error saying to write `...` (PIP0116), here and in a record's spread or a list pattern. Its items count towards the common element type, and widen as C# allows (`let ys: long[] = [...ints];`), but not to an optional or a tuple of other element types.
 - **Dictionaries:** `["Ada": 36, "Alan": 41]` is a `Dictionary<string, int>`, as Swift writes one (C# has no dictionary literal; this is its `new() { ["Ada"] = 36, … }`).
   - **When a literal is one:** when it has a `key: value` entry, or a `Dictionary`, `IDictionary` or `IReadOnlyDictionary` is expected, so `let none: Dictionary<string, int> = [];` is an empty one. Every element is then an entry or a spread (PIP0396).
   - **Types:** the key and value types come from the expected type, or else the entries' and spreads' common types, so `[1: 0.5, 2L: 2]` is a `Dictionary<long, double>`.
@@ -2719,7 +2719,7 @@ None known.
 
 Version 1.0 includes everything above, and also:
 
-- **Tooling:** debugging in VS Code (breakpoints and stepping in `.piper` files, through the C# extension's debugger), and signature help, inlay hints, semantic highlighting and quick fixes ("add missing match arms", "add the missing `using`") in the language server.
+- **Tooling:** debugging in VS Code (breakpoints and stepping in `.piper` files, through the C# extension's debugger), and signature help, inlay hints, semantic highlighting and quick fixes ("add missing match arms", "add the missing `using`", "change `..` to `...`") in the language server.
 - **Patterns:** list patterns (`[first, ...rest]`), property patterns (`Point { x: 0 }`, `{ Length: > 5 }`) and relational patterns (`< 0`).
 - **Attributes:** .NET attributes on declarations, fields and parameters, with `[Obsolete]` warnings for Piper declarations and .NET members.
 - **Tests:** `test "name" { … }` blocks with `Assert` and `AssertEqual`, run by `piper test`.

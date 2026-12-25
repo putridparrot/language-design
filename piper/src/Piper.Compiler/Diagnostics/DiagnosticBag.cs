@@ -331,6 +331,9 @@ public sealed class DiagnosticBag : IEnumerable<Diagnostic>
     public void ReportRangeOutsideFor(TextSpan span) =>
         Error("PIP0216", span, "Ranges can only be used in 'for' loops, and to slice, as in 'xs[1..3]'.");
 
+    public void ReportSpreadWithTwoDots(TextSpan span, string example) =>
+        Error("PIP0116", span, $"Piper spreads with '...', as in '{example}'; '..' is a range.");
+
     public void ReportFromEndOutsideIndex(TextSpan span) =>
         Error("PIP0373", span, "'^' counts from the end of what's indexed, so it's only used in '[…]', as in 'xs[^1]' for the last element.");
 
