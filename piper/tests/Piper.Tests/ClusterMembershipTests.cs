@@ -120,6 +120,10 @@ public class ClusterMembershipTests
             }
             """)));
 
+    /// <summary>
+    /// The leases are long, so a busy machine that holds up their renewal can't let one run out, and b's goes because it
+    /// left. The nodes notice each other going by their pings, not the leases.
+    /// </summary>
     [Fact]
     public void Nodes_find_each_other_through_the_database_with_no_seeds() => WithDatabase(connection =>
         Assert.Equal("True\nTrue\nTrue\n2\nTrue\n", Run($$"""
@@ -142,7 +146,7 @@ public class ClusterMembershipTests
             // Each node as its own process would: its own membership, on the shared database.
             async fn Join(options: DbContextOptions) => Task<ActorSystem> {
                 let node = await PiperNode.StartInMemoryAsync();
-                let membership = await DatabaseClusterMembership.OpenAsync(options, TimeSpan.FromSeconds(1));
+                let membership = await DatabaseClusterMembership.OpenAsync(options, TimeSpan.FromMinutes(5));
                 await Cluster.JoinAsync(node, membership, "shop", ClusterOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)));
                 node
             }
