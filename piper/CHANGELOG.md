@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A spread or list pattern written with C#'s `..` (`[0, ..xs]`, `{ ..p, y: 5 }`, `[first, ..rest]`) is one error saying
+  Piper writes `...` (PIP0116), with a quick fix in the editor; before, it was an error about ranges, or several.
+
 ## 0.1.3
 
 What an existing program may notice:

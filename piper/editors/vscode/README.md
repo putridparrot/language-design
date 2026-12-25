@@ -20,6 +20,7 @@ Support for [Piper](https://piper-lang.org) `.piper` files. Piper is an experime
   - a quick fix that adds a match's missing arms
   - a quick fix that adds the `using` a name needs (a .NET type or extension method, or a declaration in another of the
     program's namespaces)
+  - a quick fix that writes a spread's `...` where it's C#'s `..`
   - an outline
   - in markup: completion of tags, attributes and a typed form's field names; hover on HTML's elements and
     attributes; and closing tags as you type a start tag's `>` (the `piper.autoClosingTags` setting turns it off)
