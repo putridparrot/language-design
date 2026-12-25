@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.5
 
 - Fixed: in a simulation, `SimulatedCluster.SettleAsync` (and `CalmAsync`, which uses it) could say a cluster had settled
   just after the network healed, when a node was about to take another to be down, so an ask straight after could fail

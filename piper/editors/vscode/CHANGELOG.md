@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.5
+
+No changes; released with Piper 0.1.5.
+
 ## 0.1.4
 
 - A quick fix for a spread written with two dots (`[0, ..xs]`): it changes them to Piper's `...`. It comes from the language
