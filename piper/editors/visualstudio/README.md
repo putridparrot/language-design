@@ -23,7 +23,7 @@ The extension needs the Piper compiler, which comes as a .NET tool. With the
 dotnet tool install -g PiperLang
 ```
 
-Then download `Piper.VisualStudio.vsix` from the newest Piper release after 0.1.3 on the
+Then download `Piper.VisualStudio.vsix` from the newest Piper release on the
 [releases page](https://github.com/putridparrot/language-design/releases), or build it (below), close Visual Studio, and
 open the file to install it. If errors show in `.piper` files but keywords and comments have no colours, Visual Studio
 hasn't read the grammar's registration yet: close it, run `devenv /updateconfiguration` in a Developer PowerShell, and
