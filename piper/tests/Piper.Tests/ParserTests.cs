@@ -599,6 +599,26 @@ public class ParserTests
         Assert.Equal("PIP0112", Assert.Single(diagnostics).Code);
     }
 
+    /// <summary>C#'s `..` for a spread is one error, saying to write `...`, and the code is read as if it had been.</summary>
+    [Theory]
+    [InlineData("fn f() { let ys = [0, ..xs, 4]; }")]
+    [InlineData("fn f() { let ys = [..xs[1..3]]; }")]
+    [InlineData("fn f() { let q = { ..p, y: 5 }; }")]
+    [InlineData("fn f() { let g = l => { ..l, a.b: 1 }; }")]
+    [InlineData("fn f() { let n = match xs { [a, ..rest] => a, _ => 0 }; }")]
+    [InlineData("fn f() { let n = match xs { [_, .., b] => b, _ => 0 }; }")]
+    [InlineData("fn f() { let n = match xs { [..] => 1 }; }")]
+    [InlineData("fn f() { let [a, ..rest] = xs else { return; }; }")]
+    public void A_spread_with_two_dots_is_one_error(string text)
+    {
+        Parse(text, out var diagnostics);
+        var error = Assert.Single(diagnostics);
+        Assert.Equal("PIP0116", error.Code);
+        Assert.Contains("'...'", error.Message);
+        Assert.Equal(new TextSpan(text.IndexOf("..", StringComparison.Ordinal), 2), error.Span);
+        ParseClean(text.Insert(error.Span.Start, "."));
+    }
+
     [Fact]
     public void Collection_literals_can_have_key_value_entries()
     {

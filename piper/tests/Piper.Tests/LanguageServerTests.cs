@@ -1013,6 +1013,45 @@ public sealed class LanguageServerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_quick_fix_writes_a_spreads_three_dots()
+    {
+        var text = """
+            record P(x: int, y: int);
+
+            fn f(p: P, xs: List<int>) => int {
+                let q = { ..p, y: 5 };
+                match [q.y, ..xs] { [a, ..rest] => a + rest.Count, _ => 0 }
+            }
+            """.ReplaceLineEndings("\n");
+        text = "using System.Collections.Generic;\n\n" + text;
+        var uri = await OpenAsync(text);
+        var diagnostics = _notifications[^1]["params"]!["diagnostics"]!.AsArray();
+        Assert.Equal(["PIP0116", "PIP0116", "PIP0116"], diagnostics.Select(d => d!["code"]!.GetValue<string>()));
+
+        var request = WholeDocument(uri, text);
+        request["context"] = new JsonObject { ["diagnostics"] = diagnostics.DeepClone() };
+        var actions = (JsonArray)(await _server.HandleAsync("textDocument/codeAction", request))!;
+
+        // One for each, fixing its own error.
+        Assert.Equal(3, actions.Count);
+        Assert.All(actions, a => Assert.Equal("Change '..' to '...'", a!["title"]!.GetValue<string>()));
+        Assert.All(actions, a => Assert.Single(a!["diagnostics"]!.AsArray()));
+        var source = new Piper.Text.SourceText(text);
+        int Offset(JsonNode position) => source.GetPosition(position["line"]!.GetValue<int>(), position["character"]!.GetValue<int>());
+        var fixedText = text;
+        foreach (var edit in actions.Select(a => Assert.Single(a!["edit"]!["changes"]![uri]!.AsArray())!).OrderByDescending(e => Offset(e["range"]!["start"]!)))
+            fixedText = fixedText[..Offset(edit["range"]!["start"]!)] + edit["newText"]!.GetValue<string>() + fixedText[Offset(edit["range"]!["end"]!)..];
+        Assert.Equal(text.Replace("..", "..."), fixedText);
+
+        await _server.HandleAsync("textDocument/didChange", new JsonObject
+        {
+            ["textDocument"] = new JsonObject { ["uri"] = uri, ["version"] = 2 },
+            ["contentChanges"] = new JsonArray(new JsonObject { ["text"] = fixedText }),
+        });
+        Assert.Empty(_notifications[^1]["params"]!["diagnostics"]!.AsArray());
+    }
+
+    [Fact]
     public async Task No_using_is_offered_for_a_name_nothing_defines()
     {
         var text = "fn f() => int = Nonesuch.Count;";

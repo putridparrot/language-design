@@ -7,7 +7,7 @@ using Piper.Text;
 
 namespace Piper.LanguageServer;
 
-/// <summary>Quick fixes: adding the arms a match is missing, each throwing until it's written, and the usings a name needs.</summary>
+/// <summary>Quick fixes: adding the arms a match is missing, each throwing until it's written, the usings a name needs, and a spread's ....</summary>
 public static class CodeActions
 {
     private const string MissingArmBody = "throw System.NotImplementedException()";
@@ -37,6 +37,27 @@ public static class CodeActions
         }
         foreach (var action in AddUsings(analysis, source, range, diagnostics))
             actions.Add(action);
+        foreach (var diagnostic in analysis.Diagnostics.Where(d => d.Code == "PIP0116" && d.Source == source && d.Span.End >= range.Start && range.End >= d.Span.Start))
+        {
+            var dots = PiperLanguageServer.Range(source, diagnostic.Span);
+            var fixes = new JsonArray();
+            foreach (var lsp in diagnostics.OfType<JsonObject>().Where(d => d["code"]?.GetValue<string>() == diagnostic.Code && JsonNode.DeepEquals(d["range"], dots)))
+                fixes.Add(lsp.DeepClone());
+            actions.Add(new JsonObject
+            {
+                ["title"] = "Change '..' to '...'",
+                ["kind"] = "quickfix",
+                ["isPreferred"] = true,
+                ["diagnostics"] = fixes,
+                ["edit"] = new JsonObject
+                {
+                    ["changes"] = new JsonObject
+                    {
+                        [PiperLanguageServer.UriOf(source.FileName)] = new JsonArray(new JsonObject { ["range"] = dots, ["newText"] = "..." }),
+                    },
+                },
+            });
+        }
         return actions;
     }
 
