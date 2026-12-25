@@ -124,6 +124,8 @@ public class BinderTests
     [InlineData("PIP0215", "fn f() => int { return; }")]
     [InlineData("PIP0216", "fn Main() { let r = 0..<3; }")]
     [InlineData("PIP0216", "fn Main() { let xs = [1, 2]; let r = xs[(1..2)]; }")]
+    [InlineData("PIP0216", "fn Main() { let r = [..3]; }")]
+    [InlineData("PIP0216", "fn Main() { let r = [1..3]; }")]
     [InlineData("PIP0373", "fn Main() { let i = ^1; }")]
     [InlineData("PIP0374", "fn Main() { let s = System.Collections.Generic.HashSet<int>(); let x = s[^1]; }")]
     [InlineData("PIP0375", "fn Main() { let x = 5[1..2]; }")]

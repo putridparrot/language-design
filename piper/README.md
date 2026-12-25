@@ -135,6 +135,7 @@ following, from the compiler's own parser and binder, so it works on incomplete 
 - semantic highlighting
 - a quick fix that adds missing match arms
 - a quick fix that adds the `using` a name needs
+- a quick fix that writes a spread's `...` where it's C#'s `..`
 - an outline
 
 [editors/vscode](editors/vscode) is a VS Code extension that starts it, adds syntax highlighting, and runs and debugs programs

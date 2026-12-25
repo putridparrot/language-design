@@ -1,7 +1,8 @@
-# Piper: the compiler's tests and the apps' on every push and pull request that touches piper/, on Linux and Windows;
-# and, for a tag such as piper-v0.2.0, the packages of that release (the PiperLang tool, PiperLang.Build,
-# PiperLang.Runtime and the VS Code extension) as the run's artifacts, published to nuget.org (by trusted publishing)
-# and the Marketplace once a reviewer approves the `release` environment.
+# Piper: the compiler's tests and the apps' on every push and pull request that touches piper/, on Linux and Windows,
+# and a build of the Visual Studio extension; and, for a tag such as piper-v0.2.0, the packages of that release (the
+# PiperLang tool, PiperLang.Build, PiperLang.Runtime and the VS Code extension) as the run's artifacts, published to
+# nuget.org (by trusted publishing) and the Marketplace once a reviewer approves the `release` environment. The Visual
+# Studio extension is then attached to the tag's GitHub release.
 name: piper
 
 on:
@@ -61,6 +62,37 @@ jobs:
             dotnet src/Piper.Cli/bin/Release/net10.0/piper.dll test "apps/$app"
             echo "::endgroup::"
           done
+
+  # Built by Visual Studio's MSBuild, so apart from the tests, which use the .NET SDK's.
+  visual-studio:
+    name: Visual Studio extension
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build, as the tag's version for a release
+        working-directory: piper/editors/visualstudio
+        shell: pwsh
+        run: |
+          $options = @()
+          if ($env:GITHUB_REF -like 'refs/tags/piper-v*') {
+            # An extension's version is only numbers, so piper-v0.2.0-beta.1 is 0.2.0 here.
+            $version = ($env:GITHUB_REF_NAME -replace '^piper-v', '') -replace '-.*$', ''
+            $path = Join-Path $PWD 'source.extension.vsixmanifest'
+            $manifest = [xml](Get-Content $path -Raw)
+            $manifest.PackageManifest.Metadata.Identity.Version = $version
+            $manifest.Save($path)
+            $options += "-p:VersionPrefix=$version"
+          }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          & $msbuild -restore -p:Configuration=Release -v:minimal -nologo @options
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        with:
+          name: piper-visual-studio
+          path: piper/editors/visualstudio/bin/Release/net472/*.vsix
+          if-no-files-found: error
 
   pack:
     name: pack the release
@@ -149,3 +181,35 @@ jobs:
       - name: VS Code Marketplace (trusted publishing)
         shell: bash
         run: npx --yes @vscode/vsce@4 publish --packagePath *.vsix --oidc
+
+  # Runs once publishing was approved and worked. Apart from it, as only this job may write to the repository.
+  github-release:
+    name: attach the Visual Studio extension to the GitHub release
+    if: startsWith(github.ref, 'refs/tags/piper-v')
+    needs: [publish, visual-studio]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: .
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: piper-visual-studio
+          path: packages
+      - name: Create the release, if there isn't one, and attach the extension
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#piper-v}"
+          if ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            options=()
+            if [[ "$version" == *-* ]]; then options+=(--prerelease); fi
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "Piper $version" "${options[@]}" \
+              --notes "What changed: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/piper/CHANGELOG.md"
+          fi
+          gh release upload "$GITHUB_REF_NAME" packages/*.vsix --clobber
