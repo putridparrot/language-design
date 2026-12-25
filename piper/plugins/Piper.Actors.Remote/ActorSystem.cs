@@ -327,7 +327,9 @@ public sealed class ActorSystem : IAsyncDisposable
     /// </summary>
     internal void FailAsksTo(IReadOnlySet<string> down)
     {
-        foreach (var (id, pending) in _pending.OrderBy(p => p.Key))
+        // Copied by the dictionary itself, whole, as asks come and go meanwhile: LINQ sorts a dictionary by its count, then a
+        // copy, so one answered in between left a gap (a null ask), and one sent then an error.
+        foreach (var (id, pending) in _pending.ToArray().OrderBy(p => p.Key))
         {
             if (down.Contains(pending.Target.Address) && _pending.TryRemove(id, out _))
                 pending.Answer.TrySetException(new NodeDownException(pending.Target));

@@ -195,6 +195,59 @@ public class RemoteActorPluginTests
             run.Output.Replace("\r\n", "\n"));
     }
 
+    /// <summary>
+    /// A node is found down while others' asks are being sent and answered all the while: the ask waiting on it fails
+    /// then, not at its timeout, and the finder's heartbeat goes on (stopping the cluster would throw what ended it).
+    /// </summary>
+    [Fact]
+    public void An_ask_fails_as_its_node_is_found_down_however_busy_the_asker_is()
+    {
+        var result = Compile("""
+            using System;
+            using System.Linq;
+            using System.Threading.Tasks;
+            using Piper.Actors.Remote;
+
+            record Ask(wait: bool);
+
+            async fn Main() {
+                let release = TaskCompletionSource();
+                let cluster = await PiperCluster.StartAsync(3, node => {
+                    node.Spawn<Ask>("echo", async context => {
+                        if context.Message is ask: Ask && ask.wait { await release.Task; }
+                        context.Respond<int>(1);
+                    });
+                });
+                mut busy = true;
+                let asking = Enumerable.Range(0, 32).Select(async _ => {
+                    while busy {
+                        try {
+                            await cluster[0].RequestAsync<Ask, int>(ActorRef(cluster.Addresses[1], "echo"), Ask(false), TimeSpan.FromSeconds(5));
+                        } catch (_: TimeoutException) {
+                        }
+                    }
+                }).ToList();
+                let waiting = cluster[0].RequestAsync<Ask, int>(ActorRef(cluster.Addresses[2], "echo"), Ask(true), TimeSpan.FromSeconds(30));
+                await Task.Delay(200);
+                cluster.Isolate(2);
+                try {
+                    PrintLine(await waiting);
+                } catch (e: TimeoutException) {
+                    PrintLine(e.GetType().Name);
+                }
+                PrintLine(cluster[0].Cluster.Members.Count);
+                busy = false;
+                await Task.WhenAll(asking);
+                release.SetResult();
+                await cluster.StopAsync();
+            }
+            """);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        var run = Runner.Run(result.Files, references: result.References);
+        Assert.True(run.Success, string.Join("\n", run.Errors));
+        Assert.Equal("NodeDownException\n2\n", run.Output.Replace("\r\n", "\n"));
+    }
+
     /// <summary>A remote actor's own functions, shared by its handlers, as a local actor's are.</summary>
     [Fact]
     public void A_remote_actor_can_have_functions_its_handlers_share()
