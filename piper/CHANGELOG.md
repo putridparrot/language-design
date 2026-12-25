@@ -5,6 +5,9 @@
 - Fixed: a `PiperLang.Build` project that builds an executable can have its `Main` in Piper. It failed with CS0017, "more
   than one entry point". A project whose C# has top-level statements still starts from those, and one with a `Main` in
   both C# and Piper says which with `<StartupObject>` (`PiperEntryPoint` for Piper's).
+- Fixed: in a cluster, a node busy sending asks could fail as it found another down, with "Object reference not set to an
+  instance of an object" or an `ArgumentException`. Asks waiting on the node that was down then took their whole timeout to
+  fail, the actors to be moved or restarted weren't, and the node could stop pinging the others.
 
 ## 0.1.5
 
