@@ -572,14 +572,19 @@ public class AspectsPluginTests
                 [Command]
                 async fn LoadAsync() => Task { await Task.Yield(); throw InvalidOperationException("not found"); }
 
-                fn OnCommandFailed(command: string, error: Exception) { PrintLine($"{command} failed: {error.Message}"); }
+                public let failed = TaskCompletionSource();
+
+                fn OnCommandFailed(command: string, error: Exception) {
+                    PrintLine($"{command} failed: {error.Message}");
+                    if command == "Load" { failed.SetResult(); }
+                }
             }
 
             async fn Main() {
                 let e = Editor();
                 e.SaveCommand.Execute(None);
                 e.LoadCommand.Execute(None);
-                await Task.Delay(200);
+                await e.failed.Task;
             }
             """);
         Assert.Equal("Save failed: disk full\nLoad failed: not found\n", output);
@@ -652,11 +657,11 @@ public class AspectsPluginTests
 
             [Timeout(50)]
             async fn Slow() => Task<int> {
-                await Task.Delay(2000);
+                await Task.Delay(60_000);
                 1
             }
 
-            [Timeout(1000)]
+            [Timeout(60_000)]
             async fn Quick() => Task<int> {
                 await Task.Yield();
                 2
@@ -664,7 +669,7 @@ public class AspectsPluginTests
 
             [Timeout(50)]
             async fn Nothing() => Task {
-                await Task.Delay(2000);
+                await Task.Delay(60_000);
             }
 
             async fn Main() {
@@ -882,7 +887,7 @@ public class AspectsPluginTests
 
             [Timeout(50ms)]
             async fn Slow() => Task<int> {
-                await Task.Delay(2s);
+                await Task.Delay(1min);
                 1
             }
 
@@ -920,14 +925,15 @@ public class AspectsPluginTests
 
     /// <summary>
     /// A circuit opens after its failures in a row, refusing calls at once (not calling the function) until it's been
-    /// open long enough; then one call tries, and a success closes it. A success before then resets the count.
+    /// open long enough; then one call tries, and a success closes it. A success before then resets the count. On a
+    /// simulation's clock, so a slow machine can't have the circuit's time run out between two calls.
     /// </summary>
     [Fact]
     public void A_circuit_breaker_refuses_calls_while_what_they_call_is_failing()
     {
         var output = Run("""
             using System;
-            using System.Threading;
+            using Piper.Runtime;
 
             class State { public static mut calls = 0; public static mut up = false; }
 
@@ -949,12 +955,14 @@ public class AspectsPluginTests
             }
 
             fn Main() {
-                PrintLine($"{Try()} {Try()} {Try()} calls={State.calls}");
-                Thread.Sleep(300);
-                PrintLine($"{Try()} {Try()} calls={State.calls}");
-                Thread.Sleep(300);
-                State.up = true;
-                PrintLine($"{Try()} {Try()} calls={State.calls}");
+                PiperSimulation.Run(1, async (sim: PiperSimulation) => {
+                    PrintLine($"{Try()} {Try()} {Try()} calls={State.calls}");
+                    await sim.Delay(300ms);
+                    PrintLine($"{Try()} {Try()} calls={State.calls}");
+                    await sim.Delay(300ms);
+                    State.up = true;
+                    PrintLine($"{Try()} {Try()} calls={State.calls}");
+                });
             }
             """);
         // Two failures open it; the third is refused without a call. After the wait one call tries, fails, and opens it

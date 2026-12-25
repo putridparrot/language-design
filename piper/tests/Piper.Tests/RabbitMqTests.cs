@@ -175,7 +175,13 @@ public class RabbitMqTests(RabbitMqBroker broker, ITestOutputHelper output)
                 await Until(log, 3);
                 await Task.Delay(300);
                 PrintLine(string.Join("\n", log.lines.Order()));
-                let dead = await transport.TakeDeadLettersAsync(Subscription("orders-$unique", DestinationKind.Queue, "Orders"));
+                // The reject isn't logged, so it's waited for here.
+                mut dead = await transport.TakeDeadLettersAsync(Subscription("orders-$unique", DestinationKind.Queue, "Orders"));
+                let deadline = DateTime.UtcNow.AddSeconds(20);
+                while dead.Count == 0 && DateTime.UtcNow < deadline {
+                    await Task.Delay(50);
+                    dead = await transport.TakeDeadLettersAsync(Subscription("orders-$unique", DestinationKind.Queue, "Orders"));
+                }
                 PrintLine(string.Join(", ", dead.Select(d => $"{d.Envelope.Type} {d.Envelope.Body}: {d.Reason}")));
                 await transport.DisposeAsync();
             }

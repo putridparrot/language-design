@@ -42,12 +42,12 @@ public class ActorPluginTests
             using System.Threading.Tasks;
             actor Flaky {
                 mut calls = 0;
-                [Timeout(5s)] [Retry(2, 10ms)] on Get() => int {
+                [Timeout(1min)] [Retry(2, 10ms)] on Get() => int {
                     calls += 1;
                     if calls == 1 { throw System.ArgumentException("not yet"); }
                     calls
                 }
-                [Timeout(100ms)] on Slow() => int { await Task.Delay(1000); 1 }
+                [Timeout(100ms)] on Slow() => int { await Task.Delay(60_000); 1 }
             }
             async fn Main() {
                 let flaky = Flaky.Spawn();

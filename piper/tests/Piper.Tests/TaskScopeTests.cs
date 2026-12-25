@@ -27,6 +27,11 @@ public class TaskScopeTests
         using System.Threading;
         using System.Threading.Tasks;
 
+        /// Waits until a worker has done a round: one a busy machine hasn't started when it's cancelled does none.
+        async fn Going(rounds: ConcurrentBag<int>) {
+            while rounds.IsEmpty { await Task.Delay(5); }
+        }
+
         /// Loops until `stop` is cancelled, as a worker does, counting its rounds.
         async fn Worker(rounds: ConcurrentBag<int>, stop: CancellationToken) {
             while !stop.IsCancellationRequested {
@@ -70,7 +75,7 @@ public class TaskScopeTests
                 let rounds = ConcurrentBag<int>();
                 await TaskScope.Run { scope =>
                     scope.Start { stop => Worker(rounds, stop) }
-                    await Task.Delay(50);
+                    await Going(rounds);
                     scope.Cancel();
                 }
                 Assert(rounds.Count > 0);
@@ -79,11 +84,12 @@ public class TaskScopeTests
             async test "a scope given an outer token stops when it's cancelled" {
                 let rounds = ConcurrentBag<int>();
                 using let outer = CancellationTokenSource();
-                outer.CancelAfter(50);
                 await TaskScope.Run(outer.Token) { scope =>
                     for _ in 1..2 {
                         scope.Start { stop => Worker(rounds, stop) }
                     }
+                    await Going(rounds);
+                    outer.Cancel();
                 }
                 Assert(rounds.Count > 0);
             }

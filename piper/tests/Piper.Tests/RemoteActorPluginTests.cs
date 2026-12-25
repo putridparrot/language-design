@@ -387,9 +387,9 @@ public class RemoteActorPluginTests
                 }
                 [Retry(2)] on Never() => int { throw System.ArgumentException("never") }
                 [CircuitBreaker(2, 60s)] on Broken() => int { throw System.ArgumentException("broken") }
-                [Bulkhead(1)] on Hold() => int { await Task.Delay(300); 1 }
+                [Bulkhead(1)] on Hold() => int { await Task.Delay(2000); 1 }
             }
-            actor Slow { [Timeout(200ms)] on Get() => int { await Task.Delay(2000); 1 } }
+            actor Slow { [Timeout(200ms)] on Get() => int { await Task.Delay(5000); 1 } }
 
             async fn Try(ask: () => Task<int>) => Task<string> {
                 try {
@@ -426,10 +426,11 @@ public class RemoteActorPluginTests
             "InvalidOperationException: never\n" +
             "InvalidOperationException: broken\n" +
             "InvalidOperationException: broken\n" +
-            "CircuitOpenException: Flaky.Broken is failing, so it isn't being called for now; try again in 60 s.\n" +
+            "CircuitOpenException: Flaky.Broken is failing, so it isn't being called for now; try again in … s.\n" +
             "1, BulkheadFullException: Flaky.Hold is full: 1 running, the most it allows.\n" +
             "TimeoutException: Slow.Get took more than 200 ms.\n",
-            run.Output.Replace("\r\n", "\n"));
+            // However many of the 60 seconds are left by then.
+            System.Text.RegularExpressions.Regex.Replace(run.Output.Replace("\r\n", "\n"), @"try again in \d+ s", "try again in … s"));
     }
 
     [Fact]
@@ -525,8 +526,10 @@ public class RemoteActorPluginTests
             };
             actor Back {
                 on Where() => string { Trace() }
-                on Note(text: string) { }
+                on Note(text: string) { Noted.done.SetResult(); }
             }
+            /// Set as the tell is handled, which nothing else waits for.
+            class Noted { public static let done = TaskCompletionSource(); }
             actor Front(back: Back) {
                 on Where() => string { back.Note("seen"); $"{Trace()}|{await back.Where()}" }
             }
@@ -551,7 +554,7 @@ public class RemoteActorPluginTests
                 } catch (e: DeadLetterException) {
                     PrintLine("no such actor");
                 }
-                await System.Threading.Tasks.Task.Delay(200);
+                await Noted.done.Task;
                 await client.StopAsync();
                 await a.StopAsync();
                 await b.StopAsync();
@@ -629,8 +632,13 @@ public class RemoteActorPluginTests
                 let fuse = Fuse.Connect(client, host.Address, "fuse");
                 PrintLine(await fuse.Check(true));
                 try { await fuse.Check(false); } catch (e: System.InvalidOperationException) { PrintLine(e.Message); }
-                await Task.Delay(100);
-                try { await fuse.Check(true); } catch (e: DeadLetterException) { PrintLine("stopped"); }
+                // It stops just after it answers, so asks may still reach it for a moment.
+                mut stopped = false;
+                for _ in 0..<1000 {
+                    if stopped { break; }
+                    try { await fuse.Check(true); await Task.Delay(20); } catch (e: DeadLetterException) { stopped = true; }
+                }
+                PrintLine(if stopped { "stopped" } else { "still there" });
                 await client.StopAsync();
                 await host.StopAsync();
             }
@@ -828,16 +836,6 @@ public class RemoteActorPluginTests
             event Added(amount: int) { total += amount; }
             on Add(amount: int) => int { emit Added(amount); total }
         }
-
-        /// The nodes running `key`'s tally.
-        fn Where(cluster: PiperCluster, key: string) => List<int> =
-            [...Enumerable.Range(0, cluster.Nodes.Count).Where(i => cluster[i].Cluster.Hosted("Tally").Contains(key))];
-
-        /// A cluster of three, sharing one store of events, each hosting tallies.
-        async fn Start(store: IEventStore) => Task<PiperCluster> =
-            await PiperCluster.StartAsync(3, node => {
-                Tally.HostInCluster(node.Cluster, (n, name, key) => Tally.Spawn(n, name, store, key));
-            });
 
         """;
 
@@ -1099,14 +1097,18 @@ public class RemoteActorPluginTests
     /// <summary>
     /// A split network: both sides think they own an actor. The majority's copy starts from the events and carries on;
     /// the cut-off node's copy is behind, so the store refuses its events and it stops. Healed, the actor is back on its
-    /// owner, from everything that was saved.
+    /// owner, from everything that was saved. Simulated, so a slow machine can't have nodes seem down.
     /// </summary>
     [Fact]
     public void A_split_cluster_cant_write_an_actors_events_twice()
     {
         var result = Compile(Tallies + """
-            async fn Main() {
-                let cluster = await Start(MemoryEventStore());
+            async fn Split(sim: PiperSimulation) {
+                let store = MemoryEventStore();
+                let cluster = await SimulatedCluster.StartAsync(sim, 3, node => {
+                    Tally.HostInCluster(node.Cluster, (n, name, key) => Tally.Spawn(n, name, store, key));
+                }, NetworkFaults.None);
+                await cluster.SettleAsync();
                 let key = [...Enumerable.Range(0, 200).Select(i => $"key-{i}")].First(k => cluster[0].Cluster.OwnerOf($"Tally/{k}") == cluster.Addresses[2]);
                 PrintLine(await Tally.InCluster(cluster[0], key).Add(1));
 
@@ -1124,9 +1126,10 @@ public class RemoteActorPluginTests
                 await cluster.WaitForMembersAsync(0, 3);
                 await cluster.WaitForMembersAsync(2, 3);
                 PrintLine(await Tally.InCluster(cluster[2], key).Add(1));
-                PrintLine(Where(cluster, key).SequenceEqual([2]));
-                await cluster.StopAsync();
+                PrintLine(Enumerable.Range(0, 3).Where(i => cluster[i].Cluster.Hosted("Tally").Contains(key)).SequenceEqual([2]));
             }
+
+            fn Main() { PiperSimulation.Run(1, Split); }
             """);
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
         var run = Runner.Run(result.Files, references: result.References);

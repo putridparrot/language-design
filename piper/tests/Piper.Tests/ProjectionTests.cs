@@ -334,7 +334,7 @@ public class ProjectionTests
                 await tea.Receive(10);
                 await tea.Sell(3);
                 mut waited = 0;
-                while Levels(Open) != "tea 7" && waited < 250 {
+                while Levels(Open) != "tea 7" && waited < 1500 {
                     await Task.Delay(20);
                     waited += 1;
                 }
@@ -434,7 +434,7 @@ public class ProjectionTests
                     await tea.Receive(1);
                 }
                 mut waited = 0;
-                while Levels(Open) != "tea 20" && waited < 200 {
+                while Levels(Open) != "tea 20" && waited < 1200 {
                     await Task.Delay(25);
                     waited += 1;
                 }

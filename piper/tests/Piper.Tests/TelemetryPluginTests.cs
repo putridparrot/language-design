@@ -100,7 +100,7 @@ public class TelemetryPluginTests
                 await site.GetStringAsync("/probed-ready");
                 AssertEqual("orders", await site.GetStringAsync("/probed-orders"));
                 // A request's span ends just after its response is sent.
-                for _ in 0..<250 { if seen.paths.Count > 0 { break; } await Task.Delay(20); }
+                for _ in 0..<1500 { if seen.paths.Count > 0 { break; } await Task.Delay(20); }
                 AssertEqual("GET /probed-orders", string.Join(", ", seen.paths));
             }
             """, tests: true);

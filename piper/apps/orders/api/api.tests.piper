@@ -32,9 +32,9 @@ async fn Call(running: Running, method: string, path: string, json: string) => T
     ((int)response.StatusCode, await response.Content.ReadAsStringAsync())
 }
 
-/// Asks for the order until its workflow has finished (for up to ten seconds): its view.
+/// Asks for the order until its workflow has finished (for up to thirty seconds): its view.
 async fn Finished(running: Running, id: string) => Task<string> {
-    let deadline = DateTime.UtcNow.AddSeconds(10);
+    let deadline = DateTime.UtcNow.AddSeconds(30);
     mut body = "";
     while DateTime.UtcNow < deadline {
         body = (await Call(running, "GET", $"/api/orders/{id}", "")).Item2;

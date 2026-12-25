@@ -71,7 +71,7 @@ public class MessagingHostTests
                 Assert(host.Services.GetRequiredService<IMessageTransport>() is _: MemoryTransport);
                 await bus.Send(Ping(1));                     // straight to the transport
                 await bus.In(outbox).Send(Ping(2));           // through the outbox, sent by the relay
-                for attempt in 1..500 {
+                for attempt in 1..3000 {
                     if log.lines.Count >= 2 { break; }
                     await Task.Delay(10);
                 }

@@ -214,7 +214,7 @@ async test "a transition over HTTP reaches the webhook, through the outbox" {
     AssertEqual(200, started);
 
     // Saved with the change, then sent by the app's relay and posted by its consumer, in the background.
-    let deadline = DateTime.UtcNow.AddSeconds(10);
+    let deadline = DateTime.UtcNow.AddSeconds(30);
     while notifier.told.IsEmpty && DateTime.UtcNow < deadline {
         await Task.Delay(20);
     }

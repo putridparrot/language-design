@@ -187,7 +187,7 @@ public class OutboxTests
                 await using let relay = bus.Relay(DatabaseOutbox.Store(() => Open()), OutboxOptions() { Poll: TimeSpan.FromMilliseconds(20) });
 
                 await Place(bus, 7, 12m);
-                let deadline = DateTime.UtcNow.AddSeconds(10);
+                let deadline = DateTime.UtcNow.AddSeconds(30);
                 while log.lines.IsEmpty && DateTime.UtcNow < deadline {
                     await Task.Delay(20);
                 }

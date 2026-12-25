@@ -377,9 +377,9 @@ public class WebPluginTests
                     log.Add("started");
                 };
                 worker (log: Log) => log.Add("worker");
-                drain 3 seconds;
+                drain 6 seconds;                 // time for the requests below, however slow the machine
                 stopping (log: Log) => log.Stopping(clock.ElapsedMilliseconds);
-                shutdown 5 seconds;
+                shutdown 10 seconds;
             }
 
             fn Main() {}
@@ -400,7 +400,7 @@ public class WebPluginTests
                 gate.Open();
                 await PiperHost.WhenStarted(app.Services);
                 AssertEqual(HttpStatusCode.OK, (await http.GetAsync($"{url}/ready")).StatusCode);
-                for attempt in 1..100 {
+                for attempt in 1..3000 {
                     if log.Lines().Count >= 2 { break; }
                     await Task.Delay(10);
                 }
@@ -415,7 +415,7 @@ public class WebPluginTests
                 await stopped;
                 AssertEqual(["started", "worker", "stopping"], log.Lines());
                 // By the clock, not by what's logged after those requests, which a slow machine can take the whole drain over.
-                Assert(log.StoppingAt() >= 2_900L, $"stopping ran at {log.StoppingAt()} ms, not after the 3 second drain");
+                Assert(log.StoppingAt() >= 5_900L, $"stopping ran at {log.StoppingAt()} ms, not after the 6 second drain");
             }
             """", "main.piper")],
             new CompilationOptions(LineDirectives: true, IncludeTests: true) { Plugins = Web.Value.Plugins, References = Web.Value.References });
@@ -606,8 +606,9 @@ public class WebPluginTests
                 let log = Log();
                 let ticks = Ticks();
                 let site = await TestClient.Start(() => S(log, ticks));
-                for attempt in 1..200 {
-                    if ticks.count >= 4 { break; }
+                // The worker too: .NET starts each on the thread pool, so a busy machine can start this one last.
+                for attempt in 1..3000 {
+                    if ticks.count >= 4 && log.lines.Count >= 2 { break; }
                     await Task.Delay(10);
                 }
                 Assert(ticks.count >= 4, $"a failing run stops the next: {ticks.count}");
