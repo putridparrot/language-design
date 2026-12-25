@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.7
 
 - In a cluster, an unexpected error in a node's heartbeat is reported on stderr, and the heartbeat goes on. It used to end
   it, silently, so the node stopped pinging the others and finding them down.
