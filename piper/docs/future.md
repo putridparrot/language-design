@@ -1456,6 +1456,57 @@ More, around the services themselves:
   - the local provider following changes to the configuration without a restart;
   - flags read in the program listed by `piper doc --ops` with the configuration, so stale ones can be found.
 
+### Peer-to-peer networking: for discussion
+
+**Status:** an idea to discuss, neither designed nor agreed. The question is whether a plugin could make peer-to-peer
+programs simpler to write: ones whose nodes find each other and talk directly, with no server in the middle (sharing
+files or a clipboard between machines on a network, a multiplayer game, chat, devices, apps that work offline and sync).
+
+**What there is already.** Remote actors and clusters (Piper.Actors.Remote) are nodes talking directly, with typed
+messages, recorded shapes, `IActorTransport` to swap the network, and a simulated network to test on. But a cluster is
+one program's own nodes: they trust each other, know each other from a list or a shared database, and can all be
+reached. Peers are other people's machines, so what's missing is:
+
+- **Finding each other:** on a local network (multicast), from known peers, or through a rendezvous server.
+- **Identity and trust:** a peer is its public key, not its address; connections are encrypted, and the program says
+  which peers it accepts. A peer's messages are untrusted input, so `requires` is checked as they're read, and their
+  size and rate are limited.
+- **Reaching each other:** most machines are behind a router (NAT), which takes hole punching, or a relay when that
+  fails. This is the hard part, and it needs a server somewhere.
+- **Talking to many:** telling every peer (gossip), and agreeing on shared data without an owner (CRDTs).
+
+**What it might look like,** only to have something to argue with:
+
+```piper
+peer Chat {
+    message Said(from: string, text: string) requires text.Length <= 2000;
+
+    on Said(from, text) { Console.WriteLine($"{from}: {text}"); }
+    on joined(other) { Console.WriteLine($"{other.Id} is here"); }
+}
+
+await using let chat = await Chat.Join("friends");      // how peers are found: Peers:Provider
+await chat.Broadcast(Said("Ann", "hello"));
+```
+
+**What it would have to follow,** as the rest does: discovery and transport behind interfaces chosen by configuration,
+each with a local implementation (`memory`); .NET and our own code by default, with a library such as a libp2p port only
+as an opt-in provider; message shapes recorded and checked, as peers upgrade whenever they like; and simulated tests,
+where peers that vanish, or can't reach each other, matter most.
+
+**To discuss:**
+
+1. **Which programs is it for?** The local network only is small and useful alone; the internet brings NAT, relays and
+   someone to run them. Suggested: the local network first, with a small app to prove it.
+2. **A plugin of its own, or more of the remote actors plugin?** Peers could be actors with another way of being found
+   and trusted. That reuses the most, but `ask` and location transparency suit nodes that trust each other.
+3. **Which transport?** TCP with TLS works everywhere. QUIC suits this better (many streams, UDP for hole punching), but
+   .NET's needs Windows 11 or Server 2022, or libmsquic on Linux, so it could only be a choice.
+4. **How is trust given?** Accepting a key when first seen, a shared code to pair two machines, or an allow list. There
+   should be no default that trusts everyone.
+5. **Are gossip and CRDTs part of it?** Both are useful without it (gossip could also tell a cluster its members), so
+   they may belong in the runtime, or later.
+
 ### A messaging plugin
 
 Service buses and message queues, behind a transport trait the app chooses an implementation of (in-memory for tests;
