@@ -445,7 +445,7 @@ Reference the `Piper.Build` package and a project compiles its `.piper` files al
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="PiperLang.Build" Version="0.1.2" />
+  <PackageReference Include="PiperLang.Build" Version="0.1.3" />
 </ItemGroup>
 ```
 

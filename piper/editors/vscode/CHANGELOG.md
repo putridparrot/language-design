@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3
+
+- Highlighting for `by` in a stepped range (`for i in 0..<n by 2`), and for C#'s escapes `\u00e9` and `\U0001F600` in
+  strings and chars.
+
 ## 0.1.2
 
 - On the VS Code Marketplace, with an icon; the README says how to get the compiler from nuget.org.

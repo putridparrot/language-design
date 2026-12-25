@@ -14,7 +14,7 @@
       another number (as CI does for a piper-vx.y.z tag, in .github/workflows/piper.yml).
       Assembly versions stay at the release, so plugins built by one local pack load in the next.
     -->
-    <VersionPrefix>0.1.2</VersionPrefix>
+    <VersionPrefix>0.1.3</VersionPrefix>
     <PiperBuild>$([System.Math]::Floor($([MSBuild]::Divide($([MSBuild]::Subtract($([System.DateTime]::UtcNow.Ticks), 639028224000000000)), 600000000))))</PiperBuild>
     <Version Condition="'$(_IsPacking)' == 'true' and '$(PiperRelease)' != 'true'">$(VersionPrefix).$(PiperBuild)</Version>
     <AssemblyVersion>$(VersionPrefix).0</AssemblyVersion>
