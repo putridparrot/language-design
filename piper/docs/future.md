@@ -1028,8 +1028,8 @@ Server-side HTML belongs with [UI](#ui) (htmx over plain endpoints), not Razor.
   provider chosen by configuration (sqlite, sqlserver, postgres), scoped, and `db` a factory for the clauses after
   (apps/tracker uses it), and so are ~~migrations~~ (a database's shape recorded and checked as it builds, and
   `piper db migrate` writing reviewed SQL scripts from it; see [plugins](plugins.md#migrations-a-databases-shape-and-the-sql-that-changes-it)).
-  Still to come: [relationships between tables](#relationships-between-tables-a-design), designed below, and comparing an optional column with an
-  optional variable in a query.
+  So are ~~relationships between tables~~ (`foreign key`; see [its design](#relationships-between-tables-a-design)).
+  Still to come: comparing an optional column with an optional variable in a query.
 - ~~**Background work**~~ in a `server`, done: `hosted Mailer;` (`AddHostedService`), and `worker` handlers whose
   parameters are services, run for the app's life or `every` period (apps/auction's clock is one), and in a `host` too.
 - **Composition and testing:** a `services` block including another (a library's), and replacing a registration in a
@@ -1150,12 +1150,11 @@ deploy Stock {
 
 ### Relationships between tables: a design
 
-**Status:** agreed (see Decided, below), and steps 1 and 2 are built: `foreign key` on required and optional
-columns, its checks, shape and migrations, and class lists using it (see [plugins](plugins.md#foreign-keys)). Next:
-apps/tracker.
+**Status:** done: `foreign key` on required and optional columns, its checks, shape and migrations, and class lists
+using it (see [plugins](plugins.md#foreign-keys)), and apps/tracker uses it. What's left for later is listed below.
 
 **The problem.** A `database` declares keys and indexes, but not that one table's column refers to another's rows, so the
-database accepts an issue whose project doesn't exist. apps/tracker checks for the project itself before adding an
+database accepts an issue whose project doesn't exist. apps/tracker (before this) checks for the project itself before adding an
 issue, and another request can remove it between the check and the save. Nothing says what removing a project does to
 its issues.
 
@@ -1244,8 +1243,8 @@ It has two costs:
 2. ~~Optional columns, and `on delete set null`~~, done. Joins by an optional column needed work too: EF Core couldn't
    translate `Some(p.id)`, so Piper.Data rewrites `i.ownerId == Some(p.id)`, and a `Join` by them, to compare the values
    stored. A class's list can't be filled by one.
-3. apps/tracker uses it, with a migration for the databases it has. Its own check stays, for the "no such project"
-   answer; the constraint covers the moment between the check and the save.
+3. ~~apps/tracker uses it~~, done, with a migration for the databases it has (0002-foreign-keys). Its own check stays,
+   for the "no such project" answer; the constraint covers the moment between the check and the save.
 
 **Left for later:** `LeftJoin` and `GroupJoin` by an optional column; a refused save as a typed error, rather than a `DbUpdateException` whose cause differs by provider;
 and `unique` for an index, which `database` can't say today either.
