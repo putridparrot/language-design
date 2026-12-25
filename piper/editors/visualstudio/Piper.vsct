@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The commands (PiperPackage.cs), on the editor's right-click menu and the Extensions menu, while a .piper file is active. -->
+<CommandTable xmlns="http://schemas.microsoft.com/VisualStudio/2005-10-18/CommandTable">
+  <Extern href="stdidcmd.h" />
+  <Extern href="vsshlids.h" />
+  <Commands package="Package">
+    <Groups>
+      <Group guid="Commands" id="EditorGroup" priority="0x0050">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_CTXT_CODEWIN" />
+      </Group>
+      <Group guid="Commands" id="MenuGroup" priority="0x0050">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_MENU_EXTENSIONS" />
+      </Group>
+    </Groups>
+    <Buttons>
+      <Button guid="Commands" id="Run" priority="0x0100" type="Button">
+        <Parent guid="Commands" id="EditorGroup" />
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <CommandFlag>DefaultInvisible</CommandFlag>
+        <Strings>
+          <ButtonText>Run Piper Program</ButtonText>
+          <LocCanonicalName>Piper.Run</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="Commands" id="Test" priority="0x0101" type="Button">
+        <Parent guid="Commands" id="EditorGroup" />
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <CommandFlag>DefaultInvisible</CommandFlag>
+        <Strings>
+          <ButtonText>Run Piper Tests</ButtonText>
+          <LocCanonicalName>Piper.RunTests</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="Commands" id="Debug" priority="0x0102" type="Button">
+        <Parent guid="Commands" id="EditorGroup" />
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <CommandFlag>DefaultInvisible</CommandFlag>
+        <Strings>
+          <ButtonText>Debug Piper Program</ButtonText>
+          <LocCanonicalName>Piper.Debug</LocCanonicalName>
+        </Strings>
+      </Button>
+    </Buttons>
+  </Commands>
+  <CommandPlacements>
+    <CommandPlacement guid="Commands" id="Run" priority="0x0100">
+      <Parent guid="Commands" id="MenuGroup" />
+    </CommandPlacement>
+    <CommandPlacement guid="Commands" id="Test" priority="0x0101">
+      <Parent guid="Commands" id="MenuGroup" />
+    </CommandPlacement>
+    <CommandPlacement guid="Commands" id="Debug" priority="0x0102">
+      <Parent guid="Commands" id="MenuGroup" />
+    </CommandPlacement>
+  </CommandPlacements>
+  <VisibilityConstraints>
+    <VisibilityItem guid="Commands" id="Run" context="PiperFileActive" />
+    <VisibilityItem guid="Commands" id="Test" context="PiperFileActive" />
+    <VisibilityItem guid="Commands" id="Debug" context="PiperFileActive" />
+  </VisibilityConstraints>
+  <Symbols>
+    <GuidSymbol name="Package" value="{6f0a5b0e-3a55-4c39-9d0f-6f3b8b7b7c11}" />
+    <GuidSymbol name="PiperFileActive" value="{b1f3a1c5-7a0e-4f0b-8a43-0d5d3c1f7e22}" />
+    <GuidSymbol name="Commands" value="{d2c8e7a4-51b6-4d0a-9c1e-2b7f4a9e6d33}">
+      <IDSymbol name="EditorGroup" value="0x1000" />
+      <IDSymbol name="MenuGroup" value="0x1001" />
+      <IDSymbol name="Run" value="0x0100" />
+      <IDSymbol name="Test" value="0x0101" />
+      <IDSymbol name="Debug" value="0x0102" />
+    </GuidSymbol>
+  </Symbols>
+</CommandTable>
