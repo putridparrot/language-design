@@ -15,6 +15,16 @@ async fn TestDatabase() => Task<TrackerDb> {
     db
 }
 
+/// Whether the database itself refuses what's waiting to be saved.
+async fn IsRefused(db: TrackerDb) => Task<bool> {
+    try {
+        await db.SaveChangesAsync();
+        return false;
+    } catch (e: DbUpdateException) {
+        return true;
+    }
+}
+
 async test "issues are numbered and stored" {
     using let db = await TestDatabase();
     let first = await AddIssue(db, ProjectId(1), NewIssue("Crash on save", "", Priority.High), Noon());
@@ -35,6 +45,37 @@ async test "an issue for a missing project is refused" {
     using let db = await TestDatabase();
     let result = await AddIssue(db, ProjectId(99), NewIssue("Lost", "", Priority.Low), Noon());
     Assert(result is Err(IssueError.NoProject(ProjectId(99))));
+}
+
+// What AddIssue's and AddComment's checks can't see: the project or issue removed between the check and the save.
+async test "the database refuses an issue with no project, and a comment with no issue" {
+    using let db = await TestDatabase();
+    db.Issues.Add(Create(IssueId(0), ProjectId(99), NewIssue("Lost", "", Priority.Low), Noon()));
+    Assert(await IsRefused(db));
+    db.ChangeTracker.Clear();
+    db.Comments.Add(Comment(CommentId(0), IssueId(99), "ada", "?", Noon()));
+    Assert(await IsRefused(db));
+}
+
+async test "a project with issues can't be removed" {
+    using let db = await TestDatabase();
+    let _ = await AddIssue(db, ProjectId(1), NewIssue("Crash on save", "", Priority.High), Noon());
+    db.ChangeTracker.Clear();
+    db.Projects.Remove(await db.Projects.SingleAsync());
+    Assert(await IsRefused(db));
+}
+
+async test "removing an issue removes its comments, and no others" {
+    using let db = await TestDatabase();
+    for title in ["Crash on save", "Typo"] {
+        let _ = await AddIssue(db, ProjectId(1), NewIssue(title, "", Priority.Normal), Noon());
+    }
+    let _ = await AddComment(db, IssueId(1), "ada", "Seen it too", Noon());
+    let _ = await AddComment(db, IssueId(2), "alan", "In the footer", Noon());
+    db.ChangeTracker.Clear();
+    db.Issues.Remove(await db.Issues.SingleAsync(i => i.id == IssueId(1)));
+    await db.SaveChangesAsync();
+    AssertEqual(["alan"], await db.Comments.Select(c => c.author).ToListAsync());
 }
 
 async test "a transition is saved" {

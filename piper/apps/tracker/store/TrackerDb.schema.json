@@ -88,7 +88,13 @@
           "projectId",
           "status"
         ]
-      ]
+      ],
+      "foreignKeys": {
+        "projectId": {
+          "references": "Projects",
+          "onDelete": "refuse"
+        }
+      }
     },
     "Comments": {
       "entity": "Comment",
@@ -124,7 +130,13 @@
         [
           "issueId"
         ]
-      ]
+      ],
+      "foreignKeys": {
+        "issueId": {
+          "references": "Issues",
+          "onDelete": "cascade"
+        }
+      }
     }
   },
   "piper": [

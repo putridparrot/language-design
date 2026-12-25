@@ -35,9 +35,14 @@ starts, by its migrations (store/TrackerDb.migrations, made the first time). To 
 delete those three files. The tests use databases of their own, so they never touch it.
 
 **Changing what it stores:** change the types (an `Issue`'s fields), build, and `piper db migrate apps/tracker` writes
-the SQL that changes the database, `store/TrackerDb.migrations/sqlite/0002-….sql`, for you to review and check in. A
+the SQL that changes the database, `store/TrackerDb.migrations/sqlite/0003-….sql`, for you to review and check in. A
 change that would break the release already running, such as a new required field, is an error as it builds (see
 [migrations](../../docs/plugins.md#migrations-a-databases-shape-and-the-sql-that-changes-it)).
+
+**What refers to what** is in the database too: an issue to its project, and a comment to its issue (`foreign key` in
+store/store.piper). A project with issues can't be removed, and removing an issue removes its comments. The migration
+that adds this, 0002-foreign-keys, stops the tracker starting if a row already refers to one that isn't there, and
+changes nothing: the message names the table, so put the rows right and start it again.
 
 **Admin commands** work on the database directly, with the API running or not:
 
