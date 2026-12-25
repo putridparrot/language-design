@@ -83,11 +83,12 @@ public sealed class McpTools
             new("reference", "Look up Piper",
                 "Piper's own reference, for its syntax, types and plugins: a topic's section, the topics that mention some words, or with neither, the list of topics.",
                 [
-                    new("topic", "string", "A topic's name, or part of it: 'Pattern matching', 'Result', 'endpoints'."),
+                    new("topic", "string", "A topic's name, or part of it, or a plugin's as piper.json has it: 'Pattern matching', 'Result', 'endpoints', 'remote-actors'."),
                     new("search", "string", "Words to find in the text, exactly as they're written."),
+                    program with { Description = "The program it's for, as 'diagnostics' takes it: where plugins share a word, such as 'actor', the topic is its plugin's." },
                 ], (arguments, _) => Task.FromResult(LookUp(arguments))),
             new("test", "Run tests",
-                "Run a program's test blocks, and say which failed and why. This runs the program's code, and as 'piper test' does, records new api shapes and saves a property or simulated test's failing case beside the program.",
+                "Run a program's test blocks, and say which failed and why. This runs the program's code, and as 'piper test' does, records new shapes and compatible changes to them (the answer's 'recorded' lists them) and saves a property or simulated test's failing case beside the program.",
                 [
                     program,
                     new("filter", "string", "Only the tests whose name contains this."),
@@ -96,8 +97,8 @@ public sealed class McpTools
                     new("timeout", "integer", $"Seconds before the run is stopped ({DefaultTimeout} if left out, at most {LongestTimeout})."),
                 ], LockedAsync(TestAsync)) { ReadOnly = false },
             new("check_shapes", "Check for breaking changes",
-                "Compare the shapes the program records (APIs, messages, workflows, databases) with those on disk, or at a git tag or commit, saying what changed and what would break.",
-                [program, new("since", "string", "The git tag, branch or commit to compare with; the shapes on disk if left out.")], LockedAsync(CheckShapesAsync)) { ReadOnly = false },
+                "Compare the shapes the program records (APIs, messages, workflows, databases) with those on disk, or at a git tag or commit, saying what changed and what would break. Those on disk have what 'test' last recorded, so after running tests give 'since'.",
+                [program, new("since", "string", "The git tag, branch or commit to compare with, such as 'HEAD'; the shapes on disk if left out.")], LockedAsync(CheckShapesAsync)) { ReadOnly = false },
         ];
     }
 
@@ -370,12 +371,17 @@ public sealed class McpTools
     private static string? Container(AnalysisResult analysis, SymbolOccurrence declaration) =>
         Enclosing(analysis, declaration.File, declaration.Span.Start) is { } outer && outer.Top.Name.Span != declaration.Span && !outer.Top.Name.IsMissing ? outer.Top.Name.Text : null;
 
-    /// <summary>The top-level declaration around a position, the method in it if there's one, and what to call them.</summary>
+    /// <summary>
+    /// The top-level declaration around a position, the method in it if there's one, and what to call them: names the
+    /// file has. A plugin's construct is several declarations in one place (an `actor Product` is a `Product`, and a
+    /// `ProductEvent` nobody wrote), of which the one written is meant.
+    /// </summary>
     private static (DeclarationSyntax Top, string Name, TextSpan Span)? Enclosing(AnalysisResult analysis, SourceText source, int position)
     {
         bool Around(TextSpan span) => span.Start <= position && position < span.End;
+        bool IsNamed(Token name) => name.Span.End <= source.Length && source.ToString(name.Span) == name.Text;
         var unit = analysis.Units.FirstOrDefault(u => u.Source == source);
-        if (unit?.Declarations.Where(d => Around(d.Span)).MinBy(d => d.Span.Length) is not { } top)
+        if (unit?.Declarations.Where(d => Around(d.Span) && (d is TestDeclarationSyntax || IsNamed(d.Name))).MinBy(d => d.Span.Length) is not { } top)
             return null;
         if (top is TestDeclarationSyntax test)
             return (top, $"test \"{test.TestName}\"", top.Span);
@@ -386,7 +392,7 @@ public sealed class McpTools
             TraitDeclarationSyntax trait => trait.Methods,
             _ => [],
         };
-        return methods.Where(m => Around(m.Span)).MinBy(m => m.Span.Length) is { } method
+        return methods.Where(m => Around(m.Span) && IsNamed(m.Constructor?.ClassName ?? m.Name)).MinBy(m => m.Span.Length) is { } method
             ? (top, $"{top.Name.Text}.{method.Constructor?.ClassName.Text ?? method.Name.Text}", method.Span)
             : (top, top.Name.Text, top.Span);
     }
@@ -584,13 +590,29 @@ public sealed class McpTools
         $"{why}:\n" + string.Join('\n', diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Take(20).Select(d =>
             d.Source is { } source ? $"{Shown(source.FileName)}({source.GetLineColumn(d.Span.Start).Line},{source.GetLineColumn(d.Span.Start).Column}): {d.Code}: {d.Message}" : $"{d.Code}: {d.Message}"));
 
-    private static string LookUp(McpArguments arguments) => (arguments.Text("topic"), arguments.Text("search")) switch
+    private string LookUp(McpArguments arguments) => (arguments.Text("topic"), arguments.Text("search")) switch
     {
         ({ Length: > 0 }, { Length: > 0 }) => throw new ToolException("Give 'topic' or 'search', not both."),
-        ({ Length: > 0 } topic, _) => Reference.Section(topic),
+        ({ Length: > 0 } topic, _) => Reference.Section(topic, PluginsOf(arguments)),
         (_, { Length: > 0 } search) => Reference.Search(search) ?? $"Nothing mentions '{search}'.",
         _ => Reference.Contents(),
     };
+
+    /// <summary>The plugins the program asked about lists in its piper.json; none if the server's own folder, for want of a 'path', isn't one.</summary>
+    private IReadOnlyCollection<string> PluginsOf(McpArguments arguments)
+    {
+        Target target;
+        try
+        {
+            target = Program(arguments);
+        }
+        catch (ToolException) when (arguments.Text("path") is null)
+        {
+            return [];
+        }
+        var project = target.Root is null ? null : Path.Combine(target.Root, PiperProject.FileName);
+        return project is not null && File.Exists(project) && PiperProject.Load(project).Project is { } loaded ? loaded.Plugins : [];
+    }
 
     // Running
 
@@ -663,7 +685,10 @@ public sealed class McpTools
         // The shapes are listed on its output whether or not any breaks; without them, something stopped it.
         if (output.Length == 0)
             throw new ToolException("The shapes couldn't be compared:\n" + error.Trim());
-        return $"{(exitCode == 0 ? "Nothing breaking." : "BREAKING changes.")}\n\n{Both(output, error)}";
+        var disk = arguments.Text("since") is { Length: > 0 } ? ""
+            : "\n\nCompared with the shapes on disk, which building, running or testing the program brings up to date with compatible changes. " +
+              "To see all that changed since a version, give it as 'since', such as 'HEAD'.";
+        return $"{(exitCode == 0 ? "Nothing breaking." : "BREAKING changes.")}\n\n{Both(output, error)}{disk}";
     }
 
     private static string Both(string output, string error) => string.Join('\n', new[] { error.Trim(), output.Trim() }.Where(t => t.Length > 0));

@@ -31,7 +31,8 @@ const string Usage = """
                                            Property and simulated tests' failures are saved in piper.failures.json
                                            (beside piper.json, or <file>.failures.json), and tried first every run;
                                            commit it. --prune removes the cases no test can replay any more.
-                                           --results also writes each test's result to <file>, as JSON
+                                           --results also writes each test's result to <file>, as JSON,
+                                           with what changed in the shapes it recorded
       piper fmt   <inputs...> [--check]    Lay out .piper files as Piper is written (indentation and blank lines),
                                            rewriting those that change; --check only lists them, failing if any would
       piper new   <folder> [--template <name>]
@@ -308,7 +309,7 @@ switch (command)
     {
         if (result.TestCount == 0)
         {
-            WriteResults(resultsFile, new TestRunResult([], []));
+            WriteResults(resultsFile, new TestRunResult([], []), result.Shapes);
             Console.WriteLine("No tests found; write them as test \"name\" { … } blocks.");
             return 0;
         }
@@ -342,7 +343,7 @@ switch (command)
         foreach (var error in tests.Errors)
             Console.Error.WriteLine(error);
         if (tests.Errors.IsEmpty)
-            WriteResults(resultsFile, tests);
+            WriteResults(resultsFile, tests, result.Shapes);
         foreach (var test in tests.Results)
         {
             Console.WriteLine($"{(test.Passed ? "PASS" : "FAIL")} {test.Name}");
@@ -418,8 +419,9 @@ switch (command)
 }
 
 // `piper test app --results results.json`: each test's result, for a program to read, as what the tests print is mixed
-// with what `piper test` does.
-static void WriteResults(string? path, TestRunResult tests)
+// with what `piper test` does. And the shapes it recorded, as they'd otherwise go unnoticed: the program is compared with
+// them from now on.
+static void WriteResults(string? path, TestRunResult tests, IEnumerable<ShapeComparison> recorded)
 {
     if (path is null)
         return;
@@ -435,6 +437,19 @@ static void WriteResults(string? path, TestRunResult tests)
             return test;
         })]),
     };
+    var shapes = new System.Text.Json.Nodes.JsonArray();
+    // One only laid out differently has no changes.
+    foreach (var shape in recorded.Where(s => s.Before is null || s.Changes.Length > 0))
+    {
+        var item = new System.Text.Json.Nodes.JsonObject { ["file"] = Path.GetRelativePath(Directory.GetCurrentDirectory(), shape.Path).Replace('\\', '/') };
+        if (shape.Before is null)
+            item["new"] = true;
+        else
+            item["changes"] = new System.Text.Json.Nodes.JsonArray([.. shape.Changes.Select(c => $"{c.Kind.ToString().ToLowerInvariant()}: {c.Path}")]);
+        shapes.Add(item);
+    }
+    if (shapes.Count > 0)
+        results["recorded"] = shapes;
     File.WriteAllText(path, results.ToJsonString(new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
 }
 

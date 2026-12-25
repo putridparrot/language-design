@@ -29,7 +29,8 @@ public sealed record CompilationResult(ImmutableArray<SourceText> Sources, Immut
 
     /// <summary>
     /// With <see cref="WireShapeMode.Compare"/>, each recorded shape the program describes (an api's, a database's),
-    /// compared with the one recorded earlier, in the order the plugins described them.
+    /// compared with the one recorded earlier, in the order the plugins described them. When shapes are recorded, only
+    /// those written, compared with what they replaced.
     /// </summary>
     public ImmutableArray<ShapeComparison> Shapes { get; init; } = [];
 

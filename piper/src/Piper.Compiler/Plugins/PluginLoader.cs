@@ -46,7 +46,7 @@ public static class PluginLoader
             string path;
             if (IsBundledName(relative))
             {
-                if ((Bundled(relative) ?? AddedPlugins.Find(relative)) is not { } bundled)
+                if ((BundledAssembly(relative) ?? AddedPlugins.Find(relative)) is not { } bundled)
                 {
                     var names = BundledNames;
                     var added = AddedPlugins.Names;
@@ -103,8 +103,8 @@ public static class PluginLoader
     internal static bool IsBundledName(string entry) =>
         entry.Length > 0 && entry.IndexOfAny(['/', '\\', '.']) < 0;
 
-    /// <summary>The assembly of the bundled plugin <paramref name="name"/>: the Piper.Plugins one in its folder.</summary>
-    private static string? Bundled(string name)
+    /// <summary>The assembly of the bundled plugin <paramref name="name"/>: the Piper.Plugins one in its folder; null if there's none.</summary>
+    public static string? BundledAssembly(string name)
     {
         var folder = Path.Combine(BundledDirectory, name);
         return Directory.Exists(folder) && Directory.GetFiles(folder, "Piper.Plugins.*.dll") is [var assembly] ? assembly : null;
