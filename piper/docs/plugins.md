@@ -1584,7 +1584,7 @@ let big = await shop.Orders.Where(o => o.total > 100m).OrderBy(o => o.placed).To
   - A record is read, added and removed whole. To change one, `Update` a copy.
 - **[Foreign keys](#foreign-keys)** say which table's rows a column refers to, for the database to keep.
 - **Optional fields** are nullable columns, None being NULL, and a query compares one with `== None` (SQL's
-  `IS NULL`), `!= None` or `== Some(value)`. It can't compare one with an optional variable, as EF Core reads only
+  `IS NULL`), `!= None` or `== Some(value)`, whose value can be another row's (`i.ownerId == Some(p.id)`). It can't compare one with an optional variable, as EF Core reads only
   the variable's container. That's an error when the query runs, saying to choose the query by the variable instead.
 - **[Newtypes](language.md#newtypes)** are stored as their values: an `IssueId` (`newtype IssueId = int;`) column is
   an int column, and an optional one is nullable. A key that's a newtype of `int` or `long` is numbered by the
@@ -1637,8 +1637,13 @@ database TrackerDb {
 }
 ```
 
-- **Removing a row others refer to** is refused, or with `on delete cascade` removes them too. EF Core's own default is to
-  cascade; here it has to be written.
+- **Removing a row others refer to** is refused. With `on delete cascade` it removes them too, and with
+  `on delete set null` it clears their column, which must be optional. EF Core's own default is to cascade; here it has
+  to be written.
+- **An optional column** (`parentId: IssueId?`) refers to nothing while it's None. EF Core doesn't know of the
+  relationship then, so save a row before saving one that refers to it: added in one `SaveChangesAsync`, they may be
+  sent in the wrong order, and refused. The same goes for removing them. A row already loaded doesn't show that
+  `set null` cleared it until it's read again.
 - **A refused change** is a `DbUpdateException` from `SaveChangesAsync`, and none of that save is kept. Removing a row
   while EF Core is tracking ones that refer to it is an `InvalidOperationException` instead, before the database is asked.
 - **Several columns** go in parentheses, in the order of the other table's key:
@@ -1650,11 +1655,13 @@ database TrackerDb {
   [projection](#projections-the-read-side) writes can't be in a foreign key: events of different actors are applied in
   no promised order, so a row can be there before the one it refers to.
 - **Related rows:** a record doesn't hold them. Join the tables in a query:
-  `db.Issues.Join(db.Projects, i => i.projectId, p => p.id, (i, p) => i.title + " in " + p.name)`. A class can have a list
+  `db.Issues.Join(db.Projects, i => i.projectId, p => p.id, (i, p) => i.title + " in " + p.name)`. By an
+  optional column, the other key is in `Some`: `db.Issues.Join(db.People, i => i.ownerId, p => Some(p.id), …)`, which
+  leaves out issues with no owner. `GroupJoin` and `LeftJoin` can't be by an optional column yet. A class can have a list
   of them, which the foreign key fills when a query asks: `public let issues: List<Issue> = [];` with
   `db.Projects.Include(p => p.issues)`. Without `Include` it's empty, as if there were none. A list no foreign key is
-  declared for is a warning: EF Core makes a cascading one of its own, which migrations leave out.
-- **Not yet:** an optional column (`parentId: IssueId?`), and `on delete set null`, which needs one.
+  declared for is a warning: EF Core makes a cascading one of its own, which migrations leave out. So is a list by a
+  foreign key with an optional column, which EF Core can't fill: query the other table instead.
 
 #### Migrations: a database's shape, and the SQL that changes it
 
@@ -1670,8 +1677,8 @@ would break the release still running beside the new one is an error where the t
 | a column or table removed or renamed, or its stored type changed | **breaking**: the old release still reads and writes it |
 | a column made required | **breaking**: the old release leaves it empty |
 | a column made optional | compatible |
-| a foreign key on a new table, or one removed | compatible |
-| a foreign key added to a table already there | **breaking**: the old release may save rows it refuses, or remove ones referred to |
+| a foreign key on a new table or a new optional column, or one removed | compatible |
+| a foreign key added to a column already there | **breaking**: the old release may save rows it refuses, or remove ones referred to |
 | a foreign key's table or `on delete` changed | **breaking**: the old release expects what it did before |
 
 The usual way through is expand, then contract. Add the new column as an Option, and have the release write it. Once

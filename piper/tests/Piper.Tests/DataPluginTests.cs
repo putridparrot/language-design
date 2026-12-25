@@ -419,11 +419,12 @@ public class DataPluginTests
     [InlineData("foreign key ownerId references Peeple", "Peeple", "Shop has no table 'Peeple'.")]
     [InlineData("foreign key owner references People", "owner ", "'Item' has no field 'owner'")]
     [InlineData("foreign key shopId references People", "shopId ", "'shopId' is a ShopId, but 'People' is identified by 'id', a PersonId, so it can't refer to one.")]
-    [InlineData("foreign key giverId references People", "giverId ", "'giverId' is optional, which a foreign key's column can't be yet.")]
+    [InlineData("foreign key giverId references Shops", "giverId ", "'giverId' is a PersonId?, but 'Shops' is identified by 'id', a ShopId, so it can't refer to one.")]
     [InlineData("foreign key (ownerId, shopId) references People", "People;", "'People' is identified by (id), so a foreign key to it needs 1 column, not 2.")]
     [InlineData("foreign key ownerId references Keyless", "Keyless;", "'Keyless' has no key to refer to")]
     [InlineData("foreign key ownerId references People foreign key ownerId references People", "foreign key ownerId references People;", "There's already a foreign key on 'ownerId' in table 'Items'.")]
-    [InlineData("foreign key ownerId references People on delete set null", "set ", "Expected 'cascade'")]
+    [InlineData("foreign key ownerId references People on delete set null", "ownerId ", "'ownerId' isn't optional, so 'on delete set null' can't clear it: make it `PersonId?`")]
+    [InlineData("foreign key ownerId references People on delete nothing", "nothing", "Expected 'cascade'")]
     public void A_foreign_key_that_cant_be_is_an_error(string clause, string at, string message)
     {
         var text = $$"""
@@ -431,11 +432,13 @@ public class DataPluginTests
             newtype ShopId = int;
             record Item(id: int, ownerId: PersonId, shopId: ShopId, giverId: PersonId?);
             record Person(id: PersonId);
+            record Store(id: ShopId);
             record Nameless(name: string);
 
             database Shop {
                 table Items: Item key id {{clause}};
                 table People: Person key id;
+                table Shops: Store key id;
                 table Keyless: Nameless;
             }
 
@@ -444,6 +447,115 @@ public class DataPluginTests
         var error = Assert.Single(Compile(text).Diagnostics);
         Assert.Equal(("PIP0503", text.IndexOf(at, text.IndexOf("table Items", StringComparison.Ordinal), StringComparison.Ordinal)), (error.Code, error.Span.Start));
         Assert.Contains(message, error.Message);
+    }
+
+    /// <summary>
+    /// Optional columns: None refers to nothing, and a row referred to is refused, cleared or removed as it says. Then
+    /// joins by one, with newtype, int and string keys: a None joins nothing.
+    /// </summary>
+    [Fact]
+    public void A_foreign_keys_column_can_be_optional()
+    {
+        var output = Run("""
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using Microsoft.EntityFrameworkCore;
+
+            newtype PersonId = int;
+            record Person(id: PersonId, name: string);
+            record Label(id: string);
+            record Issue(id: int, ownerId: PersonId?, parentId: int?, labelId: string?);
+
+            database Tracker {
+                table Issues: Issue key id
+                    foreign key ownerId references People on delete set null
+                    foreign key parentId references Issues
+                    foreign key labelId references Labels on delete cascade;
+                table People: Person key id;
+                table Labels: Label key id;
+            }
+
+            fn Try(db: Tracker, what: string, change: Action<Tracker>) {
+                change(db);
+                try { let _ = db.SaveChanges(); PrintLine($"{what}: saved"); } catch (e: DbUpdateException) { PrintLine($"{what}: refused"); }
+                db.ChangeTracker.Clear();
+            }
+
+            fn Main() {
+                using let db = Tracker(DbContextOptionsBuilder<Tracker>().UseSqlite("Data Source=:memory:").Options);
+                PrintLine(db.Database.GenerateCreateScript().Split("CREATE INDEX").Length - 1);
+                db.Database.OpenConnection();
+                let _ = db.Database.EnsureCreated();
+                Try(db, "people and labels", db => { db.People.Add(Person(PersonId(0), "Ann")); db.People.Add(Person(PersonId(0), "Bob")); db.Labels.Add(Label("bug")); });
+                Try(db, "issues", db => {
+                    db.Issues.Add(Issue(1, Some(PersonId(1)), None, None));
+                    db.Issues.Add(Issue(2, Some(PersonId(2)), Some(1), None));
+                    db.Issues.Add(Issue(3, None, None, Some("bug")));
+                });
+                Try(db, "owned by nobody there", db => { db.Issues.Add(Issue(4, Some(PersonId(9)), None, None)); });
+
+                PrintLine(string.Join(", ", db.Issues.Join(db.People, i => i.ownerId, p => Some(p.id), (i, p) => p.name).ToList().Order()));
+                PrintLine(string.Join(", ", db.Issues.Join(db.Issues, i => i.parentId, p => Some(p.id), (i, p) => i.id).ToList()));
+                PrintLine(string.Join(", ", db.Labels.Join(db.Issues, l => Some(l.id), i => i.labelId, (l, i) => i.id).ToList()));
+                PrintLine(string.Join(", ", db.People.Where(p => db.Issues.Any(i => i.ownerId == Some(p.id) && i.parentId != None)).Select(p => p.name).ToList()));
+                PrintLine(string.Join(", ", db.Issues.Where(i => i.ownerId == Some(PersonId(1))).Select(i => i.id).ToList()));
+
+                Try(db, "remove a parent", db => { db.Issues.Remove(db.Issues.Single(i => i.id == 1)); });
+                Try(db, "remove an owner", db => { db.People.Remove(db.People.Single(p => p.name == "Bob")); });
+                Try(db, "remove a label", db => { db.Labels.Remove(db.Labels.Single()); });
+                PrintLine(string.Join(", ", db.Issues.OrderBy(i => i.id).ToList().Select(i => $"{i.id} {i.ownerId != None}")));
+            }
+            """);
+        Assert.Equal("3\npeople and labels: saved\nissues: saved\nowned by nobody there: refused\nAnn, Bob\n2\n3\nBob\n1\n" +
+                     "remove a parent: refused\nremove an owner: saved\nremove a label: saved\n1 True, 2 False\n", output);
+    }
+
+    /// <summary>A class's list can't be filled from an optional column, and makes no column of EF Core's own.</summary>
+    [Fact]
+    public void A_list_by_an_optional_foreign_key_is_left_empty()
+    {
+        var result = Compile("""
+            using System.Collections.Generic;
+            using System.Linq;
+            using Microsoft.EntityFrameworkCore;
+
+            class Person(id: int) { public let id = id; public mut items: List<Item> = []; }
+            class Item(id: int, personId: int?) { public let id = id; public let personId = personId; }
+            database Shop {
+                table People: Person key id;
+                table Items: Item key id index (personId, id) foreign key personId references People on delete set null;
+            }
+            fn Main() {
+                using let db = Shop(DbContextOptionsBuilder<Shop>().UseSqlite("Data Source=:memory:").Options);
+                PrintLine(db.Database.GenerateCreateScript().Replace("\r\n", "\n"));
+            }
+            """);
+        Assert.Contains("'Person.items' is by a foreign key with an optional column, which EF Core can't fill it from, so it's left empty: query 'Items' instead.",
+            Assert.Single(result.Diagnostics).Message);
+        var script = Runner.Run(result.Files, references: result.References).Output;
+        Assert.Contains("CONSTRAINT \"FK_Items_People_personId\" FOREIGN KEY (\"personId\") REFERENCES \"People\" (\"id\") ON DELETE SET NULL", script);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(script, "FOREIGN KEY"));
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(script, "CREATE INDEX"));
+        Assert.DoesNotContain("PersonId", script);
+    }
+
+    /// <summary>Clearing a row reaches its table, but what refers to it isn't reached: as SQL Server decides it (tried).</summary>
+    [Theory]
+    [InlineData("table Bs: B key id foreign key aId references As on delete set null; table Cs: C key id foreign key bId references Bs on delete cascade foreign key aId references As on delete cascade;", false)]
+    [InlineData("table Bs: B key id foreign key aId references As on delete cascade; table Cs: C key id foreign key bId references Bs on delete cascade foreign key aId references As on delete set null;", true)]
+    [InlineData("table Bs: B key id foreign key selfId references Bs on delete set null; table Cs: C key id;", true)]
+    public void Clearing_a_row_goes_no_further(string tables, bool warned)
+    {
+        var diagnostics = Compile($$"""
+            record A(id: int);
+            record B(id: int, aId: int?, selfId: int?);
+            record C(id: int, bId: int, aId: int?);
+            database Shop { table As: A key id; {{tables}} }
+            fn Main() { }
+            """).Diagnostics;
+        Assert.Equal(warned ? 1 : 0, diagnostics.Count(d => d.Message.Contains("which SQL Server refuses to make")));
+        Assert.Equal(warned ? 1 : 0, diagnostics.Length);
     }
 
     /// <summary>What SQL Server won't make: rows removed through a cycle, or by two paths. Refusing keys don't count.</summary>

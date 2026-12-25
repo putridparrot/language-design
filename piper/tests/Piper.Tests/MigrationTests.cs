@@ -180,7 +180,7 @@ public class MigrationTests
             let indexes = db.Database.SqlQueryRaw<string>(
                 "SELECT i.name || ' ' || i.tbl_name || ' ' || c.seqno || ' ' || c.name AS Value FROM sqlite_master i JOIN pragma_index_info(i.name) c WHERE i.type = 'index' AND i.name NOT LIKE 'sqlite%' ORDER BY i.name, c.seqno").ToList();
             let foreignKeys = db.Database.SqlQueryRaw<string>(
-                "SELECT m.name || ' ' || f.id || ' ' || f.seq || ' ' || f.\"from\" || ' ' || f.\"table\" || '.' || f.\"to\" || ' ' || f.on_delete AS Value FROM sqlite_master m JOIN pragma_foreign_key_list(m.name) f WHERE m.type = 'table' ORDER BY m.name, f.id, f.seq").ToList();
+                "SELECT m.name || ' ' || f.seq || ' ' || f.\"from\" || ' ' || f.\"table\" || '.' || f.\"to\" || ' ' || f.on_delete AS Value FROM sqlite_master m JOIN pragma_foreign_key_list(m.name) f WHERE m.type = 'table' ORDER BY m.name, f.\"from\", f.seq").ToList();
             string.Join("\n", columns.Concat(indexes).Concat(foreignKeys))
         }
 
@@ -315,9 +315,41 @@ public class MigrationTests
         var written = DatabaseMigrations.Write(Plugins.Value.References, folder.Database);
         Assert.Equal(["0002-lines-foreign-keys.json", "0002-lines-foreign-keys.sql"], written.Files.Select(Path.GetFileName));
 
-        var main = CompareSchemas.Replace("Orders.id INTEGER 1 1 0", "Lines 0 0 orderId Orders.id CASCADE\\nOrders 0 0 customerId Customers.id RESTRICT");
+        var main = CompareSchemas.Replace("Orders.id INTEGER 1 1 0", "Lines 0 orderId Orders.id CASCADE\\nOrders 0 customerId Customers.id RESTRICT");
         Assert.Equal("0001-baseline, 0002-lines-foreign-keys\n0\nTrue\nTrue\n0001-baseline True\n0002-lines-foreign-keys True\n",
             Run(Compile(folder, RelatedShop(ToCustomers, ToOrders, main))));
+    }
+
+    /// <summary>
+    /// Optional columns' are too, though EnsureCreated makes those Piper's way: on a new table, and on columns added to
+    /// one there already, which isn't a breaking change, as the release running now leaves them empty.
+    /// </summary>
+    [Fact]
+    public void Optional_foreign_keys_are_in_the_shape_and_its_migrations()
+    {
+        static string Program(string columns, string keys, string main = "fn Main() { }") => Usings + Types + $$"""
+            newtype CustomerId = int;
+            record Customer(id: CustomerId, name: string);
+            record Order(id: OrderId, customerId: CustomerId?{{columns}});
+            database Shop {
+                table Orders: Order key id foreign key customerId references Customers on delete set null{{keys}};
+                table Customers: Customer key id;
+            }
+
+            {{main}}
+            """;
+        const string columns = ", againId: OrderId?, payerId: CustomerId?", keys = " foreign key againId references Orders foreign key payerId references Customers on delete cascade";
+        using var folder = new Folder();
+        Assert.True(Compile(folder, Program("", "")).Success);
+        Assert.Equal("""{"customerId":{"references":"Customers","onDelete":"set null"}}""", folder.Schema["tables"]!["Orders"]!["foreignKeys"]!.ToJsonString());
+        DatabaseMigrations.Write(Plugins.Value.References, folder.Database);
+        var added = Compile(folder, Program(columns, keys));
+        Assert.True(added.Success, string.Join("\n", added.FormattedDiagnostics));
+        DatabaseMigrations.Write(Plugins.Value.References, folder.Database);
+
+        var main = CompareSchemas.Replace("Orders.id INTEGER 1 1 0", "Orders 0 againId Orders.id RESTRICT\\nOrders 0 customerId Customers.id SET NULL\\nOrders 0 payerId Customers.id CASCADE");
+        Assert.Equal("0001-baseline, 0002-orders-again-id-and-more\n0\nTrue\nTrue\n0001-baseline True\n0002-orders-again-id-and-more True\n",
+            Run(Compile(folder, Program(columns, keys, main))));
     }
 
     [Theory]

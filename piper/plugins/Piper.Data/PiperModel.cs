@@ -15,7 +15,8 @@ public static class PiperModel
     /// <summary>From <c>OnConfiguring</c>: queries comparing Options translate (see <see cref="PiperQueries"/>).</summary>
     public static void Configuring(DbContextOptionsBuilder options) =>
         options.AddInterceptors(PiperQueries.Instance)
-            .ReplaceService<Microsoft.EntityFrameworkCore.Query.IEvaluatableExpressionFilter, PiperEvaluatableFilter>();
+            .ReplaceService<Microsoft.EntityFrameworkCore.Query.IEvaluatableExpressionFilter, PiperEvaluatableFilter>()
+            .ReplaceService<Microsoft.EntityFrameworkCore.Migrations.IMigrationsModelDiffer, PiperModelDiffer>();
 
     /// <summary>
     /// From <c>ConfigureConventions</c>: the converters, for Options of the types EF Core stores, and for the Piper enums
@@ -97,6 +98,8 @@ public static class PiperModel
             }
         }
 
+        PiperForeignKey.AddIndexes(model);
+
         foreach (var entity in model.Model.GetEntityTypes())
         {
             foreach (var property in entity.GetProperties())
@@ -115,16 +118,19 @@ public static class PiperModel
 
     /// <summary>
     /// From <c>OnModelCreating</c>, once every table has its key: <c>foreign key customerId references Customers</c>.
-    /// Removing a row referred to is refused, or with <paramref name="cascade"/> removes these too. A class's list of the
+    /// Removing a row referred to is refused, or, as <paramref name="onDelete"/> says, removes these too
+    /// (<c>cascade</c>) or clears their optional columns (<c>set null</c>). A class's list of the
     /// other's rows (<c>Customer.orders</c>), or its field for one, is filled by it if it's the <paramref name="only"/>
-    /// foreign key from the one table to the other; with another, nothing says which it's by, so it's left as it is.
+    /// foreign key from the one table to the other; with another, nothing says which it's by, so it's left as it is, as it
+    /// is by an optional column (see <see cref="PiperForeignKey"/>).
     /// </summary>
-    public static void ForeignKey<TRow, TReferenced>(ModelBuilder model, bool cascade, bool only, params string[] columns)
+    public static void ForeignKey<TRow, TReferenced>(ModelBuilder model, string onDelete, bool only, params string[] columns)
         where TRow : class where TReferenced : class
     {
         var (row, referenced) = (model.Entity<TRow>(), model.Entity<TReferenced>());
         string? list = Only(typeof(TReferenced), typeof(IEnumerable<TRow>)), one = Only(typeof(TRow), typeof(TReferenced));
-        if (!only)
+        var optional = PiperForeignKey.IsOptional(typeof(TRow), columns);
+        if (!only || optional)
         {
             if (list is not null)
                 referenced.Ignore(list);
@@ -132,12 +138,22 @@ public static class PiperModel
                 row.Ignore(one);
             (list, one) = (null, null);
         }
-        row.HasOne(typeof(TReferenced), one).WithMany(list).HasForeignKey(columns)
-            .OnDelete(cascade ? DeleteBehavior.Cascade : DeleteBehavior.Restrict);
+        if (optional)
+            new PiperForeignKey(typeof(TRow), typeof(TReferenced), columns, Behavior(onDelete)).AddTo(model.Model);
+        else
+            row.HasOne(typeof(TReferenced), one).WithMany(list).HasForeignKey(columns).OnDelete(Behavior(onDelete));
 
         static string? Only(Type type, Type held) =>
             type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => held.IsAssignableFrom(p.PropertyType)).ToList() is [var property] ? property.Name : null;
     }
+
+    /// <summary>What removing the row referred to does, as a declaration and a recorded shape say it.</summary>
+    internal static DeleteBehavior Behavior(string? onDelete) => onDelete switch
+    {
+        "cascade" => DeleteBehavior.Cascade,
+        "set null" => DeleteBehavior.SetNull,
+        _ => DeleteBehavior.Restrict,
+    };
 
     private static void MakeNullable(Microsoft.EntityFrameworkCore.Metadata.IMutableProperty property)
     {

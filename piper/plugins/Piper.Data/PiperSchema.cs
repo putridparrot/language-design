@@ -114,7 +114,7 @@ public static class PiperSchema
 
     internal sealed record Table(string Name, List<string> Key, bool Generated, List<Column> Columns, List<List<string>> Indexes, List<ForeignKey> ForeignKeys);
 
-    internal sealed record ForeignKey(string[] Columns, string References, bool Cascade);
+    internal sealed record ForeignKey(string[] Columns, string References, DeleteBehavior OnDelete);
 
     /// <summary>A recorded shape: its tables, and Piper's own tables it has (<c>outbox</c>, <c>idempotency</c>), each at its version (<see cref="PiperTables"/>).</summary>
     internal sealed record Shape(string Text, Dictionary<string, Table> Tables, Dictionary<string, int> Piper)
@@ -142,7 +142,7 @@ public static class PiperSchema
                     columns,
                     [.. (table["indexes"] as JsonArray ?? []).Select(i => (i as JsonArray ?? []).Select(c => (string)c!).ToList())],
                     [.. (table["foreignKeys"] as JsonObject ?? []).Select(f => new ForeignKey(
-                        f.Key.Split(", "), (string?)f.Value?["references"] ?? "", (string?)f.Value?["onDelete"] == "cascade"))]);
+                        f.Key.Split(", "), (string?)f.Value?["references"] ?? "", PiperModel.Behavior((string?)f.Value?["onDelete"])))]);
             }
             return new Shape(json, tables, PiperTables.Recorded(root["piper"]));
         }
@@ -205,7 +205,7 @@ public static class PiperSchema
                 foreach (var foreign in table.ForeignKeys)
                 {
                     model.SharedTypeEntity<Dictionary<string, object>>(table.Name).HasOne(foreign.References, null).WithMany().HasForeignKey(foreign.Columns)
-                        .OnDelete(foreign.Cascade ? DeleteBehavior.Cascade : DeleteBehavior.Restrict);
+                        .OnDelete(foreign.OnDelete);
                 }
             }
             // Piper's own tables as the versions the shape records, so a later version's changes are a migration too.

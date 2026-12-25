@@ -1150,8 +1150,9 @@ deploy Stock {
 
 ### Relationships between tables: a design
 
-**Status:** agreed (see Decided, below), and step 1 is built: `foreign key` on required columns, its checks, shape and
-migrations, and class lists using it (see [plugins](plugins.md#foreign-keys)). Next: optional columns, then apps/tracker.
+**Status:** agreed (see Decided, below), and steps 1 and 2 are built: `foreign key` on required and optional
+columns, its checks, shape and migrations, and class lists using it (see [plugins](plugins.md#foreign-keys)). Next:
+apps/tracker.
 
 **The problem.** A `database` declares keys and indexes, but not that one table's column refers to another's rows, so the
 database accepts an issue whose project doesn't exist. apps/tracker checks for the project itself before adding an
@@ -1206,8 +1207,8 @@ them. EF Core's model differ already does this for a model with relationships. A
 
 | Change | |
 |---|---|
-| a new table with a foreign key | compatible |
-| a foreign key added to a table there already | **breaking**: the old release may add or remove rows it refuses |
+| a foreign key on a new table, or on a new optional column, which the old release leaves empty | compatible |
+| a foreign key added to a column there already | **breaking**: the old release may add or remove rows it refuses |
 | a foreign key removed | compatible |
 | what `on delete` does changed | **breaking**: the old release's deletes do something else |
 
@@ -1240,11 +1241,13 @@ It has two costs:
 
 1. ~~`foreign key` on required columns~~, done: the clause, the checks, the model, the shape and its breaking changes,
    migrations, and class lists using it. Tested on SQLite, PostgreSQL and SQL Server.
-2. Optional columns, and `on delete set null`.
+2. ~~Optional columns, and `on delete set null`~~, done. Joins by an optional column needed work too: EF Core couldn't
+   translate `Some(p.id)`, so Piper.Data rewrites `i.ownerId == Some(p.id)`, and a `Join` by them, to compare the values
+   stored. A class's list can't be filled by one.
 3. apps/tracker uses it, with a migration for the databases it has. Its own check stays, for the "no such project"
    answer; the constraint covers the moment between the check and the save.
 
-**Left for later:** a refused save as a typed error, rather than a `DbUpdateException` whose cause differs by provider;
+**Left for later:** `LeftJoin` and `GroupJoin` by an optional column; a refused save as a typed error, rather than a `DbUpdateException` whose cause differs by provider;
 and `unique` for an index, which `database` can't say today either.
 
 **Decided:**

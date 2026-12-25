@@ -6,14 +6,15 @@ namespace Piper.Plugins.Data;
 
 /// <summary>
 /// A table's <c>foreign key projectId references Projects on delete cascade</c>: its columns, the table they refer to
-/// (by its key, in the key's order), and whether removing a row there removes the rows here, rather than being refused.
+/// (by its key, in the key's order), and what removing a row there does (<see cref="OnDelete"/>): it's <c>refuse</c>d, or
+/// removes the rows here (<c>cascade</c>), or clears their columns (<c>set null</c>). As the recorded shape says it.
 /// </summary>
-internal sealed record ForeignKey(Token Word, List<LiteralExpressionSyntax> Columns, Token References, bool Cascade)
+internal sealed record ForeignKey(Token Word, List<LiteralExpressionSyntax> Columns, Token References, string OnDelete)
 {
     public string[] Names { get; } = [.. Columns.Select(c => (string)c.Value!)];
 
     /// <summary>
-    /// foreignKey = "foreign" "key" columns "references" IDENT [ "on" "delete" "cascade" ] ;
+    /// foreignKey = "foreign" "key" columns "references" IDENT [ "on" "delete" ( "cascade" | "set" "null" ) ] ;
     /// </summary>
     public static ForeignKey Parse(PluginParser p, Func<PluginParser, List<LiteralExpressionSyntax>> columns)
     {
@@ -22,7 +23,7 @@ internal sealed record ForeignKey(Token Word, List<LiteralExpressionSyntax> Colu
         var named = columns(p);
         p.ExpectWord("references");
         var table = p.Expect(TokenKind.Identifier);
-        var cascade = false;
+        var onDelete = "refuse";
         if (p.AtWord("on"))
         {
             p.ReadWord();
@@ -30,16 +31,22 @@ internal sealed record ForeignKey(Token Word, List<LiteralExpressionSyntax> Colu
             if (p.AtWord("cascade"))
             {
                 p.ReadWord();
-                cascade = true;
+                onDelete = "cascade";
+            }
+            else if (p.AtWord("set") && p.Peek(1).Kind == TokenKind.NullKeyword)
+            {
+                p.ReadWord();
+                p.ReadWord();
+                onDelete = "set null";
             }
             else
             {
-                p.Report(p.Current.Span, "Expected 'cascade', which removes these rows with the one they refer to. Without 'on delete', removing a row others refer to is refused.");
+                p.Report(p.Current.Span, "Expected 'cascade', which removes these rows with the one they refer to, or 'set null', which clears their column. Without 'on delete', removing a row others refer to is refused.");
                 while (p.Current.Kind is not (TokenKind.Semicolon or TokenKind.CloseBrace or TokenKind.EndOfFile))
                     p.NextToken();
             }
         }
-        return new ForeignKey(word, named, table, cascade);
+        return new ForeignKey(word, named, table, onDelete);
     }
 }
 
@@ -92,11 +99,15 @@ internal static class ForeignKeyChecks
     /// Whether one foreign key, and only one, relates <paramref name="field"/>'s rows to <paramref name="table"/>'s, so it's
     /// the one the field is filled from, as Piper.Data's <c>PiperModel.ForeignKey</c> decides it.
     /// </summary>
-    public static bool IsDeclared(DataPlugin.DatabaseData database, DataPlugin.TableColumns table, DataPlugin.TableColumns related, bool many)
+    public static bool IsDeclared(BoundProgram program, DataPlugin.DatabaseData database, DataPlugin.TableColumns table, DataPlugin.TableColumns related, bool many)
     {
         var (from, to) = many ? (related, table) : (table, related);
-        return database.Tables.Contains(from) && from.ForeignKeys.Count(f => f.References.Text == to.Table.Text) == 1;
+        return from.ForeignKeys.Where(f => f.References.Text == to.Table.Text).ToList() is [var foreign] && !IsOptional(program, from, foreign);
     }
+
+    /// <summary>Whether any of a foreign key's columns is optional, which EF Core can't fill a class's list from.</summary>
+    private static bool IsOptional(BoundProgram program, DataPlugin.TableColumns table, ForeignKey foreign) =>
+        FieldsOf(EntityOf(program, table))?.Any(f => f.Type.IsOption && foreign.Names.Contains(f.Name)) ?? false;
 
     public static void Check(PluginAnalysis analysis, PluginExpansion expansion, DataPlugin.DatabaseData database)
     {
@@ -137,9 +148,10 @@ internal static class ForeignKeyChecks
                     // One that isn't there is reported with the key's and indexes' (DataPlugin.Analyze).
                     if (!fields.TryGetValue((string)column.Value!, out var field) || !targetFields.TryGetValue(keyName, out var keyField))
                         continue;
-                    if (field.Type.IsOption && field.Type.TypeArguments[0] == keyField.Type)
-                        Error(column.Span, $"'{field.Name}' is optional, which a foreign key's column can't be yet.");
-                    else if (field.Type != keyField.Type)
+                    var type = field.Type.IsOption ? field.Type.TypeArguments[0] : field.Type;
+                    if (foreign.OnDelete == "set null" && !field.Type.IsOption)
+                        Error(column.Span, $"'{field.Name}' isn't optional, so 'on delete set null' can't clear it: make it `{field.Type}?`, or write 'on delete cascade', or neither.");
+                    else if (type != keyField.Type)
                         Error(column.Span, $"'{field.Name}' is {Article(field.Type)}, but '{target.Table.Text}' is identified by '{keyName}', {Article(keyField.Type)}, so it can't refer to one.");
                 }
             }
@@ -150,7 +162,8 @@ internal static class ForeignKeyChecks
 
     /// <summary>
     /// SQL Server refuses to make a table that removing one row could reach twice: by a cycle (a table's own rows
-    /// included) or by two paths. SQLite and PostgreSQL allow it, so it's a warning, at the foreign key completing it.
+    /// included) or by two paths. Clearing a row reaches it, but goes no further. SQLite and PostgreSQL allow it, so it's
+    /// a warning, at the foreign key completing it.
     /// </summary>
     private static void CheckCascades(PluginAnalysis analysis, PluginExpansion expansion, DataPlugin.DatabaseData database)
     {
@@ -163,15 +176,18 @@ internal static class ForeignKeyChecks
             {
                 foreach (var table in database.Tables)
                 {
-                    foreach (var foreign in table.ForeignKeys.Where(f => f.Cascade && f.References.Text == from))
+                    foreach (var foreign in table.ForeignKeys.Where(f => f.OnDelete != "refuse" && f.References.Text == from))
                     {
                         if (reached.Add(table.Table.Text))
-                            waiting.Enqueue(table.Table.Text);
+                        {
+                            if (foreign.OnDelete == "cascade")
+                                waiting.Enqueue(table.Table.Text);
+                        }
                         else if (reported.Add(foreign))
                         {
                             analysis.ReportWarning(expansion.File, foreign.Word.Span,
                                 $"Removing a row of '{start.Table.Text}' would reach '{table.Table.Text}' {(table == start ? "again, in a cycle" : "by two paths")}, " +
-                                "which SQL Server refuses to make (SQLite and PostgreSQL allow it): leave out one 'on delete cascade', and remove those rows first.");
+                                "which SQL Server refuses to make (SQLite and PostgreSQL allow it): leave out one 'on delete', and remove or clear those rows first.");
                         }
                     }
                 }
@@ -191,11 +207,13 @@ internal static class ForeignKeyChecks
                 continue;
             foreach (var field in FieldsOf(type)!)
             {
-                if (Related(analysis.Program, database, field) is not var (related, many) || IsDeclared(database, table, related, many))
+                if (Related(analysis.Program, database, field) is not var (related, many) || IsDeclared(analysis.Program, database, table, related, many))
                     continue;
                 var (from, to) = many ? (related, table) : (table, related);
-                var several = from.ForeignKeys.Count(f => f.References.Text == to.Table.Text) > 1;
-                analysis.ReportWarning(expansion.File, table.Table.Span, several
+                var declared = from.ForeignKeys.Count(f => f.References.Text == to.Table.Text);
+                analysis.ReportWarning(expansion.File, table.Table.Span, declared == 1
+                    ? $"'{type.Name}.{field.Name}' is by a foreign key with an optional column, which EF Core can't fill it from, so it's left empty: query '{related.Table.Text}' instead."
+                    : declared > 1
                     ? $"'{type.Name}.{field.Name}' could be by any of the foreign keys from '{from.Table.Text}' to '{to.Table.Text}', so it's left empty: query '{related.Table.Text}' by the one meant."
                     : $"'{type.Name}.{field.Name}' relates '{from.Table.Text}' to '{to.Table.Text}' by EF Core's conventions, with a foreign key that removes rows with the one they refer to, " +
                       $"and that migrations leave out: declare it, `foreign key … references {to.Table.Text}` on table '{from.Table.Text}'.");
