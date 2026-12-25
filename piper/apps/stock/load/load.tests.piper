@@ -1,5 +1,6 @@
 namespace StockApp;
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -10,8 +11,11 @@ using Piper.Actors.Remote;
 using Piper.Runtime;
 
 /// Three nodes in real time (PiperCluster), as the load runs real HTTP servers and clients against them.
+/// None stops, so a node is down only after a minute unheard: a busy machine that holds one up for a second (the usual
+/// limit in tests) would have a request to it fail as a 503.
 async fn StartRealCluster(store: IEventStore) => Task<(PiperCluster, List<Shards>)> {
-    let cluster = await PiperCluster.StartAsync(3, node => { Host(node, store); });
+    let cluster = await PiperCluster.StartAsync(3, node => { Host(node, store); },
+        ClusterOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromMinutes(1)));
     (cluster, [...cluster.Nodes.Select(node => Shards(node))])
 }
 
