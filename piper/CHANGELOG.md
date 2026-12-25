@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.6
 
 - Fixed: a `PiperLang.Build` project that builds an executable can have its `Main` in Piper. It failed with CS0017, "more
   than one entry point". A project whose C# has top-level statements still starts from those, and one with a `Main` in
