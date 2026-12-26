@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.10
 
 - New: a `database`'s query can compare an optional column with an optional value:
   `db.Issues.Where(i => i.assignee == wanted)`, where `wanted` is a `string?`, finds those assigned to no one when it's
