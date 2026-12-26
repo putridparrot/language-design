@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- New: a class that dependency injection can't make, as it needs itself through the constructors of what it takes, is an error
+  in a `server` or `host`: `Billing can't be made, as it needs itself: Billing → Orders → Billing`. It failed as it ran.
+
 ## 0.2.0
 
 - **Breaking:** the row a `LeftJoin` or `RightJoin` may not find is an optional, in memory and in a query. In

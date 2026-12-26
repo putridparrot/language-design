@@ -1131,6 +1131,8 @@ async fn Main() => Task = await TrackerServer(Load(), SystemClock()).RunAsync();
   - a class DI makes (`singleton Store;`, `scoped Repo => SqlRepo;`) whose constructor takes a service nothing
     registers, or a singleton taking a scoped service: a captive dependency, where one request's instance (a database
     context) would be kept for every other;
+  - a class DI makes that needs itself, through the constructors of what it takes: `Billing can't be made, as it needs
+    itself: Billing → Orders → Billing`. A service made by a factory (`= provider => …`) isn't followed;
   - endpoints using `authorize` in a server that adds no authentication scheme (`AddCookie`, `AddJwtBearer`,
     `AddScheme<…>`), which ASP.NET Core would only refuse at the first such request.
 
@@ -1393,7 +1395,7 @@ async fn Main(args: string[]) => Task = await WorkerNode(await StartNode(), Opti
   with each plugin.
 - **Checks:** a clause given twice that can only be given once, an unknown clause and a handler parameter without a
   type are errors. As a server's are, its workers' and stopping hooks' services are checked against what it
-  registers: one nothing registers, a class DI makes needing one, and a singleton taking a scoped service are errors
+  registers: one nothing registers, a class DI makes needing one or needing itself, and a singleton taking a scoped service are errors
   (warnings where a registration could be out of sight).
 - **Packages:** it brings `Microsoft.Extensions.Hosting`. [apps/grid](../apps/grid/main.piper)'s worker nodes are hosts.
 

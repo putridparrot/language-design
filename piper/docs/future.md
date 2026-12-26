@@ -989,7 +989,7 @@ Results answered as 200, 404 or ProblemDetails (see [JSON](language.md#json) and
    `stopping` hooks and the shutdown timeout. Still to come:
    - ~~**Checking the server at compile time**~~, done: a handler, check or hook needing a service nothing in the
      server registers, a class DI makes needing one, a singleton taking a scoped service, and `authorize` with no
-     authentication scheme. Still to come: cycles between services, and the same for `services` blocks used without
+     authentication scheme, and ~~cycles between services~~. Still to come: the same for `services` blocks used without
      a server (a console program's `ServiceCollection`), which would need its own idea of what's resolved.
    - ~~**Configuration in the server**~~, done: `config Smtp;` reads a `config` record as the app starts and registers
      it (and as `IOptions<Smtp>`). Still to come: reloading it when appsettings.json changes (`IOptionsMonitor`).
@@ -1013,9 +1013,8 @@ Server-side HTML belongs with [UI](#ui) (htmx over plain endpoints), not Razor.
 
 ### Services
 
-- **Checking the dependency graph at compile time.** The plugin sees each implementation's constructor, so it can
-  report what DI only finds at run time (and `ValidateOnBuild` only partly): a dependency nothing registers, a singleton
-  depending on a scoped service (a captive dependency), and a cycle.
+- **Checking the dependency graph at compile time,** done for a `server` and a `host`: a dependency nothing registers, a
+  singleton depending on a scoped service (a captive dependency), and a cycle. Still to come: for a `services` block alone.
 - **Several implementations of a service,** resolved as `IEnumerable<T>`, which the duplicate check now forbids; an
   explicit form (`many Handler => AuditHandler;`) keeps that check for mistakes.
 - **Keyed services** (`singleton Cache["fast"] => MemoryCache;`, injected with `[FromKeyedServices("fast")]`) and

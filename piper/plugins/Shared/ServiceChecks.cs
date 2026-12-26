@@ -11,7 +11,7 @@ namespace Piper.Plugins.Shared;
 /// What a <c>server</c> (the web plugin) and a <c>host</c> (the hosting plugin) are checked for once the program is
 /// type-checked: a handler (a worker, a stopping hook, a health check, an endpoint's) taking a service of the program's
 /// own that nothing registers, which dependency injection would only find when it runs; and a class DI makes, as a
-/// singleton, needing a scoped service (a captive dependency) or one nothing registers.
+/// singleton, needing a scoped service (a captive dependency), one nothing registers, or itself, through what it needs (a cycle).
 /// What's registered is read from the declaration's function and the Piper functions it calls (its <c>services</c>
 /// blocks, <c>configure</c>): each generic call given the service collection (<c>AddSingleton&lt;Clock, SystemClock&gt;</c>,
 /// <c>AddDbContext&lt;Db&gt;</c>) registers its type arguments. Where a registration could be hidden (a method of the
@@ -27,6 +27,9 @@ internal static class ServiceChecks
 
         /// <summary>A class DI makes itself (not a factory), whose constructor's parameters must be services too.</summary>
         public List<(TypeSymbol Service, ClassSymbol Implementation, Lifetime Lifetime)> Made { get; } = [];
+
+        /// <summary>Services given as a value or made by a factory, whose own needs aren't seen.</summary>
+        public HashSet<TypeSymbol> Given { get; } = [];
 
         public bool HasAuthenticationScheme { get; set; }
 
@@ -77,6 +80,51 @@ internal static class ServiceChecks
                         $"Make {service.Name} scoped, or {parameter.Type.Name} a singleton.");
                 }
             }
+        }
+
+        foreach (var cycle in Cycles(registered))
+        {
+            Report(analysis, registered, file, owner.Span,
+                $"{cycle[0].Name} can't be made, as it needs itself: {string.Join(" → ", cycle.Select(Step))}. " +
+                "Take one of them out of a constructor: give it to the method that uses it, or move what both need to another class.");
+        }
+
+        // `Clock`, or `Clock (LoggingClock)` where the class made isn't the service asked for.
+        string Step(TypeSymbol service) =>
+            registered.Made.First(m => m.Service == service).Implementation is var made && made.Name == service.Name ? service.Name : $"{service.Name} ({made.Name})";
+    }
+
+    /// <summary>
+    /// Services that need themselves, each as the path back to it (`Orders, Billing, Orders`): through the constructors of
+    /// the classes DI makes. One registered in more than one way isn't followed, as which is used depends on their order,
+    /// which isn't known here.
+    /// </summary>
+    private static List<List<TypeSymbol>> Cycles(Registrations registered)
+    {
+        var needs = registered.Made.GroupBy(m => m.Service)
+            .Where(g => !registered.Given.Contains(g.Key) && g.Select(m => m.Implementation).Distinct().Count() == 1)
+            .ToDictionary(g => g.Key, g => g.First().Implementation.Parameters.Select(p => p.Type).ToList());
+        var cycles = new List<List<TypeSymbol>>();
+        var path = new List<TypeSymbol>();
+        var done = new HashSet<TypeSymbol>();
+        // By name, as what's registered isn't in the order it's written.
+        foreach (var service in needs.Keys.OrderBy(s => s.Name, StringComparer.Ordinal))
+            Follow(service);
+        return cycles;
+
+        void Follow(TypeSymbol service)
+        {
+            if (path.IndexOf(service) is >= 0 and var start)
+            {
+                cycles.Add([.. path[start..], service]);
+                return;
+            }
+            if (!needs.TryGetValue(service, out var parameters) || !done.Add(service))
+                return;
+            path.Add(service);
+            foreach (var needed in parameters.Distinct())
+                Follow(needed);
+            path.RemoveAt(path.Count - 1);
         }
     }
 
@@ -133,6 +181,8 @@ internal static class ServiceChecks
                     if (lifetime != Lifetime.Unknown && invocation.Arguments.Length == 1 &&
                         invocation.TypeArguments[^1].OriginalDefinition is ClassSymbol implementation)
                         registered.Made.Add((invocation.TypeArguments[0], implementation, lifetime));
+                    else if (lifetime != Lifetime.Unknown)
+                        registered.Given.Add(invocation.TypeArguments[0]);
                     break;
             }
         }
