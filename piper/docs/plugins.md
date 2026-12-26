@@ -1591,6 +1591,8 @@ let big = await shop.Orders.Where(o => o.total > 100m).OrderBy(o => o.placed).To
   - Two rows can't swap their values in one save, as each is changed in turn.
   - A table a [projection](#projections-the-read-side) writes can't have one. One actor may take what another gave up,
     and have its events applied first.
+- **`version revision`** names a field counting the row's changes, so [no one overwrites a change they haven't
+  seen](#a-row-version).
 - **A save the database refuses** can be [an error to match on](#a-refused-save), with `TrySaveChangesAsync`.
 - **[Foreign keys](#foreign-keys)** say which table's rows a column refers to, for the database to keep.
 - **Optional fields** are nullable columns, None being NULL, and a query compares one with `== None` (SQL's
@@ -1631,7 +1633,7 @@ let big = await shop.Orders.Where(o => o.total > 100m).OrderBy(o => o.placed).To
   `DatabaseIdempotency.Store(() => Db(options))`. Several pods share it: a key is claimed by inserting its row, which
   only one request can do. **`projections;`** adds the tables where [projections](#projections-the-read-side) into
   the database note their versions and how far they've read.
-- **Checked:** a `key`, `index`, `unique` or `foreign key` naming a field its type doesn't have (a class's must be public, as EF Core maps
+- **Checked:** a `key`, `index`, `unique`, `version` or `foreign key` naming a field its type doesn't have (a class's must be public, as EF Core maps
   properties), and a table declared twice.
 
 #### Foreign keys
@@ -1714,11 +1716,43 @@ match await db.TrySaveChangesAsync() {
 - **After an `Err`** nothing from that save is kept, and the rows are still waiting: saving again tries them again. Correct
   or remove them, or call `db.ChangeTracker.Clear()`. A transaction you began can still be used.
 
+#### A row version
+
+Two people open the same issue, both change it, and the second save silently replaces the first. A `version` refuses it:
+
+```piper
+class Issue(id: IssueId, title: string) {
+    public let id = id;
+    public mut title = title;
+    public let revision = 0;
+}
+
+database TrackerDb {
+    table Issues: Issue key id version revision;
+}
+```
+
+- **What it does:** Piper raises the field by one each time it saves a change to the row. A change or removal is saved only if
+  the row still has the version that was read. Otherwise `SaveChangesAsync` throws a `DbUpdateConcurrencyException`, and
+  nothing from that save is kept. `TrySaveChangesAsync` throws it too, for now, and also for a row of this table that's gone.
+- **The field** is an `int` or a `long` of the row's own: not optional, and not in the `key`. A new row keeps the value it's
+  made with, usually 0. Make it `let`: Piper sets it, and setting it yourself changes nothing (a warning, if it's `mut`).
+- **Trying again** needs the row read again, as the one in memory still has the old version:
+  `await db.Entry(issue).ReloadAsync()`, or `db.ChangeTracker.Clear()` and start over.
+- **Between requests,** give the version out with the row and have the client send it back. Compare it with the row you
+  read (`if issue.revision != request.revision { … }`), and the save covers the moment since. A whole record sent back can
+  go to `Update`, which expects the version it carries.
+- **Changes that aren't saved this way don't raise it:** `ExecuteUpdate`, SQL of your own, other programs, and what the
+  database does itself (`on delete set null`). Raise it in the first two yourself:
+  `.SetProperty(i => i.revision, i => i.revision + 1)`.
+- **Only the row itself:** adding a comment to an issue doesn't raise the issue's.
+- **A table a [projection](#projections-the-read-side) writes** can't have one, as only the projection changes it.
+
 #### Migrations: a database's shape, and the SQL that changes it
 
 Building a program records each database's shape in `Shop.schema.json`, beside the declaration, as an api's calls are
 recorded in its `.shape.json`. The shape lists each table's columns, both as Piper types and as what they're stored
-as, along with the key, the indexes, the uniques, the foreign keys and Piper's own tables. The shape is the same for every provider. A change that
+as, along with the key, the indexes, the uniques, the version, the foreign keys and Piper's own tables. The shape is the same for every provider. A change that
 would break the release still running beside the new one is an error where the table is declared:
 
 | Change | Alongside the old release |
@@ -1730,6 +1764,8 @@ would break the release still running beside the new one is an error where the t
 | a column made optional | compatible |
 | a `unique` on a new table, or with a new optional column in it, or one removed or made an `index` | compatible |
 | a `unique` on columns already there, even ones with an `index` | **breaking**: the old release may save a duplicate |
+| a `version` on a new table | compatible |
+| a `version` on a table already there, even on a new field, or one removed | **breaking**: only one of the two releases raises it, so a change can be overwritten unseen |
 | a foreign key on a new table or a new optional column, or one removed | compatible |
 | a foreign key added to a column already there | **breaking**: the old release may save rows it refuses, or remove ones referred to |
 | a foreign key's table or `on delete` changed | **breaking**: the old release expects what it did before |
@@ -1775,6 +1811,8 @@ piper db status apps/tracker [--connection …]       # which migrations there a
 - **A `unique` added to a table with rows** needs them to be different. If two are the same, the migration fails and is
   rolled back, and the message has a query that finds them. As with foreign keys, for a database made before migrations
   write the baseline first. An `index` made `unique` before then would be skipped, as an index of that name is there.
+- **A `version` added to a table with rows** starts each at 0, and so does a row the old release adds afterwards. It needs
+  `--accept-breaking`, and protects changes once every instance runs the new release.
 - **Tests** can keep using `EnsureCreated`, which makes a database of the current shape. Piper's own tests check
   that applying every migration in turn makes the same schema as `EnsureCreated`.
 - **Piper's own tables have versions.** The outbox's, the idempotency keys' and the migrations' tables are

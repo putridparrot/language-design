@@ -14,7 +14,8 @@ public static class PiperModel
 {
     /// <summary>
     /// From <c>OnConfiguring</c>: queries comparing Options translate (see <see cref="PiperQueries"/>), and removing a row
-    /// others refer to is refused as it's saved (see <see cref="PiperStateManager"/>).
+    /// others refer to is refused as it's saved and a table's <c>version</c> raised
+    /// (see <see cref="PiperStateManager"/>).
     /// </summary>
 #pragma warning disable EF1001
     public static void Configuring(DbContextOptionsBuilder options) =>
@@ -170,6 +171,22 @@ public static class PiperModel
         if (optional.Count > 0)
             index.HasFilter(string.Join(" AND ", optional));
     }
+
+    /// <summary>
+    /// From <c>OnModelCreating</c>: <c>version revision</c>. EF Core changes or removes a row only if it still has the
+    /// version read (a concurrency token), and <see cref="PiperStateManager"/> raises it with each change.
+    /// </summary>
+    public static void Version<TRow>(ModelBuilder model, string column) where TRow : class
+    {
+        var row = model.Entity<TRow>();
+        // Named rather than found, as a `let` field isn't mapped until Configure maps it.
+        var property = typeof(TRow).GetProperty(column) ?? throw new InvalidOperationException($"{typeof(TRow).Name} has no '{column}' to be its version.");
+        row.Property(property.PropertyType, column).IsConcurrencyToken();
+        row.Metadata.SetAnnotation(VersionAnnotation, column);
+    }
+
+    /// <summary>On an entity type, the name of its <c>version</c>.</summary>
+    internal const string VersionAnnotation = "Piper:Version";
 
     /// <summary>What removing the row referred to does, as a declaration and a recorded shape say it.</summary>
     internal static DeleteBehavior Behavior(string? onDelete) => onDelete switch

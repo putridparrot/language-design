@@ -8,7 +8,7 @@ namespace Piper.Plugins.Data;
 /// <summary>
 /// A database's shape, as recorded in <c>TrackerDb.schema.json</c> beside its declaration: each table's columns, as
 /// Piper types and as what they're stored as (a newtype as its value, an Option as a nullable column, a fieldless enum
-/// as its variant's name, as Piper.Data's converters store them), its key, indexes, uniques and foreign keys, and which of Piper's own
+/// as its variant's name, as Piper.Data's converters store them), its key, indexes, uniques, version and foreign keys, and which of Piper's own
 /// tables it has. Logical rather than SQL, so one shape serves every provider; <c>piper db migrate</c> turns the change
 /// between two shapes into each provider's SQL. A change that would break the release still running beside the new one
 /// (a column removed, or added required) is an error, unless it's accepted.
@@ -73,6 +73,8 @@ internal static class DatabaseSchema
                 shape["indexes"] = new JsonArray([.. table.Indexes.Select(i => (JsonNode)new JsonArray([.. i.Select(c => (JsonNode)c)]))]);
             if (table.Uniques.Count > 0)
                 shape["unique"] = new JsonArray([.. table.Uniques.Select(u => (JsonNode)new JsonArray([.. u.Columns.Select(c => (JsonNode)c)]))]);
+            if (table.Version is { } version && stored.ContainsKey(version.Name))
+                shape["version"] = version.Name;
             if (table.ForeignKeys.Count > 0)
             {
                 var foreignKeys = new JsonObject();
@@ -178,8 +180,13 @@ internal static class DatabaseSchema
                 else if (((bool?)value?["optional"] ?? false) && !((bool?)current["optional"] ?? false))
                     yield return (At(name), $"column '{name}.{column}' is required now, but the release running now leaves it empty (make it required once every instance writes it, and every row has it)");
             }
+            if (VersionChecks.Breaking(name, old, table) is { } versioned)
+                yield return (database.Tables.FirstOrDefault(t => t.Table.Text == name)?.Version?.Word.Span ?? At(name), versioned);
             foreach (var (column, value) in newColumns)
             {
+                // A version's own field can't be added as an Option first: what's said of the version is enough.
+                if (column == (string?)table["version"])
+                    continue;
                 if (!oldColumns.ContainsKey(column) && !((bool?)value?["optional"] ?? false))
                 {
                     yield return (At(name),

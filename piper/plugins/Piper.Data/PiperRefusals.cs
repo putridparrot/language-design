@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.ChangeTracking.Internal;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.EntityFrameworkCore.Update;
 using Piper.Runtime;
 
 namespace Piper.Data;
@@ -280,10 +281,65 @@ public static class PiperRefusals
 /// EF Core's state manager, removing or refusing the rows it's tracking that refer to one removed when it saves, rather
 /// than in <c>Remove</c>, which would throw before there's a save to answer. A context can only be told so once it's made,
 /// and has nowhere of its own to be, so it's told here. Internal to EF Core, as <see cref="PiperModelDiffer"/>'s base is.
+/// <para>
+/// It also raises the <c>version</c> of each row changed, as it's saved. A save refused puts them back, as the rows in
+/// memory would otherwise say a version nothing has. (EF Core doesn't tell an interceptor of a save refused by a version.)
+/// </para>
 /// </summary>
 #pragma warning disable EF1001
 internal sealed class PiperStateManager : StateManager
 {
     public PiperStateManager(StateManagerDependencies dependencies) : base(dependencies) => CascadeDeleteTiming = CascadeTiming.OnSaveChanges;
+
+    private readonly List<(InternalEntityEntry Row, IProperty Version)> _raised = [];
+
+    public override IList<IUpdateEntry> GetEntriesToSave(bool cascadeChanges)
+    {
+        var entries = base.GetEntriesToSave(cascadeChanges);
+        foreach (var entry in entries.OfType<InternalEntityEntry>().Where(e => e.EntityState == EntityState.Modified))
+        {
+            if (entry.EntityType.FindAnnotation(PiperModel.VersionAnnotation)?.Value is not string name || entry.EntityType.FindProperty(name) is not { } version)
+                continue;
+            // From the one read, so a save the connection's retries try again raises it once.
+            entry[version] = entry.GetOriginalValue(version) switch { int read => read + 1, long read => read + 1, var other => other };
+            _raised.Add((entry, version));
+        }
+        return entries;
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        _raised.Clear();
+        try
+        {
+            return base.SaveChanges(acceptAllChangesOnSuccess);
+        }
+        catch
+        {
+            PutBack();
+            throw;
+        }
+    }
+
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        _raised.Clear();
+        try
+        {
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            PutBack();
+            throw;
+        }
+    }
+
+    private void PutBack()
+    {
+        foreach (var (row, version) in _raised.Where(r => r.Row.EntityState == EntityState.Modified))
+            row[version] = row.GetOriginalValue(version);
+        _raised.Clear();
+    }
 }
 #pragma warning restore EF1001

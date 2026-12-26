@@ -47,6 +47,7 @@ public sealed class DataPlugin : IPiperPlugin
                 ["key"] = "The field (or fields, in parentheses) identifying each row: `HasKey`. Without it, EF Core looks for one named `id` or `<type>Id`.",
                 ["index"] = "An index on the field (or fields, in parentheses), for faster lookups: `HasIndex`.",
                 ["unique"] = "No two rows have the same value in the field (or fields, in parentheses): the database refuses the second. It's an index too. Any number can have None.",
+                ["version"] = "The field, an int or a long, counting a row's changes: Piper raises it as each is saved, and a change or removal is refused if someone else has changed the row since it was read.",
                 ["outbox"] = "A table of messages saved with the changes they tell of (`PiperOutbox`), and an `Outbox` property: " +
                              "`bus.In(db.Outbox).Publish(…)` before `SaveChangesAsync()`, and a relay sends them once saved.",
                 ["projections"] = "Tables where each projection into this database notes its version and how far it has read (`PiperProjections`, `PiperProjectionStreams`), saved with its changes to the view.",
@@ -64,16 +65,16 @@ public sealed class DataPlugin : IPiperPlugin
 
     /// <summary>
     /// A table, for the analysis: the columns its `key`, `index` and `unique` name (to check against its type), its key,
-    /// indexes and uniques (for the database's shape), and its foreign keys. <see cref="Key"/> is null when it has no `key`, and EF Core finds one.
+    /// indexes and uniques (for the database's shape), its foreign keys and its version. <see cref="Key"/> is null when it has no `key`, and EF Core finds one.
     /// </summary>
-    internal sealed record TableColumns(Token Table, TypeSyntax Entity, List<LiteralExpressionSyntax> Columns, List<string>? Key, List<List<string>> Indexes, List<Unique> Uniques, List<ForeignKey> ForeignKeys);
+    internal sealed record TableColumns(Token Table, TypeSyntax Entity, List<LiteralExpressionSyntax> Columns, List<string>? Key, List<List<string>> Indexes, List<Unique> Uniques, List<ForeignKey> ForeignKeys, RowVersion? Version);
 
     /// <summary>A database, for the analysis: its tables, and whether it has Piper's own.</summary>
     internal sealed record DatabaseData(Token Name, List<TableColumns> Tables, bool Outbox, bool Idempotency, bool Projections = false);
 
     /// <summary>
     /// database = "database" IDENT "{" { table | "outbox" ";" | "idempotency" ";" | "projections" ";" } "}" ;
-    /// table    = "table" IDENT ":" type { ( "key" | "index" | "unique" ) columns | foreignKey } ";" ;   (foreignKey: see ForeignKey)
+    /// table    = "table" IDENT ":" type { ( "key" | "index" | "unique" ) columns | "version" IDENT | foreignKey } ";" ;   (foreignKey: see ForeignKey)
     /// columns  = IDENT | "(" IDENT { "," IDENT } ")" ;
     /// </summary>
     private static IEnumerable<DeclarationSyntax> Database(PluginParser p)
@@ -144,7 +145,8 @@ public sealed class DataPlugin : IPiperPlugin
             var indexes = new List<List<string>>();
             var uniques = new List<Unique>();
             var foreignKeys = new List<ForeignKey>();
-            while (p.AtWord("key") || p.AtWord("index") || p.AtWord("unique") || p.AtWord("foreign"))
+            RowVersion? version = null;
+            while (p.AtWord("key") || p.AtWord("index") || p.AtWord("unique") || p.AtWord("version") || p.AtWord("foreign"))
             {
                 if (p.AtWord("foreign"))
                 {
@@ -154,6 +156,19 @@ public sealed class DataPlugin : IPiperPlugin
                     continue;
                 }
                 var word = p.ReadWord();
+                if (word.Text == "version")
+                {
+                    var column = Column(p.Expect(TokenKind.Identifier));
+                    if (version is not null)
+                    {
+                        p.Report(word.Span, $"Table '{table.Text}' has a version already, '{version.Name}'.");
+                        continue;
+                    }
+                    version = new RowVersion(word, column);
+                    columns.Add(column);
+                    model.Add(p.Template.Statement("Piper.Data.PiperModel.Version<$entity>(model, $column);", ("entity", entity), ("column", column)));
+                    continue;
+                }
                 var named = Columns(p);
                 columns.AddRange(named);
                 if (word.Text == "unique")
@@ -174,7 +189,7 @@ public sealed class DataPlugin : IPiperPlugin
             p.Expect(TokenKind.Semicolon);
             if (duplicate)
                 continue;
-            tables.Add(new TableColumns(table, entity, columns, key, indexes, uniques, foreignKeys));
+            tables.Add(new TableColumns(table, entity, columns, key, indexes, uniques, foreignKeys, version));
 
             // `prop Orders => DbSet<Order> = Set<Order>();`
             int i = properties.Count;
@@ -317,11 +332,14 @@ public sealed class DataPlugin : IPiperPlugin
         {
             names.Add(p.Expect(TokenKind.Identifier));
         }
-        return [.. names.Select(n => new LiteralExpressionSyntax(n.Span, new Token(TokenKind.StringLiteral, n.Span, $"\"{n.Text}\"", n.Text), n.Text))];
+        return [.. names.Select(Column)];
     }
 
+    private static LiteralExpressionSyntax Column(Token name) =>
+        new(name.Span, new Token(TokenKind.StringLiteral, name.Span, $"\"{name.Text}\"", name.Text), name.Text);
+
     /// <summary>
-    /// Checks each column a `key`, `index`, `unique` or `foreign key` names against its table's type, once types are known: EF Core would only
+    /// Checks each column a `key`, `index`, `unique`, `version` or `foreign key` names against its table's type, once types are known: EF Core would only
     /// find a missing one when the model is first built. A record's fields count, and a class's public fields and
     /// properties (its private ones are C# fields, which EF Core doesn't map).
     /// Then records each database's shape in <c>Name.schema.json</c> beside it, checked against the one recorded (see
@@ -359,6 +377,7 @@ public sealed class DataPlugin : IPiperPlugin
 
             ForeignKeyChecks.Check(analysis, expansion, database);
             UniqueChecks.Check(analysis, expansion, database);
+            VersionChecks.Check(analysis, expansion, database);
 
             // Its shape, recorded in `Name.schema.json` beside it, and checked against the last recorded.
             if (database.Name.IsMissing)

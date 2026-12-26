@@ -1403,7 +1403,7 @@ someone else has changed, which has [a design of its own](#a-row-version-a-desig
 
 ### A row version: a design
 
-**Status:** agreed; being built, in the order below.
+**Status:** agreed. Done: `version` and its migrations (see [plugins](plugins.md#a-row-version)). Next: `IssuesChanged`.
 
 **The problem.** Two people open the same issue, both change it, and the second save silently replaces the first. No
 constraint can refuse it, as each save is valid alone. It happens within one request too: apps/tracker's `Transition` reads
@@ -1500,12 +1500,12 @@ puts it back.
 Expanding then contracting doesn't help here, as the version protects only once every writer raises it. So it takes
 `--accept-breaking`. Until the old release stops, its saves can overwrite others unseen, as they do today, so it
 leaves nothing worse than it was. A new field is required, so a row the old release adds must get
-a value too. Rows there already should start at 0. Both are to be tested in step 1.
+a value too. Tested: both it and the rows there already start at 0.
 
 **In order:**
 
-1. **`version`:** the clause, its checks, the model, raising it, the shape and its breaking changes, and migrations.
-   Tested on all three databases, with rows there before the migration and rows added by the old release after it.
+1. ~~`version`~~, done: the clause, its checks, the model, raising it, the shape and its breaking changes, and migrations.
+   A `version` that's `mut` is a warning too, as EF Core ignores a value assigned to it when it compares. Tested on all three databases, with rows there before the migration and rows added by the old release after it.
 2. **`IssuesChanged`** from `TrySaveChangesAsync`, apart from `RowGone`.
 3. **apps/tracker uses it:** a `revision` on issues, with a migration, and `Transition` answering 409 when two moves
    race. A test has two moves read the same issue, and checks that one is saved and one `IssueChanged` sent.
