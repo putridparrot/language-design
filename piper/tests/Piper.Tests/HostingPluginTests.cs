@@ -302,6 +302,8 @@ public class HostingPluginTests
     [InlineData("host H { singleton Clock => LoggingClock; worker (clock: Clock) => {}; }", "H {", "Clock can't be made, as it needs itself: Clock (LoggingClock) → Clock (LoggingClock).")]
     [InlineData("host H { singleton Clock => LoggingClock; configure { Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<Clock>(builder.Services, provider => FixedClock()); } worker (clock: Clock) => {}; }", null, null)]
     [InlineData("host H { singleton Top; singleton Left; singleton Right; singleton Store; worker (top: Top) => {}; }", null, null)]
+    [InlineData("class Repo<T>() {} class Uses<T>(repo: Repo<T>) {} host H { singleton Repo<int>; singleton Uses<int>; worker (uses: Uses<int>) => {}; }", null, null)]
+    [InlineData("class Loop<T>(back: Back<T>) {} class Back<T>(loop: Loop<T>) {} host H { singleton Loop<int>; singleton Back<int>; }", "H {", "Back<int> can't be made, as it needs itself: Back<int> → Loop<int> → Back<int>.")]
     public void A_hosts_handlers_need_services_it_registers(string host, string? at, string? message)
     {
         var text = Services + host;

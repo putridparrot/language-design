@@ -7,6 +7,11 @@
 - New: a `services` block is checked for that too, and for a singleton that takes a scoped service, whether or not a `server` or
   `host` uses it. They're errors at the registration to change, rather than at the `server`. .NET runs a singleton keeping a scoped
   service without a word, so a console program that did has a new error: make the scoped service a singleton, which is what it had.
+- New: a program that builds its own provider, `AppServices(ServiceCollection()).BuildServiceProvider()`, is checked for what's
+  missing. `provider.GetRequiredService<Reminder>()` in the same function is an error where a Reminder can't be made, and another
+  class lacking something is a warning.
+- Fixed: a generic class needing another, `class Uses<T>(repo: Repo<T>)` registered as `Uses<int>` beside `Repo<int>`, was an error in
+  a `server` or `host`, which looked for a `Repo<T>`.
 
 ## 0.2.0
 
