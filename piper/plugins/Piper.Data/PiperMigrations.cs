@@ -287,7 +287,8 @@ public static class PiperMigrations
             var orphans = running is not null && ex.Message.Contains("FOREIGN KEY constraint failed", StringComparison.Ordinal) && Rebuilt.Match(running) is { Success: true } rebuilt
                 ? $" '{rebuilt.Groups[1].Value}' has rows referring to ones that aren't there: remove them, or add what they refer to, and migrate again."
                 : "";
-            throw new InvalidOperationException($"Migration {script.Id} failed, and was rolled back: {ex.Message}{orphans}", ex);
+            var duplicates = running is not null && IsDuplicate(ex) ? Duplicates(running) : "";
+            throw new InvalidOperationException($"Migration {script.Id} failed, and was rolled back: {ex.Message}{orphans}{duplicates}", ex);
         }
         finally
         {
@@ -320,6 +321,30 @@ public static class PiperMigrations
 
     /// <summary>A table's rows being copied into the one that replaces it, as SQLite's scripts change a table.</summary>
     private static readonly Regex Rebuilt = new(@"^\s*INSERT INTO ""ef_temp_([^""]+)""", RegexOptions.CultureInvariant);
+
+    /// <summary>A unique index's table and columns, as each provider's scripts write it, its names quoted or not.</summary>
+    private static readonly Regex UniqueIndex = new(
+        @"^\s*(?:--[^\n]*\n\s*)*CREATE\s+UNIQUE\s+INDEX\s+\S+\s+ON\s+([^\s(]+)\s*\(([^)]*)\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>Whether a statement failed as rows had the same values, by the provider's own number for it (SQL Server's, making an index).</summary>
+    private static bool IsDuplicate(Exception ex) =>
+        ex is DbException { SqlState: "23505" }
+        || ex.GetType().GetProperty("SqliteExtendedErrorCode")?.GetValue(ex) is 2067
+        || ex.GetType().GetProperty("Number")?.GetValue(ex) is 1505;
+
+    /// <summary>What to do about the rows that stopped a unique index being made, with a query finding them, in the script's own SQL.</summary>
+    private static string Duplicates(string sql)
+    {
+        if (UniqueIndex.Match(sql) is not { Success: true } index)
+            return "";
+        var (table, columns) = (index.Groups[1].Value, index.Groups[2].Value);
+        var names = string.Join(", ", columns.Split(", ").Select(Unquoted));
+        var filled = string.Join(" AND ", columns.Split(", ").Select(c => $"{c} IS NOT NULL"));
+        return $" '{Unquoted(table)}' has rows with the same ({names}), which is unique now. This finds them: " +
+               $"SELECT {columns}, COUNT(*) FROM {table} WHERE {filled} GROUP BY {columns} HAVING COUNT(*) > 1. Change or remove them, and migrate again.";
+
+        static string Unquoted(string name) => name.Trim('[', ']', '"');
+    }
 
     private static readonly Regex Create = new(
         @"^\s*(?:--[^\n]*\n\s*)*CREATE\s+(?:UNIQUE\s+)?(TABLE|INDEX)\s+(?:IF\s+NOT\s+EXISTS\s+)?[\[""`]?([^\s\]""`(]+)",
