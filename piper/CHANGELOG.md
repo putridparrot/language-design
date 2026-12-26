@@ -25,6 +25,10 @@
   checked either, one that was misspelt, or can't go on a parameter, is now an error.
 - Fixed: `[AttributeUsage(…)]` or `[Conditional("…")]` on a type that isn't an attribute class was an internal compiler error. It says
   now that the type has to derive from `System.Attribute`.
+- Fixed: more misplaced attributes that were internal compiler errors are explained where they're written: `[Conditional]` on a function
+  that returns a value, is async, overrides a method or implements a trait's (and using a conditional one as a value); `[CallerLineNumber]`
+  and its like on a parameter with no default, or of a type that can't hold what they give; `[Extension]` and others only the C#
+  compiler may write; and an attribute for classes alone on a `newtype`, which is a C# struct.
 
 ## 0.3.0
 

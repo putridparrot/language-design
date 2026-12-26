@@ -630,6 +630,90 @@ public class BinderTests
         Assert.Contains("unless it's a class that derives from System.Attribute.", error.Message);
     }
 
+    /// <summary>Rules of C#'s that an attribute's own usage doesn't say, each of which was an internal compiler error.</summary>
+    [Theory]
+    [InlineData("[Conditional(\"DEBUG\")] fn F() => int = 1;", "so it can't return a value.")]
+    [InlineData("[Conditional(\"DEBUG\")] async fn F() { await System.Threading.Tasks.Task.Yield(); }", "so it can't be async, as they'd have no Task to give.")]
+    [InlineData("[Conditional(\"not a name\")] fn F() { }", "\"not a name\" isn't a symbol's name, such as \"DEBUG\".")]
+    [InlineData("const Name = \"a b\"; [Conditional(Name)] fn F() { }", "\"a b\" isn't a symbol's name")]
+    [InlineData("trait T { [Conditional(\"DEBUG\")] fn F(); }", "so it can't be a trait's method.")]
+    [InlineData("trait T { [Conditional(\"DEBUG\")] fn F() { } }", "so it can't be a trait's method.")]
+    [InlineData("trait T { fn F(); } class A(): T { [Conditional(\"DEBUG\")] fn F() { } }", "so it can't implement T's 'F'.")]
+    [InlineData("trait P { fn F(); } trait T: P { } class A(): T { [Conditional(\"DEBUG\")] fn F() { } }", "so it can't implement P's 'F'.")]
+    [InlineData("trait T { fn F(); } record R(x: int); extend R: T { [Conditional(\"DEBUG\")] fn F() { } }", "so it can't implement T's 'F'.")]
+    [InlineData("class A(): IDisposable { [Conditional(\"DEBUG\")] fn Dispose() { } }", "so it can't implement IDisposable's 'Dispose'.")]
+    [InlineData("class B() { virtual fn F() { } } class A(): B() { [Conditional(\"DEBUG\")] override fn F() { } }", "it goes on the virtual method, not on what overrides it.")]
+    [InlineData("fn F([CallerLineNumber] n: int) { }", "so that needs a default: '= 0'.")]
+    [InlineData("fn F([CallerMemberName] n: string) { }", "so that needs a default: '= \"\"'.")]
+    [InlineData("fn F([CallerLineNumber] n: string = \"\") { }", "it gives an int, which a parameter of type 'string' can't take.")]
+    [InlineData("fn F([CallerLineNumber] n: short = 0) { }", "it gives an int, which a parameter of type 'short' can't take.")]
+    [InlineData("fn F([CallerFilePath] n: string? = null) { }", "it gives a string, which a parameter of type 'string?' can't take.")]
+    [InlineData("fn F(a: int, [CallerArgumentExpression(\"a\")] n: int = 0) { }", "it gives a string, which a parameter of type 'int' can't take.")]
+    [InlineData("record R([CallerLineNumber] n: int);", "so that needs a default")]
+    [InlineData("enum E { A([CallerLineNumber] n: int) }", "so that needs a default")]
+    [InlineData("class A([CallerLineNumber] n: int) { }", "so that needs a default")]
+    [InlineData("trait T { fn F([CallerLineNumber] n: int); }", "so that needs a default")]
+    [InlineData("fn F() { let f = ([CallerLineNumber] n: int) => n; PrintLine(f(1)); }", "so that needs a default")]
+    [InlineData("[Extension] fn F() { }", "the C# compiler adds it itself, where it's needed. To add a method to a type, use 'extend'.")]
+    [InlineData("[Extension] class A { }", "To add a method to a type, use 'extend'.")]
+    [InlineData("[IsReadOnly] newtype A = int;", "the C# compiler adds it itself, where it's needed.")]
+    [InlineData("[IsByRefLike] newtype A = int;", "the C# compiler adds it itself, where it's needed.")]
+    [InlineData("class A { [FixedBuffer(typeof(int), 3)] let x = 1; }", "the C# compiler adds it itself, where it's needed.")]
+    [InlineData("[System.Text.Json.Serialization.JsonSerializable(typeof(int))] newtype A = int;", "can't be applied to a newtype; it's valid on: Class.")]
+    [InlineData("[InlineArray(4)] newtype A = int;", "can't be applied to a newtype")]
+    public void An_attribute_keeps_to_csharps_rules(string program, string message)
+    {
+        var error = Assert.Single(Compilation.Compile($"using System; using System.Diagnostics; using System.Runtime.CompilerServices; {program} fn Main() {{ }}").Diagnostics);
+        Assert.Equal("PIP0331", error.Code);
+        Assert.Contains(message, error.Message);
+    }
+
+    [Theory]
+    [InlineData("[System.Diagnostics.Conditional(\"DEBUG\")] fn F(x: int) { } fn Main() { [1].ForEach(F); }", "'(x) => F(x)'")]
+    [InlineData("[System.Diagnostics.Conditional(\"DEBUG\")] fn F() { } fn Main() { let f: System.Action = F; f(); }", "'() => F()'")]
+    [InlineData("class A { [System.Diagnostics.Conditional(\"DEBUG\")] static fn F(x: int, y: int) { } } fn Main() { let f = A.F; }", "'(x, y) => F(x, y)'")]
+    public void A_conditional_function_is_only_called(string program, string message)
+    {
+        var error = Assert.Single(Compilation.Compile(program).Diagnostics);
+        Assert.Equal("PIP0523", error.Code);
+        Assert.Contains(message, error.Message);
+    }
+
+    [Fact]
+    public void Attributes_that_keep_to_csharps_rules_work()
+    {
+        var result = Compilation.Compile([new Piper.Text.SourceText("""
+            using System;
+            using System.Diagnostics;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.InteropServices;
+            [type: Serializable, StructLayout(LayoutKind.Auto)] newtype Id = int;
+            record Place([CallerLineNumber] line: int = 0);
+            class Log(): IDisposable {
+                fn Dispose() { }
+                [Conditional("NOPE")] fn Debug() { PrintLine("left out"); }
+                [Conditional("NOPE")] virtual fn Trace() { PrintLine("left out"); }
+                [Conditional("NOPE")] static fn All() { PrintLine("left out"); }
+            }
+            [Conditional("NOPE")] fn Each(x: int) { PrintLine("left out"); }
+            fn Where([CallerMemberName] name: string = "", [CallerLineNumber] line: long = 0) => string = $"{name} {line}";
+            fn Said(value: int, [CallerArgumentExpression("value")] text: string = "") => string = text;
+            fn Main() {
+                using let log = Log();
+                log.Debug(); log.Trace(); Log.All();
+                [1].ForEach(x => Each(x));
+                PrintLine(Id(5));
+                PrintLine(Place());
+                PrintLine(Where());
+                PrintLine(Said(1 + 2));
+            }
+            """, "main.piper")], new CompilationOptions(LineDirectives: true));
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        var run = Runner.Run(result.Files);
+        Assert.Empty(run.Errors);
+        Assert.Equal(["5", "Place { line = 21 }", "Main 22", "1 + 2"], run.Output.Trim().ReplaceLineEndings("\n").Split('\n'));
+    }
+
     [Fact]
     public void An_attribute_class_takes_an_attribute_usage()
     {

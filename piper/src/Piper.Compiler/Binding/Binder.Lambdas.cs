@@ -208,7 +208,7 @@ public sealed partial class Binder
             if (parameterTypes is not null && annotated is not null && annotated != type && annotated != TypeSymbol.Error)
                 _diagnostics.ReportLambdaParameterType(parameter.Span, parameter.Name.Text, type, annotated);
             parameters.Add(Declared(new VariableSymbol(parameter.Name.Text, type, isMutable: false, VariableKind.Parameter), parameter.Name));
-            parameters[^1].Attributes = BindAttributeList(parameter.Attributes, AttributeTargets.Parameter, "a parameter");
+            parameters[^1].Attributes = BindAttributeList(parameter.Attributes, AttributeTargets.Parameter, "a parameter", given: (type, false));
             if (mayBeMissing)
                 optional.Add(parameters[^1]);
         }
@@ -321,6 +321,11 @@ public sealed partial class Binder
         if (function.Declaration is null)
             return null;
         CheckErrorsWorkedOut(function, span);
+        if (function.Attributes.Any(a => ClrTypes.ToClr(a.Type) == typeof(System.Diagnostics.ConditionalAttribute)))
+        {
+            _diagnostics.ReportConditionalAsValue(span, function.Name, string.Join(", ", function.Parameters.Select(p => p.Name)));
+            return new BoundErrorExpression();
+        }
 
         var signature = expected is null ? null : DelegateSignature(expected);
         var map = new Dictionary<TypeParameterSymbol, TypeSymbol>();

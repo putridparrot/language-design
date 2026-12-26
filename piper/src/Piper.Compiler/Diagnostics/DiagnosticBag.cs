@@ -823,6 +823,15 @@ public sealed class DiagnosticBag : IEnumerable<Diagnostic>
     public void ReportNotAnAttributeClass(TextSpan span, string attribute, string what) =>
         Error("PIP0331", span, $"'{attribute}' can't be applied to {what}, unless it's a class that derives from System.Attribute.");
 
+    public void ReportCompilersAttribute(TextSpan span, string attribute, string instead) =>
+        Error("PIP0331", span, $"'{attribute}' can't be written: the C# compiler adds it itself, where it's needed.{instead}");
+
+    public void ReportMisplacedAttribute(TextSpan span, string attribute, string why) =>
+        Error("PIP0331", span, $"'{attribute}' can't be applied here: {why}.");
+
+    public void ReportConditionalAsValue(TextSpan span, string name, string parameters) =>
+        Error("PIP0523", span, $"'{name}' is [Conditional], so calls to it can be left out, and it can't be used as a value. Call it in a lambda: '({parameters}) => {name}({parameters})'.");
+
     public void ReportUnknownAttributeTarget(TextSpan span, string target, string what, IReadOnlyList<string> allowed) =>
         Error("PIP0514", span, $"'{target}:' isn't an attribute target for {what}; use {string.Join(" or ", allowed.Select(a => $"'{a}:'"))}.");
 
