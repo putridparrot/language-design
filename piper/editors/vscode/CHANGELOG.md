@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.8
+
+No changes; released with Piper 0.1.8.
+
 ## 0.1.7
 
 No changes; released with Piper 0.1.7.

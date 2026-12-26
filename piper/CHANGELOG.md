@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.8
 
 - New: `unique code`, or `unique (projectId, title)`, on a `database`'s table. The database refuses a second row with the
   same values, though any number can have None, on SQL Server too. It's in the recorded shape and migrations. Adding one
