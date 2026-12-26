@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- New: a `database`'s query can compare an optional column with an optional value:
+  `db.Issues.Where(i => i.assignee == wanted)`, where `wanted` is a `string?`, finds those assigned to no one when it's
+  None. It was an error as the query ran. A group's key and a selected column can be compared so too.
+- New: `LeftJoin` and `GroupJoin` by an optional column, as `Join` could be.
+- Fixed: a compiled query (`EF.CompileQuery`) comparing an optional column with a parameter found nothing when it was None.
+
 ## 0.1.9
 
 - New: `version revision` on a `database`'s table names an `int` or `long` field counting the row's changes. Piper

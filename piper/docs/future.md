@@ -1029,7 +1029,8 @@ Server-side HTML belongs with [UI](#ui) (htmx over plain endpoints), not Razor.
   (apps/tracker uses it), and so are ~~migrations~~ (a database's shape recorded and checked as it builds, and
   `piper db migrate` writing reviewed SQL scripts from it; see [plugins](plugins.md#migrations-a-databases-shape-and-the-sql-that-changes-it)).
   So are ~~relationships between tables~~ (`foreign key`; see [its design](#relationships-between-tables-a-design)).
-  Still to come: comparing an optional column with an optional variable in a query.
+  So is ~~comparing an optional column with an optional variable in a query~~, and joining by one. Still to come: a
+  `LeftJoin`'s other row typed as optional, and a list's `Contains` finding None.
 - ~~**Background work**~~ in a `server`, done: `hosted Mailer;` (`AddHostedService`), and `worker` handlers whose
   parameters are services, run for the app's life or `every` period (apps/auction's clock is one), and in a `host` too.
 - **Composition and testing:** a `services` block including another (a library's), and replacing a registration in a
@@ -1246,7 +1247,7 @@ It has two costs:
 3. ~~apps/tracker uses it~~, done, with a migration for the databases it has (0002-foreign-keys). Its own check stays,
    for the "no such project" answer; the constraint covers the moment between the check and the save.
 
-**Left for later:** `LeftJoin` and `GroupJoin` by an optional column. A refused save as a typed error, and `unique`, have
+**Since done:** `LeftJoin` and `GroupJoin` by an optional column. A refused save as a typed error, and `unique`, have
 [a design of their own](#refused-saves-and-unique-a-design).
 
 **Decided:**

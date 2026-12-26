@@ -13,14 +13,14 @@ namespace Piper.Data;
 public static class PiperModel
 {
     /// <summary>
-    /// From <c>OnConfiguring</c>: queries comparing Options translate (see <see cref="PiperQueries"/>), and removing a row
+    /// From <c>OnConfiguring</c>: queries comparing Options translate (see <see cref="PiperQueryCompiler"/>), and removing a row
     /// others refer to is refused as it's saved and a table's <c>version</c> raised
     /// (see <see cref="PiperStateManager"/>).
     /// </summary>
 #pragma warning disable EF1001
     public static void Configuring(DbContextOptionsBuilder options) =>
         options.AddInterceptors(PiperQueries.Instance)
-            .ReplaceService<Microsoft.EntityFrameworkCore.Query.IEvaluatableExpressionFilter, PiperEvaluatableFilter>()
+            .ReplaceService<Microsoft.EntityFrameworkCore.Query.Internal.IQueryCompiler, PiperQueryCompiler>()
             .ReplaceService<Microsoft.EntityFrameworkCore.Migrations.IMigrationsModelDiffer, PiperModelDiffer>()
             .ReplaceService<Microsoft.EntityFrameworkCore.ChangeTracking.Internal.IStateManager, PiperStateManager>();
 #pragma warning restore EF1001

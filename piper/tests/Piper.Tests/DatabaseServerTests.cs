@@ -525,6 +525,31 @@ public class DatabaseServerTests(DatabaseServers servers, ITestOutputHelper outp
     [Theory]
     [InlineData("postgres")]
     [InlineData("sqlserver")]
+    public void An_optional_column_is_compared_with_an_optional_value_on_every_server(string provider)
+    {
+        if (Server(provider) is not { } server)
+            return;
+        using var folder = new Folder();
+        var result = Compile(folder, $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Threading.Tasks;
+            using Microsoft.EntityFrameworkCore;
+
+            fn Open() => Tracker {
+                let db = Piper.Data.PiperDatabase.Factory<Tracker>("{{provider}}", "{{server}};Database={{Database()}}")();
+                let _ = db.Database.EnsureCreated();
+                db
+            }
+
+            """ + DataPluginTests.Optionals);
+        Assert.Equal(DataPluginTests.OptionalsAsked, Run(result));
+    }
+
+    [Theory]
+    [InlineData("postgres")]
+    [InlineData("sqlserver")]
     public void The_baseline_on_a_database_EnsureCreated_made_makes_only_whats_missing(string provider)
     {
         if (Server(provider) is not { } server)
