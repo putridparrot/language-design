@@ -969,6 +969,44 @@ public class WebPluginTests
         Assert.Equal(text.LastIndexOf(at, StringComparison.Ordinal), error.Span.Start);
     }
 
+    /// <summary>An endpoint and a worker take what an open generic gives, whose own needs are the server's to register.</summary>
+    [Fact]
+    public void A_handler_can_take_what_an_open_generic_gives()
+    {
+        const string Program = """
+            using System.Threading.Tasks;
+            using Piper.Web;
+            trait Repo<T> { fn Say() => string; }
+            class Db() { }
+            class Sql<T>(db: Db): Repo<T> { fn Say() => string = $"sql {typeof(T).Name}"; }
+            endpoints Api { get "/" (repo: Repo<string>) => repo.Say(); }
+            server Shop(seen: TaskCompletionSource<string>) {
+                logging off;
+                scoped Repo<> => Sql<>;
+                scoped Db;
+                endpoints Api;
+                worker (repo: Repo<int>) => { seen.SetResult(repo.Say()); };
+            }
+            fn Main() {}
+            async test "each is made for its type" {
+                let seen = TaskCompletionSource<string>();
+                using let shop = await TestClient.Start(() => Shop(seen));
+                AssertEqual("sql String", await shop.GetStringAsync("/"));
+                AssertEqual("sql Int32", await seen.Task.WaitAsync(System.TimeSpan.FromSeconds(30)));
+            }
+            """;
+        var options = new CompilationOptions(LineDirectives: true, IncludeTests: true) { Plugins = Web.Value.Plugins, References = Web.Value.References };
+        var result = Compilation.Compile([new SourceText(Program, "main.piper")], options);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        Assert.Empty(result.Diagnostics);
+        var run = Runner.RunTests(result.Files, references: result.References);
+        Assert.Empty(run.Errors);
+        Assert.True(Assert.Single(run.Results).Passed, run.Results[0].Failure);
+
+        var lacking = Compilation.Compile([new SourceText(Program.Replace("    scoped Db;\n", "").Replace("    scoped Db;\r\n", ""), "main.piper")], options);
+        Assert.Contains("Sql<T> (registered for Repo<T>) takes a Db, which Shop doesn't register.", Assert.Single(lacking.Diagnostics).Message);
+    }
+
     /// <summary>ASP.NET Core and Piper.Hosting both give a handler the service with the key its attribute says.</summary>
     [Fact]
     public void A_handler_can_take_a_keyed_service()

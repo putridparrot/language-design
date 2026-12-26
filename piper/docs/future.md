@@ -1018,8 +1018,7 @@ Server-side HTML belongs with [UI](#ui) (htmx over plain endpoints), not Razor.
   provider the program builds itself for the first (see [the design](#checking-a-services-block-a-design)).
 - **Several implementations of a service,** done: `singleton many Handler => AuditHandler;`, taken as an `IEnumerable<Handler>`.
 - **Keyed services,** done: `singleton Cache["fast"] => MemoryCache;`, taken with `[FromKeyedServices("fast")]`.
-- **Open generics** (`scoped Repository<> => SqlRepository<>;`), to come, as
-  [designed](#more-ways-to-register-a-service-a-design).
+- **Open generics,** done: `scoped Repository<> => SqlRepository<>;` (see [the design](#more-ways-to-register-a-service-a-design) of all three).
 - **Configuration and options:** typed configuration is done (the `config` plugin), and a `server` registers one with
   `config Smtp;` (as `IOptions<Smtp>` too), and so does a `host`, for programs without a web server. Still to come:
   reloading it when appsettings.json changes.
@@ -1722,9 +1721,9 @@ Neither needs a change to the compiler.
 
 ### More ways to register a service: a design
 
-**Status:** agreed. What is done is marked in the order below.
+**Status:** agreed, and done.
 
-**The problem.** A `services` block, `server` or `host` registers one implementation of one type at a time. .NET's container does three
+**The problem.** A `services` block, `server` or `host` registered one implementation of one type at a time. .NET's container does three
 more things that programs commonly use, and none can be said here: several implementations of one service, services told apart by a
 key, and one registration for a generic type whatever its arguments. A program can register the first two by hand, but then Piper's
 checks don't understand them.
@@ -1789,6 +1788,7 @@ services AppServices {
 - **Checked as it compiles:** `SqlRepository<T>` has to be a `Repository<T>`, with the same parameters in the same order. .NET takes two
   plain `Type`s, and finds out as it runs.
 - **The checks follow it.** A class taking a `Repository<Order>` has one, made as a `SqlRepository<Order>`, whose own needs are followed.
+- **A trait bound is checked too.** .NET doesn't know Piper's, so it would make a `Bound<int>` of a `class Bound<T: Named>`.
 
 All three are for a `server` and `host` too, which read registrations with the same code.
 
@@ -1805,7 +1805,8 @@ key.
 2. ~~`many`~~, done, with the checks following `IEnumerable<…>`, and a service registered twice in a `server` or `host`. A program that
    builds its own provider is checked too: `GetRequiredService<Handler>()` is an error, and `GetServices<Handler>()` is what to ask for.
 3. ~~Keyed services~~, done. A lambda's parameters couldn't have attributes, which a handler's need, so now they can.
-4. **`typeof(Repository<>)`** in the compiler, then open generics.
+4. ~~`typeof(Repository<>)` in the compiler, then open generics~~, done. Open generics registered by hand are read as well, so they no
+   longer turn a `server`'s errors into warnings.
 
 **Decided:**
 

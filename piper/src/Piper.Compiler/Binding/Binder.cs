@@ -484,6 +484,7 @@ public sealed partial class Binder
             ExternalConformances = [.. _externalConformances.SelectMany(e => e.Value.Select(c => new ExternalConformance(e.Key, c.Trait, c.File)))],
             Tests = boundTests,
             Constants = constants,
+            IsA = Implements,
         };
     }
 
@@ -1802,6 +1803,36 @@ public sealed partial class Binder
 
         var displayName = named.Qualifier.IsEmpty ? name.Text : $"{string.Join(".", named.Qualifier.Select(q => q.Text))}.{name.Text}";
         return BindNamedType(ResolveTypeName(named), name, displayName, named.TypeArguments, syntax.Span, isQualified: !named.Qualifier.IsEmpty);
+    }
+
+    /// <summary>`typeof(Point)`, or an open generic's, `typeof(Repository<>)`, which gives its definition.</summary>
+    private BoundExpression BindTypeOf(TypeOfExpressionSyntax syntax)
+    {
+        if (syntax.Type is not NamedTypeSyntax { OpenArity: > 0 and var arity } open)
+            return new BoundTypeOfExpression(BindType(syntax.Type));
+
+        var symbol = ResolveTypeName(open);
+        int parameters = symbol switch
+        {
+            ClrTypeGroupSymbol group => group.WithArity(arity) is null ? group.Types.Max(t => t.GetGenericArguments().Length) : arity,
+            ClrTypeSymbol { IsGenericDefinition: true } clr => clr.Type.GetGenericArguments().Length,
+            GenericTypeDefinition { IsGeneric: true } generic => generic.TypeParameters.Length,
+            _ => 0,
+        };
+        if (parameters == 0)
+        {
+            // Not generic, or not a type: reported as it would be without its brackets.
+            if (BindNamedType(symbol, open.Name, open.Name.Text, [], open.Span, isQualified: !open.Qualifier.IsEmpty) is var type && type != TypeSymbol.Error)
+                _diagnostics.ReportNotGeneric(open.Span, type.Name);
+            return new BoundTypeOfExpression(TypeSymbol.Error);
+        }
+        if (parameters != arity)
+        {
+            _diagnostics.ReportTypeArgumentCount(open.Span, open.Name.Text, parameters, arity);
+            return new BoundTypeOfExpression(TypeSymbol.Error);
+        }
+        var definition = symbol is ClrTypeGroupSymbol types ? ClrTypeSymbol.For(types.WithArity(arity)!) : (TypeSymbol)symbol!;
+        return new BoundTypeOfExpression(definition) { OpenArity = arity };
     }
 
     /// <summary>

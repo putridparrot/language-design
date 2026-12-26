@@ -187,7 +187,8 @@ public sealed class ParallelPlugin : IPiperPlugin
   - **Highlighting:** words read with `ExpectWord` or `ReadWord` are coloured as keywords in the editor, as the
     plugin's own keyword is. Read them with these, not `NextToken`. It also gives Piper's parser for the
   pieces: `ParseExpression`, `ParseExpressionBeforeBlock` (where a `{` follows), `ParseBlock`, `ParseAsyncBlock`
-  (for a block the rewritten code runs in async code, so it can `await`), `ParseType`, `ParsePattern`,
+  (for a block the rewritten code runs in async code, so it can `await`), `ParseType`,
+  `ParseOpenableType` (a type that may also be an open generic, `Repository<>`), `ParsePattern`,
   `ParseLambdaParameters` (with `attributes: true` for a handler that stays a lambda, whose attributes .NET reads),
   `ParseVariableDeclaration` and `ParseDeclaration`. Like Piper's parser, these never throw:
   a missing token is reported and synthesized, so the plugin can carry on.
@@ -692,6 +693,23 @@ A program calls them as `AppServices(builder.Services)` and `Api(app)`.
   constant string, written out or a `const`, so a `server`, a `host` or a provider the program builds is checked for it: `No Cache is
   registered as "fats"; there are "big" and "fast"`. The same key twice for a service is an error. A keyed service isn't a plain
   one: taking a `Cache` with no key, when all have keys, is an error that lists them. `many` can't have a key.
+- **Open generics** register a generic type once, whatever its arguments:
+
+  ```piper
+  services AppServices {
+      scoped Repository<> => SqlRepository<>;     // any Repository<T> is a SqlRepository<T>
+      scoped Repository<Audit> => AuditLog;       // but this one is an AuditLog
+      scoped Orders;                              // class Orders(repository: Repository<Order>)
+  }
+  ```
+
+  As in C#, there's a comma for each argument after the first (`Map<,> => HashMap<,>`). The class has to implement the service for any
+  type, with the same type parameters in the same order, or it's an error, where .NET would throw as it ran. One registered with its
+  arguments is used before an open one, in whichever order they're written. With `many`, an `IEnumerable<Repository<Order>>` has
+  both. The checks follow what's taken: `Orders` needs what a `SqlRepository<Order>` needs. .NET doesn't know a trait that a type
+  parameter must have, so with `class SqlRepository<T: Entity>`, taking a `Repository<int>` is an error here: `its T has to be an
+  Entity, which int isn't`. .NET makes each instance itself, so an open generic can't be given a value or a factory (`=`), and it can't
+  have a key.
 - **What's wrong wherever it's used** is an error at the registration to change: a singleton whose class takes a scoped
   service of the same block (`Cache is a singleton, but takes Session, which is scoped: it would keep the first scope's for every
   other`), which .NET allows without a word unless it's asked to validate, and a class that needs itself, through the
@@ -1191,7 +1209,7 @@ async fn Main() => Task = await TrackerServer(Load(), SystemClock()).RunAsync();
   `configure`): each generic call given the service collection registers its type arguments (`AddSingleton<Clock,
   SystemClock>`, `AddDbContext<Db>`). These are errors, or warnings where a registration could be out of sight: a
   method of the program's own given the services or the builder, or a registration taking a `Type`
-  (`AddSingleton(typeof(Store))`).
+  (`AddSingleton(typeof(Store))`), other than of open generics (`AddScoped(typeof(Repository<>), typeof(SqlRepository<>))`).
 
 #### Testing a web app
 

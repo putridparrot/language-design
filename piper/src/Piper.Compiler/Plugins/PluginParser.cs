@@ -124,6 +124,12 @@ public sealed class PluginParser
 
     public TypeSyntax ParseType() => _parser.ParseType();
 
+    /// <summary>
+    /// The same, or an open generic, <c>Repository&lt;&gt;</c>, whose <see cref="NamedTypeSyntax.OpenArity"/> isn't 0. It can go only in a
+    /// <c>typeof</c> in the code written.
+    /// </summary>
+    public TypeSyntax ParseOpenableType() => _parser.ParseOpenableType();
+
     public PatternSyntax ParsePattern() => _parser.ParsePattern();
 
     /// <summary>A lambda's parameters: <c>x</c> or <c>(a: int, b)</c>.</summary>

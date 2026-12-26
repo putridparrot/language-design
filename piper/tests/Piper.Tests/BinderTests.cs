@@ -650,6 +650,39 @@ public class BinderTests
         Assert.Contains("[global::System.Diagnostics.CodeAnalysis.StringSyntaxAttribute(\"Regex\")] string p", result.CSharp);
     }
 
+    /// <summary>`typeof(Pair<,>)` is an open generic, as in C#: the definition, with a comma for each argument after the first.</summary>
+    [Fact]
+    public void Typeof_takes_an_open_generic()
+    {
+        var result = Compilation.Compile("""
+            using System;
+            using System.Collections.Generic;
+            trait Repo<T> { fn Say() => string; }
+            record Pair<A, B>(a: A, b: B);
+            class Marked(made: Type) { public fn Name() => string = made.Name; }
+            fn Main() {
+                for each in [typeof(Repo<>), typeof(Pair<,>), typeof(List<>), typeof(System.Collections.Generic.Dictionary<,>), typeof(Action<,,>), typeof(Pair<int, List<int>>)] { PrintLine($"{each.Name}{each.IsGenericTypeDefinition}"); }
+                PrintLine(typeof(Pair<int, string>).GetGenericTypeDefinition() == typeof(Pair<,>));
+                PrintLine(Marked(typeof(Repo<>)).Name());
+            }
+            """);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        var run = Runner.Run(result.Files);
+        Assert.Empty(run.Errors);
+        Assert.Equal(["Repo`1True", "Pair`2True", "List`1True", "Dictionary`2True", "Action`3True", "Pair`2False", "True", "Repo`1"], run.Output.Trim().ReplaceLineEndings("\n").Split('\n'));
+    }
+
+    [Theory]
+    [InlineData("PIP0241", "record Pair<A, B>(a: A, b: B); fn Main() { PrintLine(typeof(Pair<>)); }")]
+    [InlineData("PIP0241", "class Plain { } fn Main() { PrintLine(typeof(Plain<>)); }")]
+    [InlineData("PIP0241", "fn Main() { PrintLine(typeof(System.Collections.Generic.List<,>)); }")]
+    [InlineData("PIP0211", "fn Main() { PrintLine(typeof(Nope<>)); }")]
+    public void An_open_generic_must_be_one(string code, string program) => AssertSingleError(code, program);
+
+    [Fact]
+    public void An_open_generic_is_only_in_a_typeof() =>
+        Assert.Contains(Compilation.Compile("class Box<T> { } fn Take(box: Box<>) { } fn Main() { }").Diagnostics, d => d.Code == "PIP0241");
+
     /// <summary>Wherever a parameter is, its attribute is there in C#, where .NET (dependency injection, say) looks for it.</summary>
     [Fact]
     public void A_parameters_attribute_is_emitted_wherever_the_parameter_is()

@@ -22,10 +22,14 @@ internal static class SingletonChecks
         {
             // A registration's statement ends where it does, after its `singleton`: what `config` or `bus` registers
             // ends after a word of its own, and what a function it calls registers isn't in this file's words.
-            if (call.Member.Name is not ("AddSingleton" or "AddKeyedSingleton") || call.TypeArguments.IsEmpty || call.SourceSpan is not { } span ||
+            if (call.Member.Name is not ("AddSingleton" or "AddKeyedSingleton") || call.SourceSpan is not { } span ||
                 RegistrationClauses.LifetimeBefore(span.End, words) is not { Text: "singleton" } word || word.Span.Start < span.Start)
                 continue;
-            var implementation = call.TypeArguments.Length > 1 ? call.TypeArguments[^1]
+            var open = ServiceChecks.OpenOf(call);
+            if (call.TypeArguments.IsEmpty && open is null)
+                continue;
+            var implementation = open is var (_, generic) ? (generic as GenericTypeDefinition)?.SelfType ?? generic
+                : call.TypeArguments.Length > 1 ? call.TypeArguments[^1]
                 : call.Arguments.SelectMany(BoundTreeWalker.DescendantsAndSelf).OfType<BoundLambdaExpression>().FirstOrDefault() is { } factory ? factory.BodyType
                 : call.TypeArguments[0];
             if (Problem(implementation, injected) is { } problem)

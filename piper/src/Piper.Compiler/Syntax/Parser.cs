@@ -1498,6 +1498,33 @@ public sealed partial class Parser
         return new ErrorSetTypeSyntax(TextSpan.FromBounds(type.Span.Start, Previous.Span.End), members.ToImmutable());
     }
 
+    /// <summary>
+    /// openableType = type | IDENT { "." IDENT } "&lt;" { "," } "&gt;" ;   (* an open generic: Repository&lt;&gt;, Map&lt;,&gt; *)
+    /// </summary>
+    internal TypeSyntax ParseOpenableType()
+    {
+        int offset = 0;
+        while (Peek(offset).Kind == TokenKind.Identifier && Peek(offset + 1).Kind == TokenKind.Dot)
+            offset += 2;
+        if (Peek(offset).Kind != TokenKind.Identifier || Peek(offset + 1).Kind != TokenKind.Less)
+            return ParseType();
+        int end = offset + 2;
+        while (Peek(end).Kind == TokenKind.Comma)
+            end++;
+        if (Peek(end).Kind != TokenKind.Greater)
+            return ParseType();
+
+        var first = Current;
+        var names = ImmutableArray.CreateBuilder<Token>();
+        for (int i = 0; i <= end; i++)
+        {
+            var token = NextToken();
+            if (i <= offset && token.Kind == TokenKind.Identifier)
+                names.Add(token);
+        }
+        return new NamedTypeSyntax(SpanFrom(first), [.. names.Take(names.Count - 1)], names[^1], []) { OpenArity = end - offset - 1 };
+    }
+
     /// <summary>namedType = IDENT [ "&lt;" type { "," type } [ "," ] "&gt;" ] ;</summary>
     private NamedTypeSyntax ParseNamedType()
     {
@@ -2426,7 +2453,7 @@ public sealed partial class Parser
             NextToken();
             if (keyword.Text == "typeof")
             {
-                var type = ParseType();
+                var type = ParseOpenableType();
                 Expect(TokenKind.CloseParen);
                 return new TypeOfExpressionSyntax(SpanFrom(keyword), keyword, type);
             }
