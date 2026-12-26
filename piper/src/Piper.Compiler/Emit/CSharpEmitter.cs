@@ -1858,6 +1858,10 @@ public sealed partial class CSharpEmitter
                 ($"new {ConstructorName(creation.Variant, creation.Type)}({Arguments(creation.Arguments, creation.ArgumentNames)})", PrimaryPrecedence),
             BoundOptionalMemberExpression member =>
                 ($"{Expr(member.Operand, PrimaryPrecedence)}.{member.Member}", PrimaryPrecedence),
+            // Only in an expression tree, over .NET's own null: anywhere else, lowering writes an Option's `??` as a condition.
+            BoundNotNullExpression test => ($"{Expr(test.Operand, PrimaryPrecedence)} != null", EqualityPrecedence),
+            BoundNullCoalescingExpression coalescing =>
+                ($"{Expr(coalescing.Left, LogicalOrPrecedence)} ?? {Expr(coalescing.Right, LogicalOrPrecedence)}", ConditionalPrecedence),
             BoundClrInvocationExpression { Member: ConstructorInfo } construction =>
                 ($"new {TypeName(construction.ContainerType)}({Arguments(construction.Arguments)})", PrimaryPrecedence),
             BoundClrInvocationExpression invocation => (ClrInvocation(invocation), PrimaryPrecedence),

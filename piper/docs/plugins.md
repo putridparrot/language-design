@@ -1604,6 +1604,10 @@ let big = await shop.Orders.Where(o => o.total > 100m).OrderBy(o => o.placed).To
   - **For None to mean "any",** say so: `wanted == None || i.assignee == wanted`.
   - **One of several:** `names.Contains(i.assignee)` finds issues assigned to no one when `names`, a `List<string?>`, has a
     None in it, and `!names.Contains(i.assignee)` finds them when it hasn't. The SQL is `in (…)` with `is null` as needed.
+  - **Reading one,** with `??` and `?.`, is SQL too: `db.Issues.Select(i => i.assignee ?? "nobody")`,
+    `Where(i => (i.points ?? 0) > 7)` or `OrderBy(i => i.assignee?.Length)`. It's a `CASE`, which an index doesn't help, so to
+    find rows by a column's value compare the column itself. `ExecuteUpdate` can't set an optional column from a row's own value
+    (`SetProperty(i => i.points, i => Some(i.id))`), only from a value of the program's.
   - **A compiled query** needs its types written, as its lambda doesn't say them:
     `EF.CompileQuery<TrackerDb, string?, int>((db, wanted) => db.Issues.Count(i => i.assignee == wanted))`.
 - **[Newtypes](language.md#newtypes)** are stored as their values: an `IssueId` (`newtype IssueId = int;`) column is

@@ -570,13 +570,18 @@ public sealed class Lowerer
             }
 
             case BoundLambdaExpression lambda:
+            {
+                bool wasInTree = _inExpressionTree;
+                _inExpressionTree |= lambda.Type is ClrTypeSymbol { TypeArguments: [_] } type && type.Type == typeof(System.Linq.Expressions.Expression<>);
+                var body = LowerBody((BoundBlockExpression)lambda.Body, lambda.ReturnType);
+                _inExpressionTree = wasInTree;
                 return new BoundLambdaExpression(
-                    lambda.Parameters, LowerBody((BoundBlockExpression)lambda.Body, lambda.ReturnType), lambda.ReturnType,
-                    lambda.BodyType, lambda.IsExpressionBodied, lambda.Type)
+                    lambda.Parameters, body, lambda.ReturnType, lambda.BodyType, lambda.IsExpressionBodied, lambda.Type)
                 {
                     IsAsync = lambda.IsAsync,
                     OptionsMayBeLeftOut = lambda.OptionsMayBeLeftOut,
                 };
+            }
 
             case BoundAwaitExpression await:
                 return new BoundAwaitExpression(LowerForValue(await.Operand, prelude), await.Type);
@@ -1142,6 +1147,8 @@ public sealed class Lowerer
     /// </summary>
     private BoundExpression LowerNullCoalescing(BoundNullCoalescingExpression coalescing, List<BoundStatement> prelude)
     {
+        if (_inExpressionTree)
+            return InTree(coalescing, prelude);
         var left = LowerOptionalOperand(coalescing.Left, prelude);
         // When the result is optional (`a ?? b` with b optional too) the left is used as it is.
         BoundExpression whenSome = coalescing.Type == left.Type ? left : Value(left);
@@ -1164,6 +1171,8 @@ public sealed class Lowerer
     /// <summary>`a?.b.c()` → `a.IsSome ? Option&lt;T&gt;.Some(a.Value.b.c()) : Option&lt;T&gt;.None` (no Some when the chain is already optional).</summary>
     private BoundExpression LowerConditionalAccess(BoundConditionalAccessExpression access, List<BoundStatement> prelude)
     {
+        if (_inExpressionTree)
+            return InTree(access, prelude);
         var target = LowerOptionalOperand(access.Target, prelude);
         var chainPrelude = new List<BoundStatement>();
         BoundExpression chain = null!;
@@ -1186,6 +1195,114 @@ public sealed class Lowerer
             new BoundBlockStatement([.. chainPrelude]),
             new BoundBlockStatement([Assign(temp, whenNone)])));
         return new BoundVariableExpression(temp);
+    }
+
+    // In an expression tree. It can't hold a temporary, so an optional is read where it is, and more than once: a provider
+    // describes it in SQL rather than running it. `a?.b?.c ?? d` is one condition, `a.IsSome && a.Value.b.IsSome ? a.Value.b.Value.c : d`,
+    // as a provider can't look inside an Option made in the query.
+
+    /// <summary>Whether a lambda being lowered is an expression tree, or is in one.</summary>
+    private bool _inExpressionTree;
+
+    /// <summary>`a ?? b` or `a?.b` in an expression tree.</summary>
+    private BoundExpression InTree(BoundExpression expression, List<BoundStatement> prelude)
+    {
+        if (expression is BoundNullCoalescingExpression coalescing && coalescing.Type != coalescing.Left.Type)
+        {
+            // `db.People.Select(p => p.name).FirstOrDefault() ?? "nobody"`, as C# writes it, asks only once.
+            if (coalescing.Left is BoundNullableBoundaryExpression { Kind: NullableBoundaryKind.FromNullableReference or NullableBoundaryKind.FromNullableValue } boundary)
+                return new BoundNullCoalescingExpression(LowerForValue(boundary.Operand, prelude), LowerForValue(coalescing.Right, prelude), coalescing.Type);
+            var left = Parts(coalescing.Left, prelude);
+            return left.HasValue is null
+                ? left.Value
+                : new BoundConditionalExpression(left.HasValue, left.Value, LowerForValue(coalescing.Right, prelude), coalescing.Type);
+        }
+        var parts = Parts(expression, prelude);
+        var optional = (EnumSymbol)expression.Type.OriginalDefinition;
+        var some = new BoundVariantCreationExpression(optional.FindVariant("Some")!, [parts.Value], expression.Type);
+        return parts.HasValue is null
+            ? some
+            : new BoundConditionalExpression(parts.HasValue, some, new BoundVariantCreationExpression(optional.FindVariant("None")!, [], expression.Type), expression.Type);
+    }
+
+    /// <summary>An optional as whether it has a value (null if it always does), and the value, to be read only if it has.</summary>
+    private (BoundExpression? HasValue, BoundExpression Value) Parts(BoundExpression optional, List<BoundStatement> prelude)
+    {
+        switch (optional)
+        {
+            case BoundConditionalAccessExpression access:
+            {
+                var target = Parts(access.Target, prelude);
+                _substitutions[access.Receiver] = target.Value;
+                try
+                {
+                    if (access.WhenNotNull.Type != access.Type)
+                        return (target.HasValue, LowerForValue(access.WhenNotNull, prelude));
+                    var chain = Parts(access.WhenNotNull, prelude);
+                    return (Both(target.HasValue, chain.HasValue), chain.Value);
+                }
+                finally
+                {
+                    _substitutions.Remove(access.Receiver);
+                }
+            }
+
+            case BoundNullCoalescingExpression coalescing when coalescing.Type == coalescing.Left.Type:
+            {
+                var (left, right) = (Parts(coalescing.Left, prelude), Parts(coalescing.Right, prelude));
+                if (left.HasValue is null)
+                    return left;
+                return (
+                    right.HasValue is null ? null : new BoundBinaryExpression(left.HasValue, BoundBinaryOperatorKind.LogicalOr, right.HasValue, TypeSymbol.Bool),
+                    new BoundConditionalExpression(left.HasValue, left.Value, right.Value, left.Value.Type));
+            }
+
+            case BoundVariantCreationExpression { Variant.Name: "Some", Arguments: [var value] }:
+                return (null, LowerForValue(value, prelude));
+
+            // `db.People.FirstOrDefault(…)?.name`: .NET's null, before it's made an Option.
+            case BoundNullableBoundaryExpression { Kind: NullableBoundaryKind.FromNullableReference } boundary:
+            {
+                var reference = LowerForValue(boundary.Operand, prelude);
+                return (new BoundNotNullExpression(reference), reference);
+            }
+
+            default:
+                return PartsOf(LowerForValue(optional, prelude));
+        }
+
+        // `if i.points == None { Some("none") } else { i.who }`, once lowered.
+        static (BoundExpression? HasValue, BoundExpression Value) PartsOf(BoundExpression lowered)
+        {
+            if (lowered is BoundVariantCreationExpression { Variant.Name: "Some", Arguments: [var value] })
+                return (null, value);
+            if (lowered is not BoundConditionalExpression choice)
+                return (HasValue(lowered), Value(lowered));
+            if (IsNone(choice.WhenFalse) && !IsNone(choice.WhenTrue))
+            {
+                var some = PartsOf(choice.WhenTrue);
+                return (Both(choice.Condition, some.HasValue), some.Value);
+            }
+            if (IsNone(choice.WhenTrue) && !IsNone(choice.WhenFalse))
+            {
+                var some = PartsOf(choice.WhenFalse);
+                return (Both(Not(choice.Condition), some.HasValue), some.Value);
+            }
+            if (IsNone(choice.WhenTrue))
+                return (HasValue(lowered), Value(lowered));
+            var (whenTrue, whenFalse) = (PartsOf(choice.WhenTrue), PartsOf(choice.WhenFalse));
+            return (
+                whenTrue.HasValue is null && whenFalse.HasValue is null ? null : new BoundConditionalExpression(
+                    choice.Condition, whenTrue.HasValue ?? True(), whenFalse.HasValue ?? True(), TypeSymbol.Bool),
+                new BoundConditionalExpression(choice.Condition, whenTrue.Value, whenFalse.Value, whenTrue.Value.Type));
+        }
+
+        static BoundExpression True() => new BoundLiteralExpression(true, TypeSymbol.Bool);
+
+        static bool IsNone(BoundExpression expression) => expression is BoundVariantCreationExpression { Variant.Name: "None" };
+
+        static BoundExpression? Both(BoundExpression? first, BoundExpression? second) =>
+            first is null ? second : second is null ? first : new BoundBinaryExpression(first, BoundBinaryOperatorKind.LogicalAnd, second, TypeSymbol.Bool);
     }
 
     /// <summary>`f()?` → `T? t = f(); if (!t.IsSome) { return None; }` (or `return Err(t.Error)`), then `t.Value`.</summary>

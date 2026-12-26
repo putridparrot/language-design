@@ -1670,9 +1670,11 @@ PrintLine(isAdult);                                                     // age =
   C#, not `Enumerable`'s, which would run it in memory. A query on a list is still `Enumerable`'s, with plain delegates.
 - **What it can contain:** a single expression, as C# requires, since a provider reads it rather than running it.
   Comparisons, arithmetic, `&&`/`||`, member access, method calls, string interpolation, `if … else …` (C#'s `?:`),
-  nested lambdas (`g => g.Any(n => n > 4)`) and comparing an optional with `== None` or `!= None` are fine.
+  nested lambdas (`g => g.Any(n => n > 4)`), and `??`, `?.` and `== None` on an optional are fine.
 - **What it can't** (PIP0397): statements or a block body, assignment, `await`, `throw`, `match`, `is` patterns,
-  tuples, and `??` or `?.` on an optional, whose value a provider can't read. Compare it with `None` instead.
+  tuples, and `?`, which returns early. Read an optional with `?.` and `??` instead of matching on it.
+- **`p.email?.Length ?? 0`** is a condition in the tree, `p.email.IsSome ? p.email.Value.Length : 0`, as C#'s trees can't hold a
+  `?.` either. [EF Core](plugins.md) turns it into SQL. Another provider has to know Piper's `Option` to read it.
 
 ### Local functions
 

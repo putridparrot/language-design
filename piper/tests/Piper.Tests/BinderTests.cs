@@ -1844,14 +1844,75 @@ public class BinderTests
     /// </summary>
     [Theory]
     [InlineData("q.Where(p => { let a = p.age; a > 1 });")]
-    [InlineData("q.Select(p => p.email ?? \"\");")]
-    [InlineData("q.Select(p => p.email?.Length);")]
     [InlineData("q.Select(p => (p.name, p.age));")]
     [InlineData("q.Where(p => p.email is Some(_));")]
     [InlineData("q.Select(p => match p.age { 1 => \"one\", _ => \"many\" });")]
     [InlineData("q.Select(p => if p.age > 0 { p.age } else { throw System.Exception() });")]
     public void An_expression_tree_lambda_must_be_a_single_translatable_expression(string query) =>
         AssertSingleError("PIP0397", Query + query + " }");
+
+    /// <summary>`?` returns early, which a tree can't, so `result?.name`, the same on a Result, can't be in one either.</summary>
+    [Theory]
+    [InlineData("string?", "Some(p.email?)")]
+    [InlineData("Result<int, string>", "Ok(checked?.Length)")]
+    public void An_expression_tree_cannot_return_early(string type, string body) =>
+        AssertSingleError("PIP0397", "using System; using System.Linq.Expressions; record P(email: string?); " +
+            "fn f(checked: Result<string, string>) { let t: Expression<Func<P, " + type + ">> = p => " + body + "; }");
+
+    /// <summary>
+    /// `??` and `?.` in an expression tree are one condition, without the temporaries they have elsewhere, and a chain of them
+    /// is read once through, for a provider to translate. Compiled and run, it gives what a function would.
+    /// </summary>
+    [Fact]
+    public void An_expression_tree_reads_an_optional()
+    {
+        var result = Compilation.Compile("""
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Linq.Expressions;
+            record Address(town: string?, lines: List<string>);
+            record P(name: string, email: string?, address: Address?);
+            fn Show<T>(tree: Expression<Func<P, T>>) {
+                PrintLine(tree.Body);
+                let read = tree.Compile();
+                let people = [P("ada", Some("a@b"), Some(Address(Some("Ely"), ["1"]))), P("bob", None, Some(Address(None, []))), P("cy", None, None)];
+                PrintLine(string.Join(" ", people.Select(read)));
+            }
+            fn Main() {
+                Show<string>(p => p.email ?? "-");
+                Show<int?>(p => p.email?.Length);
+                Show<string>(p => p.address?.town ?? "nowhere");
+                Show<int?>(p => p.address?.town?.Length);
+                Show<int>(p => p.address?.lines.FirstOrDefault()?.Length ?? 0);
+                Show<string?>(p => p.email ?? p.address?.town);
+                Show<string>(p => p.email ?? p.address?.town ?? "-");
+                Show<string>(p => (if p.name == "bob" { None } else { p.address?.town }) ?? "-");
+                Show<bool>(p => p.address?.lines.Any(l => (p.email ?? "") != l) ?? false);
+            }
+            """);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        Assert.Equal("""
+            IIF(p.email.IsSome, p.email.Value, "-")
+            a@b - -
+            IIF(p.email.IsSome, Some(p.email.Value.Length), Option`1.None)
+            Some(3) None None
+            IIF((p.address.IsSome AndAlso p.address.Value.town.IsSome), p.address.Value.town.Value, "nowhere")
+            Ely nowhere nowhere
+            IIF((p.address.IsSome AndAlso p.address.Value.town.IsSome), Some(p.address.Value.town.Value.Length), Option`1.None)
+            Some(3) None None
+            IIF((p.address.IsSome AndAlso (p.address.Value.lines.FirstOrDefault() != null)), p.address.Value.lines.FirstOrDefault().Length, 0)
+            1 0 0
+            IIF((p.email.IsSome OrElse (p.address.IsSome AndAlso p.address.Value.town.IsSome)), Some(IIF(p.email.IsSome, p.email.Value, p.address.Value.town.Value)), Option`1.None)
+            Some(a@b) None None
+            IIF(p.email.IsSome, p.email.Value, IIF((p.address.IsSome AndAlso p.address.Value.town.IsSome), p.address.Value.town.Value, "-"))
+            a@b - -
+            IIF((Not((p.name == "bob")) AndAlso (p.address.IsSome AndAlso p.address.Value.town.IsSome)), p.address.Value.town.Value, "-")
+            Ely - -
+            IIF(p.address.IsSome, p.address.Value.lines.Any(l => (IIF(p.email.IsSome, p.email.Value, "") != l)), False)
+            True False False
+            """.ReplaceLineEndings("\n"), Runner.Run(result.Files).Output.Trim().ReplaceLineEndings("\n"));
+    }
 
     /// <summary>`let _ = f();` discards the value, as `_` does in patterns, so a block can have several; `_` can't be read.</summary>
     [Fact]

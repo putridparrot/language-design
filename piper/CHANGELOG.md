@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- New: `??` and `?.` in a query's lambdas: `db.Issues.Select(i => i.assignee ?? "nobody")`, `Where(i => (i.points ?? 0) > 7)`. They
+  were an error (PIP0397). EF Core turns them into SQL, the same on SQLite, PostgreSQL and SQL Server.
+
 ## 0.1.10
 
 - New: a `database`'s query can compare an optional column with an optional value:
