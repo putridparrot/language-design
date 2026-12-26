@@ -7,7 +7,8 @@ namespace Piper.Plugins.Data;
 /// <summary>
 /// The enum of a database's refusals, <c>TrackerDbRefusal</c>, that its <c>TrySaveChanges</c> gives: a variant for each
 /// <c>key</c> and <c>unique</c> (<c>ProjectsCodeTaken</c>), each <c>foreign key</c> (<c>IssuesProjectIdMissing</c>), each
-/// table a row can't be removed from while others refer to it (<c>ProjectsInUse</c>), and <c>RowGone</c>. So a <c>match</c>
+/// table a row can't be removed from while others refer to it (<c>ProjectsInUse</c>), each table with a <c>version</c>
+/// (<c>IssuesChanged</c>), and <c>RowGone</c>. So a <c>match</c>
 /// is checked against the declaration, and renaming a column shows at each arm that names it.
 /// </summary>
 internal static class Refusals
@@ -34,6 +35,8 @@ internal static class Refusals
                 Add(foreign.Word.Span, $"{Pascal([name, .. foreign.Names])}Missing", $"Missing {name} {string.Join(", ", foreign.Names)}", $"table {name}'s foreign key {Clause(foreign.Names)}");
             if (tables.Any(t => t.ForeignKeys.Any(f => f.OnDelete == "refuse" && f.References.Text == name)))
                 Add(table.Table.Span, $"{Pascal([name])}InUse", $"InUse {name}", $"removing a row of table {name}", "by");
+            if (table.Version is { } version)
+                Add(version.Word.Span, $"{Pascal([name])}Changed", $"Changed {name}", $"table {name}'s version");
             arms.Add($"\"Gone {name}\" => Some({error}.RowGone(detail)),");
         }
         return (string.Join("\n    ", variants), string.Join("\n            ", arms));

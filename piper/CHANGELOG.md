@@ -3,8 +3,8 @@
 ## Unreleased
 
 - New: `version revision` on a `database`'s table names an `int` or `long` field counting the row's changes. Piper raises it with
-  each one saved, and refuses a change or removal of a row that someone else has changed since it was read
-  (`DbUpdateConcurrencyException`). It works the same on SQLite, PostgreSQL and SQL Server. It's in the recorded shape and
+  each one saved, and refuses a change or removal of a row that someone else has changed since it was read:
+  `TrySaveChangesAsync` gives `IssuesChanged`, a 409, and `SaveChangesAsync` throws. It works the same on SQLite, PostgreSQL and SQL Server. It's in the recorded shape and
   migrations, and adding one to a table already there is a breaking change.
 
 ## 0.1.8

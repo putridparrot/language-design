@@ -1701,10 +1701,11 @@ match await db.TrySaveChangesAsync() {
 | `ProjectsCodeTaken` | 409 | another row has the same in a `unique` (`unique (projectId, title)` makes `IssuesProjectIdTitleTaken`) |
 | `IssuesProjectIdMissing` | 409 | the row a `foreign key` refers to isn't there |
 | `ProjectsInUse(by)` | 409 | a row being removed is still referred to, by a row of table `by` |
+| `IssuesChanged` | 409 | a row being updated or removed has been changed since it was read, in a table with a [`version`](#a-row-version) |
 | `RowGone(table)` | 404 | a row being updated or removed isn't there |
 
 - **The same on every database.** SQLite, PostgreSQL and SQL Server each say it their own way, and Piper.Data reads all
-  three. It may ask the database which foreign key it was, only after a refusal.
+  three. It may ask the database which foreign key it was, or whether a row changed or went, only after a refusal.
 - **Checked as it compiles:** renaming a column renames its variant, so each `match` naming it is an error until it's
   changed. Two clauses that would make one name are an error.
 - **As an error of your function's:** `(await db.TrySaveChangesAsync())?` in one returning `Result<T, _>` adds it to the
@@ -1733,8 +1734,8 @@ database TrackerDb {
 ```
 
 - **What it does:** Piper raises the field by one each time it saves a change to the row. A change or removal is saved only if
-  the row still has the version that was read. Otherwise `SaveChangesAsync` throws a `DbUpdateConcurrencyException`, and
-  nothing from that save is kept. `TrySaveChangesAsync` throws it too, for now, and also for a row of this table that's gone.
+  the row still has the version that was read. Otherwise `TrySaveChangesAsync` gives [`IssuesChanged`](#a-refused-save), a 409,
+  and `SaveChangesAsync` throws a `DbUpdateConcurrencyException`. Nothing from that save is kept.
 - **The field** is an `int` or a `long` of the row's own: not optional, and not in the `key`. A new row keeps the value it's
   made with, usually 0. Make it `let`: Piper sets it, and setting it yourself changes nothing (a warning, if it's `mut`).
 - **Trying again** needs the row read again, as the one in memory still has the old version:

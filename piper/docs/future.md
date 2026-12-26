@@ -1403,7 +1403,7 @@ someone else has changed, which has [a design of its own](#a-row-version-a-desig
 
 ### A row version: a design
 
-**Status:** agreed. Done: `version` and its migrations (see [plugins](plugins.md#a-row-version)). Next: `IssuesChanged`.
+**Status:** agreed. Done: `version`, its migrations and `IssuesChanged` (see [plugins](plugins.md#a-row-version)). Next: apps/tracker.
 
 **The problem.** Two people open the same issue, both change it, and the second save silently replaces the first. No
 constraint can refuse it, as each save is valid alone. It happens within one request too: apps/tracker's `Transition` reads
@@ -1506,7 +1506,8 @@ a value too. Tested: both it and the rows there already start at 0.
 
 1. ~~`version`~~, done: the clause, its checks, the model, raising it, the shape and its breaking changes, and migrations.
    A `version` that's `mut` is a warning too, as EF Core ignores a value assigned to it when it compares. Tested on all three databases, with rows there before the migration and rows added by the old release after it.
-2. **`IssuesChanged`** from `TrySaveChangesAsync`, apart from `RowGone`.
+2. ~~`IssuesChanged`~~ from `TrySaveChangesAsync`, apart from `RowGone`, done. The program of every kind of refusal has it too,
+   with the same answers on all three, and on a SQL Server replying in German.
 3. **apps/tracker uses it:** a `revision` on issues, with a migration, and `Transition` answering 409 when two moves
    race. A test has two moves read the same issue, and checks that one is saved and one `IssueChanged` sent.
 
