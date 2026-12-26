@@ -45,6 +45,8 @@ internal static class ProviderChecks
             else if (node is BoundUsingStatement { Variable: { } used } statement)
                 values[used] = statement.Resource;
         }
+        // What the function registers is read together, so with several providers a `many` may be another's.
+        bool isOnlyOne = builds.Count == 1;
         // A collection the function is given may have more in it already.
         builds.RemoveAll(b => !IsMadeHere(b.Arguments.FirstOrDefault() ?? b.Receiver, values));
         if (builds.Count == 0)
@@ -52,6 +54,11 @@ internal static class ProviderChecks
 
         var registered = RegisteredBy(analysis.Program, function);
         var reported = new HashSet<Made>();
+        bool IsOneOfMany(Service service)
+        {
+            Need(registered, [service]);
+            return isOnlyOne && registered.Many.Contains(service);
+        }
         foreach (var asked in nodes.OfType<BoundClrInvocationExpression>().Where(IsAsk))
         {
             if (!IsFrom(asked.Receiver ?? asked.Arguments.FirstOrDefault(), builds, values) || asked.SourceSpan is not { } span)
@@ -61,11 +68,12 @@ internal static class ProviderChecks
             // `GetServices<Handler>()` asks for them all, as an IEnumerable<Handler> is.
             if (asked.Member.Name is "GetServices" or "GetKeyedServices")
                 service = service with { Type = ClrTypeSymbol.For(typeof(IEnumerable<>)).Construct([service.Type]) };
-            else if (registered.Many.Contains(service))
+            else if (IsOneOfMany(service))
             {
                 Report(analysis, registered, file, span, $"{service.Text} is registered with 'many', so there can be several: ask for them all, with GetServices<{service.Text}>().");
                 continue;
             }
+            Need(registered, [service]);
             if (MissingFor(service, registered) is not { } path)
                 continue;
             reported.UnionWith(path.Select(s => s.Made).OfType<Made>());

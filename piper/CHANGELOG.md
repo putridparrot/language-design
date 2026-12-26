@@ -11,6 +11,12 @@
   scoped one, and one that needs what takes them all, are errors. `GetServices<Handler>()` is checked for what's missing.
 - A service can have a key: `singleton Cache["fast"] => MemoryCache;`, in a `services` block, a `server` or a `host`, taken with .NET's
   `[FromKeyedServices("fast")]` on a class's or a handler's parameter. A key nothing is registered with is an error that lists those there are.
+- One registration can serve a generic type whatever its arguments: `scoped Repository<> => SqlRepository<>;`, in a `services` block, a
+  `server` or a `host`. It's an error unless `SqlRepository<T>` is a `Repository<T>`, and a `Repository<Order>` that something takes is
+  checked as any service is.
+- `typeof(Repository<>)` gives an open generic, as in C#, with a comma for each further argument (`typeof(Map<,>)`).
+- **Breaking:** a registration of open generics written by hand, `AddScoped(services, typeof(Repository<>), typeof(SqlRepository<>))`, is read
+  by the checks like any other. It isn't one that could be hiding something, so what else is missing beside it is an error, not a warning.
 - A lambda's parameters can have attributes, and so an endpoint's, a worker's or another handler's: `([FromHeader] page: int) => …`.
 - **Breaking:** taking a plain `Cache` when it's registered only with keys, by hand too, is an error, where it threw as the program ran.
 - Fixed: a singleton that DI gives an `IEnumerable` of services that are safe to share was warned about.

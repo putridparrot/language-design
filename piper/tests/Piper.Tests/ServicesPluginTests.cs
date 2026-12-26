@@ -421,6 +421,126 @@ public class ServicesPluginTests
             Assert.Contains(message, Assert.Single(errors).Message);
     }
 
+    private const string Repositories = "using System;\nusing System.Collections.Generic;\nusing Microsoft.Extensions.DependencyInjection;\n" + """
+        trait Named { fn Label() => string; }
+        record Order(id: int);
+        extend Order: Named { fn Label() => string = "order"; }
+        trait Repository<T> { fn Say() => string; }
+        trait Map<K, V> { fn Kind() => string = "ordered"; }
+        class Db() { }
+        class Sql<T>(): Repository<T> { fn Say() => string = $"sql {typeof(T).Name}"; }
+        class Memory<T>(): Repository<T> { fn Say() => string = $"memory {typeof(T).Name}"; }
+        class WithDb<T>(db: Db): Repository<T> { fn Say() => string = "db"; }
+        class Special(): Repository<Order> { fn Say() => string = "special"; }
+        class Bound<T: Named>(): Repository<T> { fn Say() => string = "bound"; }
+        class Ordered<K, V>(): Map<K, V> { }
+        class Swapped<K, V>(): Map<V, K> { }
+        class OnlyInts<T>(): Repository<int> { fn Say() => string = "ints"; }
+        trait Validator<T> { }
+        class Checks<T>(): Validator<T> { }
+        class OrderChecks(): Validator<Order> { }
+        class Checked<T>(validator: Validator<T>): Repository<T> { fn Say() => string = "checked"; }
+        class Audited<T>(all: IEnumerable<Repository<T>>): Repository<T> { fn Say() => string = "audited"; }
+        class Orders(repository: Repository<Order>) { fn Say() => string = repository.Say(); }
+        class Ints(repository: Repository<int>) { }
+        class Everything(all: IEnumerable<Repository<Order>>) { fn Say() => string = string.Join(", ", System.Linq.Enumerable.Select(all, r => r.Say())); }
+        class Counts<T>(): Repository<T> { mut count = 0; fn Say() => string { count += 1; $"{count}" } }
+
+        """;
+
+    /// <summary>One registration gives every type's, as .NET does: one with its arguments is used before it, and an IEnumerable has both.</summary>
+    [Fact]
+    public void An_open_generic_registers_every_type()
+    {
+        var result = Compile(Repositories + """
+            services App { scoped Repository<> => Sql<>; singleton Map<,> => Ordered<,>; transient List<>; scoped Orders; }
+            services Mixed { scoped many Repository<> => Memory<>; scoped many Repository<> => Sql<>; scoped many Repository<Order> => Special; scoped Everything; }
+            services First { scoped Repository<Order> => Special; scoped Repository<> => Sql<>; scoped Orders; }
+            fn Main() {
+                using let app = App(ServiceCollection()).BuildServiceProvider();
+                using let scope = app.CreateScope();
+                PrintLine(scope.ServiceProvider.GetRequiredService<Orders>().Say());
+                PrintLine(scope.ServiceProvider.GetRequiredService<Repository<string>>().Say());
+                PrintLine(app.GetRequiredService<Map<int, string>>().Kind());
+                using let mixed = Mixed(ServiceCollection()).BuildServiceProvider();
+                using let mixedScope = mixed.CreateScope();
+                PrintLine(mixedScope.ServiceProvider.GetRequiredService<Everything>().Say());
+                using let first = First(ServiceCollection()).BuildServiceProvider();
+                using let firstScope = first.CreateScope();
+                PrintLine(firstScope.ServiceProvider.GetRequiredService<Orders>().Say());
+            }
+            """);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        Assert.Empty(result.Diagnostics);
+        var run = Runner.Run(result.Files, references: result.References);
+        Assert.Empty(run.Errors);
+        Assert.Equal(["sql Order", "sql String", "ordered", "memory Order, sql Order, special", "special"], run.Output.Trim().ReplaceLineEndings("\n").Split('\n'));
+    }
+
+    [Theory]
+    [InlineData("scoped Repository<> => WithDb<>; scoped Db; scoped Orders;", null, null)]
+    [InlineData("scoped Repository<> => Bound<>; scoped Orders;", null, null)]
+    [InlineData("scoped Repository<> => Checked<>; scoped Validator<Order> => OrderChecks; scoped Orders;", null, null)]
+    [InlineData("scoped Map<,> => Swapped<,>;", "scoped Map", "Swapped<K, V> isn't a Map<K, V>: what implements an open generic has to for any type, with the same type parameters in the same order.")]
+    [InlineData("scoped Repository<> => OnlyInts<>;", "scoped Rep", "OnlyInts<T> isn't a Repository<T>")]
+    [InlineData("scoped Repository<> => Ordered<,>;", "scoped Rep", "Ordered<K, V> isn't a Repository<T>")]
+    [InlineData("scoped IEnumerable<> => List<>; scoped IDictionary<,> => Dictionary<,>;", null, null)]
+    [InlineData("scoped IDictionary<,> => SortedDictionary<,>; scoped IList<> => HashSet<>;", "scoped IList", "HashSet<T> isn't an IList<T>")]
+    [InlineData("scoped Repository<> => Special;", "Special; }", "'Repository<>' is for any type, so what implements it is written the same way: 'Special<>'.")]
+    [InlineData("scoped Map<,> => Ordered<int, string>;", "Ordered<int, s", "'Ordered<,>'.")]
+    [InlineData("scoped Repository<Order> => Sql<>;", "Sql<>; }", "'Sql<>' is for any type, but 'Repository<Order>' is one: write its type arguments.")]
+    [InlineData("scoped Repository<> = Special();", "= Special", "'Repository<>' is for any type, so .NET makes each itself")]
+    [InlineData("scoped Repository<>[\"a\"] => Sql<>;", "Repository<>[", "An open generic can't have a key")]
+    [InlineData("scoped Repository<> => Sql<>; scoped Repository<> => Memory<>;", "Repository<> => M", "'Repository<>' is already registered (as scoped); a later registration would replace it. To have several, write 'many' in each: 'scoped many Repository<>'.")]
+    [InlineData("scoped Db; singleton Repository<> => WithDb<>; singleton Orders;", "singleton Rep", "WithDb<T> is a singleton, but takes Db, which is scoped: it would keep the first scope's for every other. Make Repository<T> scoped, or Db a singleton.")]
+    [InlineData("scoped Repository<> => Sql<>; singleton Orders;", "singleton Orders", "Orders is a singleton, but takes Repository<Order>, which is scoped")]
+    [InlineData("scoped Validator<> => Checks<>; singleton Repository<> => Checked<>; singleton Orders;", "singleton Rep", "Checked<T> is a singleton, but takes Validator<T>, which is scoped")]
+    [InlineData("scoped Validator<Order> => OrderChecks; singleton Repository<> => Checked<>; singleton Orders;", "singleton Rep", "Checked<Order> is a singleton, but takes Validator<Order>, which is scoped")]
+    [InlineData("scoped many Repository<> => Sql<>; scoped Orders;", "scoped Orders", "Orders takes a Repository<Order>. Repository<Order> is registered with 'many'")]
+    [InlineData("scoped Repository<> => Sql<>; singleton Everything;", "singleton Every", "Everything is a singleton, but takes every Repository<Order>, and Sql<Order> is scoped")]
+    [InlineData("scoped Repository<> => Audited<>; scoped Orders; scoped Ints;", "scoped Rep", "Repository<T> can't be made, as it needs itself: Repository<T> (Audited<T>) → Repository<T> (Audited<T>).")]
+    [InlineData("scoped Repository<> => Bound<>; scoped Ints;", "scoped Rep", "Repository<int> can't be a Bound<int>: its T has to be a Named, which int isn't.")]
+    public void Open_generics_are_checked(string registrations, string? at, string? message)
+    {
+        var text = Repositories + $"services Registrations {{ {registrations} }}\nfn Main() {{}}";
+        var diagnostics = Compile(text).Diagnostics;
+        if (message is null)
+        {
+            Assert.Empty(diagnostics);
+            return;
+        }
+        var error = Assert.Single(diagnostics);
+        Assert.Equal("PIP0503", error.Code);
+        Assert.Contains(message, error.Message);
+        Assert.Equal(text.LastIndexOf(at!, StringComparison.Ordinal), error.Span.Start);
+    }
+
+    [Theory]
+    [InlineData("scoped Repository<> => WithDb<>;", "let _ = provider.GetRequiredService<Repository<Order>>();", "PIP0503", "Repository<Order> can't be made, so asking for it throws: Repository<Order> (WithDb<Order>) → Db, which nothing registers.")]
+    [InlineData("scoped Repository<> => WithDb<>;", "", "PIP0505", "Repository<T> can't be made by this provider, and throws if it's asked for: Repository<T> (WithDb<T>) → Db, which nothing registers.")]
+    [InlineData("scoped Repository<> => Checked<>; scoped Validator<Order> => OrderChecks;", "let _ = provider.GetRequiredService<Repository<int>>();", "PIP0503", "Repository<int> (Checked<int>) → Validator<int>, which nothing registers.")]
+    [InlineData("scoped Repository<> => Checked<>; scoped Validator<Order> => OrderChecks;", "let _ = provider.GetRequiredService<Repository<Order>>();", null, null)]
+    [InlineData("scoped many Repository<> => Sql<>;", "let _ = provider.GetRequiredService<Repository<Order>>();", "PIP0503", "Repository<Order> is registered with 'many'")]
+    [InlineData("scoped Db;", "let _ = provider.GetRequiredService<Repository<Order>>();", "PIP0503", "Nothing registers Repository<Order>")]
+    public void A_provider_is_checked_for_what_an_open_generic_needs(string registrations, string body, string? code, string? message)
+    {
+        var diagnostics = Compile(Repositories + $$"""
+            services Registrations { {{registrations}} }
+            fn Main() { let provider = Registrations(ServiceCollection()).BuildServiceProvider(); {{body}} }
+            """).Diagnostics;
+        if (code is null)
+        {
+            Assert.Empty(diagnostics);
+            return;
+        }
+        var reported = Assert.Single(diagnostics, d => d.Message.Contains(message!));
+        Assert.Equal(code, reported.Code);
+    }
+
+    [Fact]
+    public void An_open_generic_singleton_that_isnt_shareable_is_warned_about() =>
+        Assert.Contains("Counts<T> is a singleton, one instance", Assert.Single(Compile(Repositories + "services Registrations { singleton Repository<> => Counts<>; }\nfn Main() {}").Diagnostics).Message);
+
     /// <summary>.NET's attribute on what a class takes says which of several it's given, registered by hand too.</summary>
     [Fact]
     public void A_class_can_take_a_keyed_service()

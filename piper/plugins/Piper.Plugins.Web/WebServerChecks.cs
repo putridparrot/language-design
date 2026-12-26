@@ -28,7 +28,7 @@ public sealed partial class WebPlugin
             if (FunctionOf(analysis, expansion) is not { } function)
                 continue;
             SingletonChecks.Check(analysis, expansion, function);
-            CheckKeys(analysis, expansion, function);
+            CheckClauses(analysis, expansion, function);
             var registered = RegisteredBy(analysis.Program, function);
 
             // Endpoints' handlers take services of the program's own (classes, traits) by type; a record is the request's body.
@@ -42,6 +42,7 @@ public sealed partial class WebPlugin
                 {
                     foreach (var (parameter, service) in Services(syntax, lambda))
                     {
+                        Need(registered, [service]);
                         if (registered.Many.Contains(service))
                             Report(analysis, registered, mapped.File, parameter.Span, OneOfMany(service));
                         else if ((IsOwnService(service.Type) || service.Key is not null && IsOwnType(service.Type)) && !registered.Has(service))

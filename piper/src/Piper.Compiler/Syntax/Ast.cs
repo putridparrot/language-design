@@ -404,7 +404,14 @@ public abstract record TypeSyntax(TextSpan Span) : SyntaxNode(Span);
 /// <c>System.Text.StringBuilder</c> (<see cref="Qualifier"/> holds the namespace parts).
 /// </summary>
 public sealed record NamedTypeSyntax(TextSpan Span, ImmutableArray<Token> Qualifier, Token Name, ImmutableArray<TypeSyntax> TypeArguments)
-    : TypeSyntax(Span);
+    : TypeSyntax(Span)
+{
+    /// <summary>
+    /// How many arguments an open generic leaves out, as in C#: 1 for <c>Repository&lt;&gt;</c>, 2 for <c>Map&lt;,&gt;</c>, and 0 for any
+    /// other type. Only in a <c>typeof</c>, or where a plugin reads one.
+    /// </summary>
+    public int OpenArity { get; init; }
+}
 
 /// <summary><c>T?</c>, shorthand for <c>Option&lt;T&gt;</c>.</summary>
 public sealed record OptionalTypeSyntax(TextSpan Span, TypeSyntax Inner) : TypeSyntax(Span);

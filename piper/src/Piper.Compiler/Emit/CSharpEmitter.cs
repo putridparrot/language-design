@@ -1826,7 +1826,7 @@ public sealed partial class CSharpEmitter
                 ($"({TypeName(small.Type)})({Literal(small.Value)})", UnaryPrecedence),
             // A constant may be negative: `-5`, which is an operator to C#.
             BoundLiteralExpression literal when Literal(literal.Value) is var written => (written, written[0] == '-' ? UnaryPrecedence : PrimaryPrecedence),
-            BoundTypeOfExpression typeOf => ($"typeof({TypeName(typeOf.Operand)})", PrimaryPrecedence),
+            BoundTypeOfExpression typeOf => ($"typeof({TypeName(typeOf.Operand)}{(typeOf.OpenArity == 0 ? "" : $"<{new string(',', typeOf.OpenArity - 1)}>")})", PrimaryPrecedence),
             BoundVariableExpression { Variable.Kind: VariableKind.This } => (_thisName, PrimaryPrecedence),
             BoundVariableExpression { Variable.Kind: VariableKind.Base } => ("base", PrimaryPrecedence),
             BoundVariableExpression variable => (VariableName(variable.Variable), PrimaryPrecedence),

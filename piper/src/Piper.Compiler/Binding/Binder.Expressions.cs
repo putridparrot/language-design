@@ -49,7 +49,7 @@ public sealed partial class Binder
         CastExpressionSyntax s => BindCast(s),
         BinaryExpressionSyntax s => BindBinary(s),
         RangeExpressionSyntax s => BindRange(s),
-        TypeOfExpressionSyntax s => new BoundTypeOfExpression(BindType(s.Type)),
+        TypeOfExpressionSyntax s => BindTypeOf(s),
         NameOfExpressionSyntax s => BindNameOf(s),
         MarkupFormSyntax s => BindMarkupForm(s),
         MarkupComponentSyntax s => BindMarkupComponent(s, expected),

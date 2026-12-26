@@ -326,6 +326,10 @@ public class HostingPluginTests
     [InlineData("host H { singleton Clock[\"b\"] => FixedClock2; singleton Keyed; }", "H {", "Keyed (registered for Keyed) takes a Clock[\"a\"], which H doesn't register. No Clock is registered as \"a\"; there is \"b\".")]
     [InlineData("host H { singleton Clock[\"b\"] => FixedClock2; singleton Clock[\"b\"] => FixedClock2; }", "singleton Clock", "'Clock[\"b\"]' is already registered")]
     [InlineData("host H { singleton Keyed; configure { let key = System.Guid.NewGuid().ToString(); Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<Clock, FixedClock2>(builder.Services, key); } }", null, null)]
+    [InlineData("trait Repo<T> {} class Sql<T>(store: Store): Repo<T> {} host H { singleton Repo<> => Sql<>; singleton Store; worker (repo: Repo<int>) => {}; }", null, null)]
+    [InlineData("trait Repo<T> {} class Sql<T>(store: Store): Repo<T> {} host H { singleton Repo<> => Sql<>; worker (repo: Repo<int>) => {}; worker (other: Repo<string>) => {}; }", "H {", "Sql<T> (registered for Repo<T>) takes a Store, which H doesn't register.")]
+    [InlineData("trait Repo<T> {} class Sql<T>(): Repo<T> {} host H { configure { Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped(builder.Services, typeof(Repo<>), typeof(Sql<>)); } worker (repo: Repo<int>, store: Store) => {}; }", "store:", "H registers no Store")]
+    [InlineData("trait Repo<T> {} class Grow<T>(more: Repo<System.Collections.Generic.List<T>>): Repo<T> {} host H { scoped Repo<> => Grow<>; worker (repo: Repo<int>) => {}; }", null, null)]
     public void A_hosts_handlers_need_services_it_registers(string host, string? at, string? message)
     {
         var text = Services + host;

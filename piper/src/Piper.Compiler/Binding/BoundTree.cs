@@ -52,6 +52,12 @@ public sealed class BoundProgram(
     /// <summary>Traits implemented by builtin, .NET and runtime types, which are boxed to be used as the trait.</summary>
     public ImmutableArray<ExternalConformance> ExternalConformances { get; init; } = [];
 
+    /// <summary>
+    /// Whether a type can be used where another is expected, as one implementing a trait or .NET interface, or deriving from a class,
+    /// for a plugin's checks.
+    /// </summary>
+    public Func<TypeSymbol, TypeSymbol, bool> IsA { get; init; } = (type, expected) => type == expected;
+
     /// <summary>`test` blocks, which are only compiled in for `piper test` (see <see cref="WithTestsAsFunctions"/>).</summary>
     public ImmutableArray<BoundTest> Tests { get; init; } = [];
 
@@ -857,7 +863,11 @@ public sealed class BoundEventRaise(BoundExpression receiver, EventSymbol @event
 /// <summary><c>typeof(Point)</c>: the System.Type of <see cref="Operand"/>, written as C#'s <c>typeof</c>.</summary>
 public sealed class BoundTypeOfExpression(TypeSymbol operand) : BoundExpression
 {
+    /// <summary>The type; for an open generic, its definition.</summary>
     public TypeSymbol Operand { get; } = operand;
+
+    /// <summary>For an open generic, <c>typeof(Map&lt;,&gt;)</c>, how many type parameters it has; otherwise 0.</summary>
+    public int OpenArity { get; init; }
 
     public override TypeSymbol Type { get; } = ClrTypeSymbol.For(typeof(Type));
 }

@@ -124,7 +124,7 @@ arguments       = argument { "," argument } [ "," ] ;
 argument        = [ IDENT ":" ] ( expression | "out" [ "let" | "mut" ] IDENT | "ref" expression ) ;   (* name: a named argument; out and ref: only for .NET out and ref parameters *)
 primary         = INT | DOUBLE | CHAR | STRING | "true" | "false" | "null" | IDENT [ typeArguments ] | "this"
                 | "(" expression ")" | tuple | block | if | match | lambda | collection | recordSpread | "throw" expression
-                | "typeof" "(" type ")" | "nameof" "(" expression ")"    (* keywords only before "(", as in C# *)
+                | "typeof" "(" ( type | name "<" { "," } ">" ) ")" | "nameof" "(" expression ")"    (* keywords only before "(", as in C# *)
                 | markup | REGEX ;                              (* REGEX: re"…", raw; see Regex literals *)
 markup          = [ "<!doctype" TEXT ">" ] element ;             (* where an expression starts; see Markup *)
 element         = "<" NAME { attribute } ( "/>" | ">" { TEXT | element | hole } "</" NAME ">" ) | "<>" { TEXT | element | hole } "</>" ;
@@ -1458,6 +1458,8 @@ nameof(Order.Total)    // "Total": a member, through its type, even an instance 
 nameof(Shape.Circle)   // "Circle": an enum variant
 typeof(Point)          // the System.Type of Point
 typeof(List<string>)
+typeof(List<>)         // an open generic, any List
+typeof(Dictionary<,>)  // with a comma for each argument after the first
 
 [JsonDerivedType(typeof(Circle), "circle")]
 class Shape { }
@@ -1467,7 +1469,8 @@ class Shape { }
   parameter, field, function, type, member, enum variant or namespace. So a misspelled name is an error, and renaming
   what it names in the editor renames it too. Other expressions (`nameof(1 + 2)`) are errors.
 - **`typeof`** gives a type's `System.Type`. Piper's types are what they compile to: `typeof(int?)` is the runtime's
-  `Option<int>`.
+  `Option<int>`. A generic type with its arguments left out, `typeof(List<>)`, is its definition, which .NET calls an open
+  generic. It's a type only there: a variable or parameter can't be a `List<>`.
 - **Keywords:** both are keywords only before a `(`, so they can still name things elsewhere.
 
 ### Named arguments and default values

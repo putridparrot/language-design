@@ -1,5 +1,6 @@
 using Piper.Plugins;
 using Piper.Syntax;
+using Piper.Text;
 
 namespace Piper.Plugins.Shared;
 
@@ -7,10 +8,11 @@ namespace Piper.Plugins.Shared;
 /// Reads the registrations a <c>services</c> block, a <c>server</c> or a <c>host</c> writes, and reports a service one of
 /// them registers twice, as .NET would give the later without a word:
 /// <code>
-/// registration = ( "singleton" | "scoped" | "transient" ) [ "many" ] type [ "[" expression "]" ] [ "=>" type | "=" expression ] ";" ;
+/// registration = ( "singleton" | "scoped" | "transient" ) [ "many" ] openableType [ "[" expression "]" ] [ "=>" openableType | "=" expression ] ";" ;
 /// </code>
 /// A key in brackets, <c>singleton Cache["fast"] =&gt; MemoryCache;</c>, tells several of a service apart, each taken by its own with
-/// <c>[FromKeyedServices("fast")]</c>. Its value is known once the program is bound: see ServiceChecks.CheckKeys.
+/// <c>[FromKeyedServices("fast")]</c>. Its value is known once the program is bound: see ServiceChecks.CheckClauses.
+/// An open generic, <c>scoped Repository&lt;&gt; =&gt; SqlRepository&lt;&gt;;</c>, registers every <c>Repository&lt;T&gt;</c>.
 /// With <c>many</c>, a service has as many implementations as are written, taken as an <c>IEnumerable&lt;Handler&gt;</c>.
 /// <paramref name="services"/> is the service collection in the code written. This file is compiled into the three plugins.
 /// </summary>
@@ -47,7 +49,8 @@ internal sealed class RegistrationClauses(string services)
         if (isMany)
             p.ReadWord();
 
-        var service = p.ParseType();
+        var service = p.ParseOpenableType();
+        bool isOpen = IsOpen(service);
         var key = TypeText(service);
         // `Cache["fast"]`: read here, as `Cache[]` is an array type.
         ExpressionSyntax? serviceKey = null;
@@ -56,7 +59,13 @@ internal sealed class RegistrationClauses(string services)
             p.NextToken();
             serviceKey = p.ParseExpression();
             p.Expect(TokenKind.CloseBracket);
-            method = method.Replace("Add", "AddKeyed", StringComparison.Ordinal);
+            if (isOpen)
+            {
+                p.Report(service.Span, "An open generic can't have a key: register each type that needs one, with its type arguments.");
+                serviceKey = null;
+            }
+            else
+                method = method.Replace("Add", "AddKeyed", StringComparison.Ordinal);
         }
 
         if (serviceKey is not null)
@@ -83,25 +92,41 @@ internal sealed class RegistrationClauses(string services)
         {
             // `singleton Clock => SystemClock;`: the service, and the type that implements it.
             p.NextToken();
-            parts.Add(("implementation", p.ParseType()));
-            call = $"{Registrations}.{method}<$service, $implementation>({given})";
+            var implementation = p.ParseOpenableType();
+            if (IsOpen(implementation) != isOpen)
+            {
+                p.Report(implementation.Span, isOpen
+                    ? $"'{key}' is for any type, so what implements it is written the same way: '{TypeText(implementation, named: true)}{key[key.IndexOf('<')..]}'."
+                    : $"'{TypeText(implementation)}' is for any type, but '{key}' is one: write its type arguments.");
+                call = isOpen ? $"{Registrations}.{method}({given}, typeof($service))" : $"{Registrations}.{method}<$service>({given})";
+            }
+            else
+            {
+                parts.Add(("implementation", implementation));
+                call = isOpen
+                    ? $"{Registrations}.{method}({given}, typeof($service), typeof($implementation))"
+                    : $"{Registrations}.{method}<$service, $implementation>({given})";
+            }
         }
         else if (p.Current.Kind == TokenKind.Equals)
         {
             // `singleton Greeter = Greeter("Hello");` (made when first needed), or a factory taking the service provider.
-            p.NextToken();
+            var equals = p.NextToken();
             var value = p.ParseExpression();
+            if (isOpen)
+                p.Report(TextSpan.FromBounds(equals.Span.Start, value.Span.End), $"'{key}' is for any type, so .NET makes each itself: write '=>' and the class that implements it.");
             var factory = value is LambdaExpressionSyntax { Parameters.Length: 1 } written
                 ? written
                 : (LambdaExpressionSyntax)p.Template.Expression("$provider => $value", ("provider", p.FreshName("provider")), ("value", value));
             // .NET gives a keyed service's factory its key too, which is written beside it.
-            parts.Add(("factory", serviceKey is null ? factory
+            if (!isOpen)
+                parts.Add(("factory", serviceKey is null ? factory
                 : factory with { Parameters = factory.Parameters.Add(new LambdaParameterSyntax(factory.Parameters[0].Span, p.FreshName("key"), null)) }));
-            call = $"{Registrations}.{method}<$service>({given}, $factory)";
+            call = isOpen ? $"{Registrations}.{method}({given}, typeof($service))" : $"{Registrations}.{method}<$service>({given}, $factory)";
         }
         else
         {
-            call = $"{Registrations}.{method}<$service>({given})";
+            call = isOpen ? $"{Registrations}.{method}({given}, typeof($service))" : $"{Registrations}.{method}<$service>({given})";
         }
 
         // .NET keeps every registration, so `many` changes only what's checked: the variable's name tells the checks,
@@ -122,11 +147,14 @@ internal sealed class RegistrationClauses(string services)
     /// <summary>The lifetime a registration ending at <paramref name="end"/> starts with, among its construct's words, in order.</summary>
     public static Token? LifetimeBefore(int end, IEnumerable<Token> words) => words.LastOrDefault(w => w.Span.Start < end && w.Text != Many);
 
-    /// <summary>How a type is written, to tell registrations of the same service apart.</summary>
-    private static string TypeText(TypeSyntax type) => type switch
+    private static bool IsOpen(TypeSyntax type) => type is NamedTypeSyntax { OpenArity: > 0 };
+
+    /// <summary>How a type is written, to tell registrations of the same service apart; <paramref name="named"/>, without its arguments.</summary>
+    private static string TypeText(TypeSyntax type, bool named = false) => type switch
     {
-        NamedTypeSyntax named => string.Join(".", named.Qualifier.Select(q => q.Text).Append(named.Name.Text)) +
-                                 (named.TypeArguments.IsEmpty ? "" : $"<{string.Join(", ", named.TypeArguments.Select(TypeText))}>"),
+        NamedTypeSyntax { OpenArity: var arity and > 0 } open when !named => $"{TypeText(open, named: true)}<{new string(',', arity - 1)}>",
+        NamedTypeSyntax name when named => string.Join(".", name.Qualifier.Select(q => q.Text).Append(name.Name.Text)),
+        NamedTypeSyntax name => TypeText(name, named: true) + (name.TypeArguments.IsEmpty ? "" : $"<{string.Join(", ", name.TypeArguments.Select(a => TypeText(a)))}>"),
         _ => type.ToString(),
     };
 }
