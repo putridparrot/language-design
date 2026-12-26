@@ -126,3 +126,26 @@ async test "a transition saves the notification telling of it, and a refused one
     Assert(refused is Err(_));
     AssertEqual(1, await DatabaseOutbox.WaitingAsync(db));
 }
+
+// Two moves at once: each reads the issue as open, where both are allowed, before either is saved.
+async test "of two moves made at once, one is saved and tells of it, and the other is refused" {
+    let shared = $"Data Source={Guid.NewGuid()};Mode=Memory;Cache=Shared";
+    using let mine = await OpenDatabase(shared);
+    using let theirs = await OpenDatabase(shared);
+    let bus = Bus(MemoryTransport());
+    mine.Projects.Add(Project(ProjectId(0), "WEB", "Website"));
+    await mine.SaveChangesAsync();
+    let _ = await AddIssue(mine, ProjectId(1), NewIssue("Crash on save", "", Priority.High), Noon());
+    let _ = await FindIssue(theirs, IssueId(1));
+
+    Assert(await Transition(mine, IssueId(1), WorkflowEvent.Start("ada"), Noon(), bus) is Ok(_));
+    let late = await Transition(theirs, IssueId(1), WorkflowEvent.Close("not a bug"), Noon(), bus);
+    Assert(late is Err(IssueError.Changed(IssueId(1))), $"{late}");
+    AssertEqual(1, await DatabaseOutbox.WaitingAsync(mine));
+
+    // Nothing of the refused move is left, so trying again starts from the issue as it is now.
+    let stored = await FindIssue(theirs, IssueId(1));
+    AssertEqual(Some(WorkflowState.InProgress), stored?.status);
+    AssertEqual(Some(Some("ada")), stored?.assignee);
+    Assert(await Transition(theirs, IssueId(1), WorkflowEvent.Close("not a bug"), Noon(), bus) is Ok(_));
+}

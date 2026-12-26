@@ -1403,7 +1403,8 @@ someone else has changed, which has [a design of its own](#a-row-version-a-desig
 
 ### A row version: a design
 
-**Status:** agreed. Done: `version`, its migrations and `IssuesChanged` (see [plugins](plugins.md#a-row-version)). Next: apps/tracker.
+**Status:** agreed. Done: `version`, its migrations and `IssuesChanged` (see [plugins](plugins.md#a-row-version)), and
+apps/tracker uses it. What's left for later is listed below.
 
 **The problem.** Two people open the same issue, both change it, and the second save silently replaces the first. No
 constraint can refuse it, as each save is valid alone. It happens within one request too: apps/tracker's `Transition` reads
@@ -1508,8 +1509,9 @@ a value too. Tested: both it and the rows there already start at 0.
    A `version` that's `mut` is a warning too, as EF Core ignores a value assigned to it when it compares. Tested on all three databases, with rows there before the migration and rows added by the old release after it.
 2. ~~`IssuesChanged`~~ from `TrySaveChangesAsync`, apart from `RowGone`, done. The program of every kind of refusal has it too,
    with the same answers on all three, and on a SQL Server replying in German.
-3. **apps/tracker uses it:** a `revision` on issues, with a migration, and `Transition` answering 409 when two moves
-   race. A test has two moves read the same issue, and checks that one is saved and one `IssueChanged` sent.
+3. ~~apps/tracker uses it~~, done: a `revision` on issues, with a migration (0004-issues-revision), and `Transition` answering
+   409 when two moves race. A test has two moves read the same issue, and checks that one is saved and one `IssueChanged`
+   is there to send. Before, both were saved. The API doesn't give the revision out, as it has no way to edit an issue's text yet.
 
 **Left for later:** a warning for an `ExecuteUpdate` on a table with a `version` that doesn't raise it; and `ETag` and
 `If-Match` from it in the web plugin, so HTTP's own way of saying this works without a field in each request.

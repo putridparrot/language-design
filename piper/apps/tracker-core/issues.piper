@@ -24,6 +24,8 @@ class Issue(id: IssueId, projectId: ProjectId, title: string, priority: Priority
     public mut resolution: string? = None;
     public let created = created;
     public mut updated = created;
+    /// How many times it's been changed: the database refuses a change to one changed since it was read.
+    public let revision = 0;
 }
 
 /// The workflow every issue follows. Its actions change the issue, which the machine holds.
@@ -51,6 +53,7 @@ enum IssueError {
     [Status(404)] NoIssue(id: IssueId),
     [Status(404)] NoProject(id: ProjectId),
     [Status(409)] NotAllowed(action: string, current: WorkflowState),
+    [Status(409)] Changed(id: IssueId),
     [Status(400)] Invalid(detail: string),
 }
 
@@ -60,6 +63,7 @@ extend IssueError {
         NoIssue(id) => $"There's no issue {id}.",
         NoProject(id) => $"There's no project {id}.",
         NotAllowed(action, current) => $"An issue that's {current.Name} can't be given {action}.",
+        Changed(id) => $"Someone else has just changed issue {id}. Look at it again, and try again if it's still needed.",
         Invalid(detail) => detail,
     };
 }
