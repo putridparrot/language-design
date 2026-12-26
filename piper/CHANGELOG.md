@@ -6,6 +6,9 @@
   `db.Issues.Where(i => i.assignee == wanted)`, where `wanted` is a `string?`, finds those assigned to no one when it's
   None. It was an error as the query ran. A group's key and a selected column can be compared so too.
 - New: `LeftJoin` and `GroupJoin` by an optional column, as `Join` could be.
+- Fixed: `names.Contains(i.assignee)` in a query, with a None in `names`, didn't find the rows with none, and
+  `!names.Contains(i.assignee)` found the wrong ones: those with none, and no others. So did `Any(n => n == i.assignee)`
+  and `All(n => n != i.assignee)`. `db.Issues.Select(i => i.assignee).Contains(None)` was always false.
 - Fixed: a compiled query (`EF.CompileQuery`) comparing an optional column with a parameter found nothing when it was None.
 
 ## 0.1.9
