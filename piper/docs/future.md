@@ -1257,8 +1257,8 @@ It has two costs:
 
 ### Refused saves and `unique`: a design
 
-**Status:** agreed. Steps 1 and 2, `unique` and `TrySaveChangesAsync`, are done (see
-[plugins](plugins.md#a-refused-save)); step 3, apps/tracker, is next.
+**Status:** agreed. Done: `unique` and `TrySaveChangesAsync` (see [plugins](plugins.md#a-refused-save)), and
+apps/tracker uses both. What's left for later is listed below.
 
 **The problem.** A database can refuse a save for reasons a program expects: a code that's taken, a project removed a
 moment ago. Today that's a `DbUpdateException`, whose cause is another exception, different for each provider. A program
@@ -1385,8 +1385,9 @@ message names the table and columns, with a query that finds them.
    migrations. Tested on SQLite, PostgreSQL and SQL Server.
 2. ~~`TrySaveChangesAsync` and the enum~~, done, for `unique`, `key`, foreign keys and rows that are gone. One program of
    every kind gives the same answers on all three, and on a SQL Server replying in German.
-3. apps/tracker uses both: `unique code` with its migration, and `AddProject`, `AddIssue` and `AddComment` without
-   the check before the save.
+3. ~~apps/tracker uses both~~, done: `unique code` with a migration (0003-unique-project-codes), and `AddProject`,
+   `AddIssue` and `AddComment` without the check before the save. Each removes the row refused, as the next save on the
+   same database would otherwise try it again.
 
 **Left for later:** `on conflict` (add or update in one statement); a unique index over only some rows (`unique code
 where …`); ignoring case the same way on every database; and a row version, to refuse a change to a row that

@@ -15,16 +15,6 @@ async fn TestDatabase() => Task<TrackerDb> {
     db
 }
 
-/// Whether the database itself refuses what's waiting to be saved.
-async fn IsRefused(db: TrackerDb) => Task<bool> {
-    try {
-        await db.SaveChangesAsync();
-        return false;
-    } catch (e: DbUpdateException) {
-        return true;
-    }
-}
-
 async test "issues are numbered and stored" {
     using let db = await TestDatabase();
     let first = await AddIssue(db, ProjectId(1), NewIssue("Crash on save", "", Priority.High), Noon());
@@ -47,14 +37,21 @@ async test "an issue for a missing project is refused" {
     Assert(result is Err(IssueError.NoProject(ProjectId(99))));
 }
 
-// What AddIssue's and AddComment's checks can't see: the project or issue removed between the check and the save.
-async test "the database refuses an issue with no project, and a comment with no issue" {
+async test "a project code that's taken is refused" {
     using let db = await TestDatabase();
-    db.Issues.Add(Create(IssueId(0), ProjectId(99), NewIssue("Lost", "", Priority.Low), Noon()));
-    Assert(await IsRefused(db));
-    db.ChangeTracker.Clear();
-    db.Comments.Add(Comment(CommentId(0), IssueId(99), "ada", "?", Noon()));
-    Assert(await IsRefused(db));
+    Assert(await AddProject(db, NewProject("WEB", "Again")) is Err(IssueError.Invalid(_)));
+    AssertEqual(1, await db.Projects.CountAsync());
+}
+
+// What was refused isn't left waiting, to be refused again by the next save.
+async test "the database is as usable after a refusal" {
+    using let db = await TestDatabase();
+    Assert(await AddProject(db, NewProject("WEB", "Again")) is Err(_));
+    Assert(await AddIssue(db, ProjectId(99), NewIssue("Lost", "", Priority.Low), Noon()) is Err(_));
+    Assert(await AddComment(db, IssueId(99), "ada", "?", Noon()) is Err(_));
+    Assert(await AddProject(db, NewProject("API", "The API")) is Ok(_));
+    Assert(await AddIssue(db, ProjectId(1), NewIssue("Crash on save", "", Priority.High), Noon()) is Ok(_));
+    AssertEqual((2, 1, 0), (await db.Projects.CountAsync(), await db.Issues.CountAsync(), await db.Comments.CountAsync()));
 }
 
 async test "a project with issues can't be removed" {
@@ -62,7 +59,7 @@ async test "a project with issues can't be removed" {
     let _ = await AddIssue(db, ProjectId(1), NewIssue("Crash on save", "", Priority.High), Noon());
     db.ChangeTracker.Clear();
     db.Projects.Remove(await db.Projects.SingleAsync());
-    Assert(await IsRefused(db));
+    AssertEqual(Err(TrackerDbRefusal.ProjectsInUse("Issues")), await db.TrySaveChangesAsync());
 }
 
 async test "removing an issue removes its comments, and no others" {
