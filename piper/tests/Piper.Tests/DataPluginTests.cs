@@ -309,6 +309,7 @@ public class DataPluginTests
         record Person(id: PersonId, name: string);
         record Issue(id: int, who: string?, points: int?, ownerId: PersonId?, priority: Priority?, due: DateTime?);
         record Wanted(who: string?, ownerId: PersonId? = null);
+        record Row(id: int, person: Person?, name: string?, owner: PersonId?);
         record Read(id: int, who: string?, length: int);
 
         database Tracker {
@@ -423,13 +424,28 @@ public class DataPluginTests
             Try("first or none", () => $"{string.Join(",", all.Select(i => db.People.FirstOrDefault(p => Some(p.id) == i.ownerId)?.name ?? "-").ToList())} {string.Join(",", all.Select(i => db.People.Where(p => Some(p.id) == i.ownerId).Select(p => p.name).FirstOrDefault() ?? "-").ToList())} {string.Join(",", all.Select(i => db.People.FirstOrDefault(p => Some(p.id) == i.ownerId)?.name).ToList())}");
 
             Try("a join", () => string.Join(",", db.Issues.Join(db.People, i => i.ownerId, p => Some(p.id), (i, p) => i.id.ToString() + p.name).ToList().Order()));
-            Try("a left join", () => string.Join(",", db.Issues.LeftJoin(db.People, i => i.ownerId, p => Some(p.id), (i, p) => i.id.ToString() + p.name).ToList().Order()));
-            Try("a left join, filtered", () => string.Join(",", db.Issues.Where(i => i.who != someone).LeftJoin(db.People.Where(p => p.name != "ada"), i => i.ownerId, p => Some(p.id), (i, p) => i.id.ToString() + p.name).ToList().Order()));
+            Try("a left join", () => string.Join(",", db.Issues.LeftJoin(db.People, i => i.ownerId, p => Some(p.id), (i, p) => i.id.ToString() + (p?.name ?? "")).ToList().Order()));
+            Try("a left join, filtered", () => string.Join(",", db.Issues.Where(i => i.who != someone).LeftJoin(db.People.Where(p => p.name != "ada"), i => i.ownerId, p => Some(p.id), (i, p) => i.id.ToString() + (p?.name ?? "")).ToList().Order()));
             Try("a group join", () => string.Join(",", db.People.GroupJoin(db.Issues, p => Some(p.id), i => i.ownerId, (p, issues) => p.name + issues.Count(i => i.who == someone).ToString()).ToList().Order()));
             // Rows with None aren't matched with each other, as NULLs aren't in SQL.
-            Try("joined to itself", () => string.Join(",", db.Issues.LeftJoin(db.Issues, i => i.who, j => j.who, (i, j) => i.id.ToString() + "-" + j.id.ToString()).ToList().Order()));
+            Try("joined to itself", () => string.Join(",", db.Issues.LeftJoin(db.Issues, i => i.who, j => j.who, (i, j) => i.id.ToString() + "-" + (j?.id.ToString() ?? "")).ToList().Order()));
             Try("a group join to itself", () => string.Join(",", db.Issues.OrderBy(i => i.id).GroupJoin(db.Issues, i => i.who, j => j.who, (i, js) => js.Count()).ToList()));
             Try("a group join, listed", () => string.Join(";", db.People.OrderBy(p => p.name).GroupJoin(db.Issues, p => Some(p.id), i => i.ownerId, (p, issues) => issues.OrderBy(i => i.id).Select(i => i.id).ToList()).ToList().Select(l => string.Join(",", l))));
+
+            // The row that may be missing is an optional.
+            let rows = db.Issues.LeftJoin(db.People, i => i.ownerId, p => Some(p.id), (i, p) => Row(i.id, p, p?.name, p?.id)).ToList();
+            Try("a missing row", () => string.Join(",", rows.OrderBy(r => r.id).Select(r => $"{r.id}{r.person?.name}{r.name}{r.owner == Some(bob)}")));
+            Try("missing", () => string.Join(",", db.Issues.LeftJoin(db.People, i => i.ownerId, p => Some(p.id), (i, p) => p == None).ToList().Order()));
+            Try("not missing", () => string.Join(",", db.Issues.LeftJoin(db.People, i => i.ownerId, p => Some(p.id), (i, p) => p != None).ToList().Order()));
+            for who in [someone, nobody] {
+                Try($"missing, or {who}", () => string.Join(",", db.Issues.LeftJoin(db.People, i => i.ownerId, p => Some(p.id), (i, p) => p?.name == who).ToList().Order()));
+            }
+            Try("a missing row alone", () => db.Issues.LeftJoin(db.People, i => i.ownerId, p => Some(p.id), (i, p) => p).ToList().Count(p => p == None).ToString());
+            Try("a missing row's optional", () => string.Join(",", db.People.LeftJoin(db.Issues.Where(i => i.id == 2 || i.id == 9), p => Some(p.id), i => i.ownerId, (p, i) => p.name + (i?.who ?? "-") + (i?.points ?? 0).ToString()).ToList().Order()));
+            Try("a missing row, by a plain key", () => string.Join(",", db.Issues.LeftJoin(db.People, i => i.who ?? "", p => p.name, (i, p) => i.id.ToString() + (p?.name ?? "-")).ToList().Order()));
+            Try("a missing row, sorted and grouped", () => string.Join(",", db.Issues.LeftJoin(db.People, i => i.ownerId, p => Some(p.id), (i, p) => p?.name ?? "-").Where(n => n != "bob").GroupBy(n => n).Select(g => g.Key + g.Count().ToString()).ToList().Order()));
+            Try("a right join", () => string.Join(",", db.People.Where(p => p.name != "bob").RightJoin(db.Issues, p => Some(p.id), i => i.ownerId, (p, i) => i.id.ToString() + (p?.name ?? "-")).ToList().Order()));
+            Try("a right join, by a plain key", () => string.Join(",", db.People.RightJoin(db.Issues, p => p.name, i => i.who ?? "", (p, i) => i.id.ToString() + (p?.name ?? "-")).ToList().Order()));
 
             Try("changed", () => $"{db.Issues.Where(i => i.who == nobody).ExecuteUpdate(s => s.SetProperty(i => i.who, Some("new")))} {db.Issues.Where(i => i.who == someone).ExecuteUpdate(s => s.SetProperty(i => i.who, nobody))} {Ids(db.Issues.Where(i => i.who == nobody))}");
             Try("removed", () => $"{db.Issues.Where(i => i.who == nobody).ExecuteDelete()} {db.Issues.Count()}");
@@ -450,7 +466,9 @@ public class DataPluginTests
         "read as Some(ada): 1,4 not 2,3 in 1,2,4\nread as None: 3 not 1,2,4 in 2,3\nread as: 1,4 1,2,4 3\n" +
         "grouped: -1,ada2,bob1\na group's key, or else: -,ada,bob\nordered: 1,4,2,3\nsummed: 24 9\n" +
         "first or none: ada,bob,-,ada ada,bob,-,ada Some(ada),Some(bob),None,Some(ada)\n" +
-        "a join: 1ada,2bob,4ada\na left join: 1ada,2bob,3,4ada\na left join, filtered: 2bob,3\na group join: ada2,bob0\njoined to itself: 1-1,1-4,2-2,3-,4-1,4-4\na group join to itself: 2,1,0,2\na group join, listed: 1,4;2\nchanged: 1 2 1,4\nremoved: 2 2\n";
+        "a join: 1ada,2bob,4ada\na left join: 1ada,2bob,3,4ada\na left join, filtered: 2bob,3\na group join: ada2,bob0\njoined to itself: 1-1,1-4,2-2,3-,4-1,4-4\na group join to itself: 2,1,0,2\na group join, listed: 1,4;2\n" +
+        "a missing row: 1Some(ada)Some(ada)False,2Some(bob)Some(bob)True,3NoneNoneFalse,4Some(ada)Some(ada)False\nmissing: False,False,False,True\nnot missing: False,True,True,True\nmissing, or Some(ada): False,False,True,True\nmissing, or None: False,False,False,True\n" +
+        "a missing row alone: 1\na missing row's optional: ada-0,bobbob0\na missing row, by a plain key: 1ada,2bob,3-,4ada\na missing row, sorted and grouped: -1,ada2\na right join: 1ada,2-,3-,4ada\na right join, by a plain key: 1ada,2bob,3-,4ada\nchanged: 1 2 1,4\nremoved: 2 2\n";
 
     [Fact]
     public void An_optional_column_is_compared_with_an_optional_value()

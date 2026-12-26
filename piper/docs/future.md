@@ -1029,9 +1029,9 @@ Server-side HTML belongs with [UI](#ui) (htmx over plain endpoints), not Razor.
   (apps/tracker uses it), and so are ~~migrations~~ (a database's shape recorded and checked as it builds, and
   `piper db migrate` writing reviewed SQL scripts from it; see [plugins](plugins.md#migrations-a-databases-shape-and-the-sql-that-changes-it)).
   So are ~~relationships between tables~~ (`foreign key`; see [its design](#relationships-between-tables-a-design)).
-  So is ~~comparing an optional column with an optional variable in a query~~, or a list of them, and joining by one.
-  Still to come: a `LeftJoin`'s other row typed as optional, which has
-  [a design](#a-row-that-may-be-missing-a-design).
+  So is ~~comparing an optional column with an optional variable in a query~~, or a list of them, and joining by one,
+  and so is ~~a `LeftJoin`'s other row typed as optional~~ (see [its design](#a-row-that-may-be-missing-a-design)). Still
+  to come: its two warnings.
 - ~~**Background work**~~ in a `server`, done: `hosted Mailer;` (`AddHostedService`), and `worker` handlers whose
   parameters are services, run for the app's life or `every` period (apps/auction's clock is one), and in a `host` too.
 - **Composition and testing:** a `services` block including another (a library's), and replacing a registration in a
@@ -1545,7 +1545,7 @@ db.Issues.LeftJoin(db.People, i => i.ownerId, p => Some(p.id), (i, p) => Row(i.t
 And there was no good way to check. In a query, `??` and `?.` were errors on any optional (PIP0397), so a query couldn't say
 `i.assignee ?? "nobody"` either.
 
-**What happens today,** when the row is missing:
+**What happened,** when the row was missing:
 
 | Tried | Result |
 |---|---|
@@ -1562,11 +1562,11 @@ And there was no good way to check. In a query, `??` and `?.` were errors on any
 db.Issues.LeftJoin(db.People, i => i.ownerId, p => Some(p.id), (i, p) => Row(i.title, p?.name ?? "nobody"))
 ```
 
-`p` is a `Person?`, `p.name` is an error, and `p?.name` is a `string?`. `RightJoin` does the same for its first row.
+`p` is a `Person?`, `p.name` is an error saying to use `?.`, and `p?.name` is a `string?`. `RightJoin` does the same for its first row.
 It's so in memory and in a query.
 
-**How the compiler knows:** .NET says so. `LeftJoin`'s lambda is declared to take a `TInner?`, and Piper doesn't read that
-mark on a lambda's parameter, though it does on a method's result (which is why `FirstOrDefault` is right). The rule is: when a
+**How the compiler knows:** .NET says so. `LeftJoin`'s lambda is declared to take a `TInner?`, and Piper didn't read that
+mark on a lambda's parameter, though it did on a method's result (which is why `FirstOrDefault` is right). The rule is: when a
 method marks its own type parameter with `?` in a lambda's parameter, that parameter is optional. Of the 2,627 `Func` and
 `Action` parameters in .NET, ASP.NET Core and EF Core, 99 are given something that may be null. By this rule 18 change:
 `LeftJoin` and `RightJoin` (12), and three methods meant for generated code or EF Core itself. The rest are mostly
@@ -1613,8 +1613,9 @@ throws, or gives a null, once a row is missing.
 
 1. ~~`??` and `?.` in queries~~, done, in the compiler and Piper.Data: in `Select`, `Where`, `OrderBy`, `GroupBy` and `Sum`, compared,
    and in compiled queries. Tested on SQLite, PostgreSQL and SQL Server.
-2. **`LeftJoin`'s and `RightJoin`'s row is optional,** in memory and in queries. `RightJoin` by an optional column too,
-   which is an error today.
+2. ~~`LeftJoin`'s and `RightJoin`'s row is optional~~, done, in memory and in queries, and `RightJoin` by an optional column.
+   A function kept in a variable can't be passed for the lambda, as its type is a delegate given the row itself. A
+   mistake inside any lambda whose result decides a call's type is now reported as itself, where it was "No overload".
 3. **The two warnings.**
 
 **Left for later:** reading the mark inside a result's type, which would make `DefaultIfEmpty()` right rather than warned

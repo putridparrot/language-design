@@ -511,6 +511,14 @@ public sealed class Lowerer
             case BoundBinaryExpression { Operator: BoundBinaryOperatorKind.LogicalAnd or BoundBinaryOperatorKind.LogicalOr } logical:
                 return LowerShortCircuit(logical, prelude);
 
+            // `p == None` in an expression tree, of a row that may be missing: `p == null`, which a provider can read.
+            case BoundBinaryExpression { Operator: BoundBinaryOperatorKind.Equals or BoundBinaryOperatorKind.NotEquals } test
+                when _inExpressionTree && NullOrValue(test) is { } reference:
+            {
+                BoundExpression there = new BoundNotNullExpression(LowerForValue(reference, prelude));
+                return test.Operator == BoundBinaryOperatorKind.NotEquals ? there : Not(there);
+            }
+
             case BoundBinaryExpression binary:
             {
                 var operands = LowerOperands([binary.Left, binary.Right], prelude);
@@ -573,10 +581,18 @@ public sealed class Lowerer
             {
                 bool wasInTree = _inExpressionTree;
                 _inExpressionTree |= lambda.Type is ClrTypeSymbol { TypeArguments: [_] } type && type.Type == typeof(System.Linq.Expressions.Expression<>);
+                // `(i, p) => p?.name`, given a p that may be null: it's `(Issue i, Person p) => …` in C#, with Piper's p made from that one.
+                var parameters = lambda.Parameters;
+                foreach (var optional in lambda.MayBeNull)
+                {
+                    var given = new VariableSymbol(optional.Name, optional.Type.TypeArguments[0], isMutable: false, VariableKind.Parameter);
+                    parameters = parameters.Replace(optional, given);
+                    _substitutions[optional] = new BoundNullableBoundaryExpression(new BoundVariableExpression(given), NullableBoundaryKind.FromNullableReference, optional.Type);
+                }
                 var body = LowerBody((BoundBlockExpression)lambda.Body, lambda.ReturnType);
                 _inExpressionTree = wasInTree;
                 return new BoundLambdaExpression(
-                    lambda.Parameters, body, lambda.ReturnType, lambda.BodyType, lambda.IsExpressionBodied, lambda.Type)
+                    parameters, body, lambda.ReturnType, lambda.BodyType, lambda.IsExpressionBodied, lambda.Type)
                 {
                     IsAsync = lambda.IsAsync,
                     OptionsMayBeLeftOut = lambda.OptionsMayBeLeftOut,
@@ -1225,9 +1241,22 @@ public sealed class Lowerer
             : new BoundConditionalExpression(parts.HasValue, some, new BoundVariantCreationExpression(optional.FindVariant("None")!, [], expression.Type), expression.Type);
     }
 
+    /// <summary>The .NET reference compared with None: what `p` is made from in `p == None`; null if it's no such comparison.</summary>
+    private BoundExpression? NullOrValue(BoundBinaryExpression test)
+    {
+        var optional = IsNone(test.Right) ? test.Left : IsNone(test.Left) ? test.Right : null;
+        if (optional is BoundVariableExpression { Variable: var variable })
+            optional = _substitutions.GetValueOrDefault(variable);
+        return optional is BoundNullableBoundaryExpression { Kind: NullableBoundaryKind.FromNullableReference } boundary ? boundary.Operand : null;
+
+        static bool IsNone(BoundExpression expression) => expression is BoundVariantCreationExpression { Variant.Name: "None" };
+    }
+
     /// <summary>An optional as whether it has a value (null if it always does), and the value, to be read only if it has.</summary>
     private (BoundExpression? HasValue, BoundExpression Value) Parts(BoundExpression optional, List<BoundStatement> prelude)
     {
+        if (optional is BoundVariableExpression { Variable: var variable } && _substitutions.GetValueOrDefault(variable) is BoundNullableBoundaryExpression given)
+            optional = given;
         switch (optional)
         {
             case BoundConditionalAccessExpression access:

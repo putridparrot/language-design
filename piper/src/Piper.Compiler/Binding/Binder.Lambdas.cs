@@ -147,7 +147,8 @@ public sealed partial class Binder
     private bool _inExpressionTree;
 
     /// <summary>A lambda takes its types from the delegate type the context expects, or else from its annotations.</summary>
-    private BoundExpression BindLambda(LambdaExpressionSyntax syntax, TypeSymbol? expected)
+    /// <param name="mayBeNull">A bit for each parameter .NET may give null for (see <see cref="MayBeNull"/>), which is an Option.</param>
+    private BoundExpression BindLambda(LambdaExpressionSyntax syntax, TypeSymbol? expected, int mayBeNull = 0)
     {
         if (expected is not null && DelegateSignature(LambdaTarget(expected)) is { } signature)
         {
@@ -162,7 +163,7 @@ public sealed partial class Binder
             _inExpressionTree |= IsExpressionTree(expected);
             try
             {
-                return BindLambdaWith(syntax, signature.Parameters, signature.Return, expected);
+                return BindLambdaWith(syntax, signature.Parameters, signature.Return, expected, mayBeNull);
             }
             finally
             {
@@ -185,20 +186,27 @@ public sealed partial class Binder
         LambdaExpressionSyntax syntax,
         IReadOnlyList<TypeSymbol>? parameterTypes,
         TypeSymbol? returnType,
-        TypeSymbol? delegateType)
+        TypeSymbol? delegateType,
+        int mayBeNull = 0)
     {
         if (parameterTypes is not null && parameterTypes.Count != syntax.Parameters.Length)
             return new BoundErrorExpression();
 
         var parameters = new List<VariableSymbol>();
+        var optional = new List<VariableSymbol>();
         for (int i = 0; i < syntax.Parameters.Length; i++)
         {
             var parameter = syntax.Parameters[i];
             var annotated = parameter.Type is null ? null : BindValueType(parameter.Type, "parameter");
             var type = parameterTypes?[i] ?? annotated ?? TypeSymbol.Error;
+            bool mayBeMissing = (mayBeNull & (1 << i)) != 0 && ClrTypes.IsNullableAtBoundary(type);
+            if (mayBeMissing)
+                type = _option.Construct([type]);
             if (parameterTypes is not null && annotated is not null && annotated != type && annotated != TypeSymbol.Error)
                 _diagnostics.ReportLambdaParameterType(parameter.Span, parameter.Name.Text, type, annotated);
             parameters.Add(Declared(new VariableSymbol(parameter.Name.Text, type, isMutable: false, VariableKind.Parameter), parameter.Name));
+            if (mayBeMissing)
+                optional.Add(parameters[^1]);
         }
 
         // An async lambda's body produces the Task's result: `async x => 1` is a (T) => Task<int>.
@@ -233,6 +241,7 @@ public sealed partial class Binder
         return new BoundLambdaExpression([.. parameters], body, returnType, bodyType, syntax.Body is not BlockExpressionSyntax, delegateType)
         {
             IsAsync = isAsync,
+            MayBeNull = [.. optional],
             OptionsMayBeLeftOut = syntax.OptionsMayBeLeftOut,
         };
     }
