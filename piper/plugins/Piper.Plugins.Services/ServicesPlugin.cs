@@ -9,7 +9,8 @@ namespace Piper.Plugins.Services;
 /// <c>fn Name(services: IServiceCollection) => IServiceCollection</c>. It works in any program: a console app builds a
 /// provider from it (<c>Name(ServiceCollection()).BuildServiceProvider()</c>), and an ASP.NET Core app passes it
 /// <c>builder.Services</c>. The plugin asks for the Microsoft.Extensions.DependencyInjection package, so a program using
-/// it needn't. It also checks what DI would only find when the program runs: a service registered twice.
+/// it needn't. It also checks what DI would only find when the program runs, or never: a service registered
+/// twice, a singleton keeping a scoped service, and a service that needs itself.
 /// </summary>
 public sealed class ServicesPlugin : IPiperPlugin
 {
@@ -49,13 +50,19 @@ public sealed class ServicesPlugin : IPiperPlugin
         },
     ];
 
-    /// <summary>Warns about a singleton whose class isn't shareable: one instance, used by every request at once.</summary>
+    /// <summary>
+    /// Warns about a singleton whose class isn't shareable (one instance, used by every request at once), and reports one that
+    /// keeps a scoped service, and a service that needs itself.
+    /// </summary>
     public void Analyze(PluginAnalysis analysis)
     {
         foreach (var expansion in analysis.Expansions)
         {
             if (analysis.Program.Functions.FirstOrDefault(f => expansion.Result.Any(r => ReferenceEquals(r, f.Symbol.Declaration))) is { } function)
+            {
                 Shared.SingletonChecks.Check(analysis, expansion, function);
+                Shared.ServiceChecks.CheckBlock(analysis, expansion, function);
+            }
         }
     }
 

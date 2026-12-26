@@ -112,6 +112,38 @@ public class ServicesPluginTests
             """, "Clock = FixedClock(\"later\")", "'Clock' is already registered (as singleton)");
     }
 
+    /// <summary>
+    /// What's wrong wherever the block is used is an error at the registration to change. What's missing isn't, as the
+    /// block may be only part of what's registered.
+    /// </summary>
+    [Theory]
+    [InlineData("scoped Session; transient Report; singleton Cache;", "singleton Cache", "Cache is a singleton, but takes Session, which is scoped: it would keep the first scope's for every other. Make Cache scoped, or Session a singleton.")]
+    [InlineData("scoped Session; singleton Store => Cache;", "singleton Store => Cache", "Make Store scoped, or Session a singleton.")]
+    [InlineData("scoped Session = Session(); singleton Cache;", "singleton Cache", "Cache is a singleton, but takes Session")]
+    [InlineData("singleton Orders; transient Billing;", "transient Billing", "Billing can't be made, as it needs itself: Billing → Orders → Billing.")]
+    [InlineData("singleton Clock => Loud;", "singleton Clock => Loud", "Clock can't be made, as it needs itself: Clock (Loud) → Clock (Loud).")]
+    [InlineData("singleton Cache; singleton Orders; transient Report;", null, null)]
+    [InlineData("scoped Session; scoped Cache; transient Store => Cache;", null, null)]
+    [InlineData("scoped Session; singleton Cache = provider => Cache(Session());", null, null)]
+    public void A_block_is_checked_for_what_is_wrong_wherever_its_used(string registrations, string? at, string? message)
+    {
+        var text = Types + $$"""
+
+            class Session() { }
+            trait Store { }
+            class Cache(session: Session): Store { }
+            class Orders(billing: Billing) { }
+            class Billing(orders: Orders) { }
+            class Loud(clock: Clock): Clock { fn Now() => string = clock.Now() + "!"; }
+            services Registrations { {{registrations}} }
+            fn Main() {}
+            """;
+        if (message is null)
+            Assert.Empty(Compile(text).Diagnostics);
+        else
+            AssertPluginError(text, at!, message);
+    }
+
     [Fact]
     public void An_unknown_lifetime_is_reported()
     {

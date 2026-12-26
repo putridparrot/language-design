@@ -658,6 +658,11 @@ A program calls them as `AppServices(builder.Services)` and `Api(app)`.
   state](language.md#threads-and-locks)): `ListLog is a singleton, one instance used by every request and worker at
   once, but its 'lines' holds a List<string>, which two of them could change at once.` A scoped or transient service
   isn't shared, and isn't reported, nor is a class marked `[Shareable]`, safe by means the compiler can't see.
+- **What's wrong wherever it's used** is an error at the registration to change: a singleton whose class takes a scoped
+  service of the same block (`Cache is a singleton, but takes Session, which is scoped: it would keep the first scope's for every
+  other`), which .NET allows without a word unless it's asked to validate, and a class that needs itself, through the
+  constructors of what it takes (`Billing → Orders → Billing`). A service that nothing in the block registers isn't
+  reported, as the block may be only part of a program's. A `server` or `host` using it knows the whole, and checks that.
 - **Without the web:** a console program builds a provider from the function and asks it for services:
 
   ```piper
@@ -1132,7 +1137,8 @@ async fn Main() => Task = await TrackerServer(Load(), SystemClock()).RunAsync();
     registers, or a singleton taking a scoped service: a captive dependency, where one request's instance (a database
     context) would be kept for every other;
   - a class DI makes that needs itself, through the constructors of what it takes: `Billing can't be made, as it needs
-    itself: Billing → Orders → Billing`. A service made by a factory (`= provider => …`) isn't followed;
+    itself: Billing → Orders → Billing`. A service made by a factory (`= provider => …`) isn't followed. This and a captive
+    dependency are reported in a `services` block when it registers all that's involved;
   - endpoints using `authorize` in a server that adds no authentication scheme (`AddCookie`, `AddJwtBearer`,
     `AddScheme<…>`), which ASP.NET Core would only refuse at the first such request.
 

@@ -934,6 +934,23 @@ public class WebPluginTests
         }
     }
 
+    /// <summary>A mistake that's all in a `services` block is reported in it, and one that takes the server's own too, at the server.</summary>
+    [Theory]
+    [InlineData("services App { scoped Db; singleton Store; } server S { singleton Clock => SystemClock; services App; endpoints Api; }", "singleton Store", "services", "it would keep the first scope's")]
+    [InlineData("services App { scoped Db; } server S { singleton Clock => SystemClock; services App; singleton Store; endpoints Api; }", "S {", "web", "it would keep the first request's")]
+    [InlineData("services App { scoped Db; } services More { singleton Store; } server S { singleton Clock => SystemClock; services App; services More; endpoints Api; }", "S {", "web", "Store is a singleton, but takes Db")]
+    [InlineData("fn App(services: Microsoft.Extensions.DependencyInjection.IServiceCollection) => Microsoft.Extensions.DependencyInjection.IServiceCollection { Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped<Db>(services); Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<Store>(services); services } server S { singleton Clock => SystemClock; services App; endpoints Api; }", "S {", "web", "Store is a singleton, but takes Db")]
+    [InlineData("class Orders(billing: Billing) {} class Billing(orders: Orders) {} class Aaa(orders: Orders) {} services App { scoped Orders; scoped Billing; } server S { singleton Clock => SystemClock; scoped Db; scoped Store; scoped Aaa; services App; endpoints Api; }", "scoped Billing", "services", "Billing → Orders → Billing")]
+    public void A_mistake_in_a_services_block_is_reported_once(string program, string at, string plugin, string message)
+    {
+        var text = ServerServices + program;
+        var error = Assert.Single(Compile(text).Diagnostics);
+        Assert.Equal("PIP0503", error.Code);
+        Assert.Contains(message, error.Message);
+        Assert.EndsWith($"({plugin})", error.Message);
+        Assert.Equal(text.LastIndexOf(at, StringComparison.Ordinal), error.Span.Start);
+    }
+
     [Fact]
     public void A_server_registering_what_it_needs_reports_nothing()
     {

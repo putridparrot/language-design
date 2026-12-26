@@ -15,7 +15,9 @@
   <ItemGroup>
     <!-- The compiler loads the plugin, so it provides Piper.Compiler; don't copy it next to the plugin. -->
     <ProjectReference Include="..\..\src\Piper.Compiler\Piper.Compiler.csproj" Private="false" ExcludeAssets="runtime" />
-    <!-- A singleton whose class isn't shareable, checked as a server's and a host's are. -->
+    <!-- A singleton whose class isn't shareable, or that keeps a scoped service, and a service that needs itself, checked as
+         a server's and a host's are. -->
+    <Compile Include="..\Shared\ServiceChecks.cs" Link="ServiceChecks.cs" />
     <Compile Include="..\Shared\SingletonChecks.cs" Link="SingletonChecks.cs" />
   </ItemGroup>
 

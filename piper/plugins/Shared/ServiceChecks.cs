@@ -33,6 +33,9 @@ internal static class ServiceChecks
 
         public bool HasAuthenticationScheme { get; set; }
 
+        /// <summary>The <c>services</c> blocks used, whose own mistakes the services plugin reports.</summary>
+        public List<BoundFunction> Blocks { get; } = [];
+
         /// <summary>A registration may be out of sight, so what's missing is a warning, not an error.</summary>
         public bool MayBeHidden { get; set; }
     }
@@ -63,28 +66,64 @@ internal static class ServiceChecks
             }
         }
 
-        // What DI makes itself needs its constructor's services; a singleton mustn't keep a scoped one.
-        foreach (var (service, implementation, lifetime) in registered.Made)
+        // What DI makes itself needs its constructor's services.
+        foreach (var (service, implementation, _) in registered.Made)
         {
             foreach (var parameter in implementation.Parameters.Where(p => IsOwnType(p.Type)))
             {
-                if (!registered.Services.TryGetValue(parameter.Type, out var needed))
+                if (!registered.Services.ContainsKey(parameter.Type))
                 {
                     Report(analysis, registered, file, owner.Span,
                         $"{implementation.Name} (registered for {service.Name}) takes a {parameter.Type.Name}, which {owner.Text} doesn't register.");
                 }
-                else if (lifetime == Lifetime.Singleton && needed == Lifetime.Scoped)
-                {
-                    Report(analysis, registered, file, owner.Span,
-                        $"{implementation.Name} is a singleton, but takes {parameter.Type.Name}, which is scoped: it would keep the first request's for every other. " +
-                        $"Make {service.Name} scoped, or {parameter.Type.Name} a singleton.");
-                }
+            }
+        }
+
+        // A mistake that's all in one `services` block is reported there.
+        var inBlocks = registered.Blocks.SelectMany(b => Mistakes(RegisteredBy(analysis.Program, b), "request")).Select(m => m.Key).ToHashSet();
+        foreach (var mistake in Mistakes(registered, "request").Where(m => !inBlocks.Contains(m.Key)))
+            Report(analysis, registered, file, owner.Span, mistake.Message);
+    }
+
+    /// <summary>
+    /// Checks a <c>services</c> block by itself: what's wrong wherever it's used, reported at the registration to change.
+    /// What's missing isn't, as the block may be only part of what's registered.
+    /// </summary>
+    public static void CheckBlock(PluginAnalysis analysis, PluginExpansion expansion, BoundFunction function)
+    {
+        var words = expansion.Words.OrderBy(w => w.Span.Start).ToList();
+        foreach (var mistake in Mistakes(RegisteredBy(analysis.Program, function), "scope"))
+        {
+            // From its lifetime's word to its end, as SingletonChecks finds it.
+            var registration = BoundTreeWalker.DescendantsAndSelf(function.Body).OfType<BoundClrInvocationExpression>()
+                .Where(c => !c.TypeArguments.IsEmpty && c.TypeArguments[0] == mistake.Service && LifetimeOf(c.Member.Name) != Lifetime.Unknown)
+                .Select(c => c.SourceSpan).OfType<TextSpan>()
+                .Select(span => words.LastOrDefault(w => w.Span.Start < span.End) is { } word ? TextSpan.FromBounds(word.Span.Start, span.End) : span)
+                .Cast<TextSpan?>().FirstOrDefault();
+            analysis.ReportError(expansion.File, registration ?? expansion.KeywordToken.Span, mistake.Message);
+        }
+    }
+
+    /// <summary>
+    /// What's wrong whatever else is registered: a singleton keeping a scoped service, and a service that needs itself.
+    /// <c>Key</c> tells whether two are the same mistake, and <c>Service</c> is the one whose registration it's about.
+    /// </summary>
+    private static IEnumerable<(string Key, TypeSymbol Service, string Message)> Mistakes(Registrations registered, string scope)
+    {
+        foreach (var (service, implementation, lifetime) in registered.Made.Where(m => m.Lifetime == Lifetime.Singleton))
+        {
+            foreach (var needed in implementation.Parameters.Select(p => p.Type).Where(IsOwnType).Distinct()
+                         .Where(t => registered.Services.GetValueOrDefault(t, Lifetime.Unknown) == Lifetime.Scoped))
+            {
+                yield return ($"{service}:{implementation}:{needed}", service,
+                    $"{implementation.Name} is a singleton, but takes {needed.Name}, which is scoped: it would keep the first {scope}'s for every other. " +
+                    $"Make {service.Name} scoped, or {needed.Name} a singleton.");
             }
         }
 
         foreach (var cycle in Cycles(registered))
         {
-            Report(analysis, registered, file, owner.Span,
+            yield return (string.Join(",", cycle.Skip(1).Select(s => s.ToString()).Order(StringComparer.Ordinal)), cycle[0],
                 $"{cycle[0].Name} can't be made, as it needs itself: {string.Join(" → ", cycle.Select(Step))}. " +
                 "Take one of them out of a constructor: give it to the method that uses it, or move what both need to another class.");
         }
@@ -116,7 +155,10 @@ internal static class ServiceChecks
         {
             if (path.IndexOf(service) is >= 0 and var start)
             {
-                cycles.Add([.. path[start..], service]);
+                // From its first by name, wherever it was come upon.
+                var cycle = path[start..];
+                int first = cycle.IndexOf(cycle.MinBy(s => s.Name, StringComparer.Ordinal)!);
+                cycles.Add([.. cycle[first..], .. cycle[..first], cycle[first]]);
                 return;
             }
             if (!needs.TryGetValue(service, out var parameters) || !done.Add(service))
@@ -157,6 +199,8 @@ internal static class ServiceChecks
             switch (node)
             {
                 case BoundCallExpression call when program.Functions.FirstOrDefault(f => f.Symbol == call.Function) is { } called:
+                    if (IsBlock(called))
+                        registered.Blocks.Add(called);
                     Collect(program, called, registered, visited);
                     break;
                 case BoundMethodCallExpression method when method.Arguments.Any(a => IsServicesOrBuilder(a.Type)):
@@ -187,6 +231,10 @@ internal static class ServiceChecks
             }
         }
     }
+
+    /// <summary>Whether a function is what a <c>services</c> block became: the parameter it's given is the plugin's, not the program's.</summary>
+    private static bool IsBlock(BoundFunction function) =>
+        function.Symbol.ReturnType is ClrTypeSymbol { Type.Name: "IServiceCollection" } && function.Symbol.Declaration?.Parameters is [{ Name.IsGenerated: true }];
 
     private static Lifetime LifetimeOf(string method) =>
         method.Contains("Singleton", StringComparison.Ordinal) ? Lifetime.Singleton
