@@ -29,6 +29,8 @@
   that returns a value, is async, overrides a method or implements a trait's (and using a conditional one as a value); `[CallerLineNumber]`
   and its like on a parameter with no default, or of a type that can't hold what they give; `[Extension]` and others only the C#
   compiler may write; and an attribute for classes alone on a `newtype`, which is a C# struct.
+- Fixed: a default value for a parameter or field of a type .NET can't keep one of, such as `o: object = "hi"`, was an internal compiler
+  error. It's explained, with what to write: `o: object? = null`, and `o ?? "hi"`.
 
 ## 0.3.0
 
