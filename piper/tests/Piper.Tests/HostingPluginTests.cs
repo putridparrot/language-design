@@ -194,9 +194,11 @@ public class HostingPluginTests
                 mut requested = -1L;
                 mut ending = -1L;
                 mut remaining = TimeSpan.Zero;
+                mut requestedFirst = false;
                 fn Requested(at: long) { lock gate { requested = at; } }
                 fn Ending(at: long, left: TimeSpan) { lock gate { ending = at; remaining = left; } }
-                fn Read() => (long, long, TimeSpan) { lock gate { return (requested, ending, remaining); } }
+                fn Stopping(asked: bool) { lock gate { requestedFirst = asked; } }
+                fn Read() => (long, long, TimeSpan, bool) { lock gate { return (requested, ending, remaining, requestedFirst); } }
             }
 
             host Worker(times: Times, clock: Stopwatch) {
@@ -210,6 +212,7 @@ public class HostingPluginTests
                     try { await Task.Delay(Timeout.Infinite, shutdown.Ending); } catch (_: OperationCanceledException) {}
                     times.Ending(clock.ElapsedMilliseconds, shutdown.Remaining);
                 };
+                stopping (shutdown: Shutdown, times: Times) => times.Stopping(shutdown.Requested.IsCancellationRequested);
                 drain 300 milliseconds;
                 shutdown 20 seconds hand back 19 seconds;
             }
@@ -226,8 +229,10 @@ public class HostingPluginTests
                 await times.started.Task;
                 clock.Start();
                 await host.StopAsync();
-                let (requested, ending, remaining) = times.Read();
-                Assert(requested >= 250L && requested < ending, $"requested at {requested} ms, not after the 300 ms drain and before ending at {ending} ms");
+                let (requested, ending, remaining, requestedFirst) = times.Read();
+                Assert(requested >= 250L, $"requested at {requested} ms, not after the 300 ms drain");
+                // By the hooks, not the clock: a machine that stalls for a second reaches both times at once.
+                Assert(requestedFirst, "not requested before the stopping hooks ran");
                 // The time to stop is 20.3 seconds (the drain and shutdown); ending 19 seconds before that, not the 5 it
                 // would be without a hand back. A slow machine can be late, so what's left is checked against when it ended.
                 Assert(ending >= 1_200L && ending < 10_000L, $"ending at {ending} ms, not about 1.3 seconds in");
