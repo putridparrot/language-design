@@ -52,7 +52,7 @@ public sealed class ServicesPlugin : IPiperPlugin
 
     /// <summary>
     /// Warns about a singleton whose class isn't shareable (one instance, used by every request at once), and reports one that
-    /// keeps a scoped service, and a service that needs itself.
+    /// keeps a scoped service, and a service that needs itself; and, where the program builds a provider, what it couldn't make.
     /// </summary>
     public void Analyze(PluginAnalysis analysis)
     {
@@ -64,6 +64,7 @@ public sealed class ServicesPlugin : IPiperPlugin
                 Shared.ServiceChecks.CheckBlock(analysis, expansion, function);
             }
         }
+        ProviderChecks.Check(analysis);
     }
 
     /// <summary>

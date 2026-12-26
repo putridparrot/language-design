@@ -670,6 +670,13 @@ A program calls them as `AppServices(builder.Services)` and `Api(app)`.
   let reminder = provider.GetRequiredService<Reminder>();
   ```
 
+  All that's registered is in sight where a function makes the `ServiceCollection()` and builds the provider, so it's checked
+  for what's missing. DI makes a service only when it's asked for: one asked for there that can't be made is an error (`Reminder
+  can't be made, so asking for it throws: Reminder → Clock, which nothing registers`), and any other class lacking something is a
+  warning at `BuildServiceProvider()`. A `test` is checked only for what it asks for, as it may build part of a program. Where a
+  registration could be out of sight, as for a [server](#a-server), the error is a warning, and the warning isn't given.
+  `GetService<T>()` isn't checked: it gives a `T?`.
+
 - **Packages and frameworks:** the services plugin lists the `Microsoft.Extensions.DependencyInjection` package, and
   the web plugin the `Microsoft.AspNetCore.App` framework, so a program needs only `"plugins"` in its piper.json. A web
   program gets dependency injection from ASP.NET Core, whose newer version wins over the package's.

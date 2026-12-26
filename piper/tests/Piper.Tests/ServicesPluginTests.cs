@@ -144,6 +144,82 @@ public class ServicesPluginTests
             AssertPluginError(text, at!, message);
     }
 
+    private const string Providers = Types + """
+
+        class Store() { }
+        class Left(store: Store) { }
+        class Top(left: Left) { }
+        class Repo<T>() { }
+        class Uses<T>(repo: Repo<T>) { }
+        class Greeting(text: string = "hello") { }
+        class Outer(services: IServiceCollection) { fn Add() { services.AddSingleton<Store>(); } }
+        services Lacking { singleton Report; singleton Top; singleton Left; }
+        services Clocks { singleton Clock = FixedClock("noon"); singleton Store; }
+        fn Use(provider: IServiceProvider) { }
+        fn Extra(services: IServiceCollection) { services.AddSingleton<Clock>(FixedClock("noon")); }
+
+        """;
+
+    private static CompilationResult CompileProvider(string body, bool test = false) =>
+        Compilation.Compile([new SourceText("using System;\nusing Microsoft.Extensions.DependencyInjection;\n" + Providers + (test ? $"fn Main() {{}}\ntest \"t\" {{ {body} }}" : $"fn Main() {{ {body} }}"), "main.piper")],
+            new CompilationOptions { Plugins = Services.Value.Plugins, References = Services.Value.References, IncludeTests = test });
+
+    /// <summary>A service the function building the provider asks for, which can't be made, is an error where it's asked for: it could only throw.</summary>
+    [Theory]
+    [InlineData("let p = Clocks(ServiceCollection()).BuildServiceProvider(); PrintLine(p.GetRequiredService<Report>().Text());", "Report>().T", "Nothing registers Report, so asking for it throws. Add 'singleton Report;'")]
+    [InlineData("let p = Clocks(ServiceCollection()).BuildServiceProvider(); using let scope = p.CreateScope(); let _ = scope.ServiceProvider.GetRequiredService<Top>();", "Top>()", "Nothing registers Top")]
+    [InlineData("let s = ServiceCollection(); s.AddTransient<Report>(); let _ = s.BuildServiceProvider().GetRequiredService<Report>();", "Report>();", "Report can't be made, so asking for it throws: Report → Clock, which nothing registers.")]
+    [InlineData("let s = ServiceCollection(); s.AddTransient<Top>().AddTransient<Left>(); let p = s.BuildServiceProvider(); let get = () => p.GetRequiredService<Top>(); let _ = get();", "Top>();", "Top → Left → Store, which nothing registers.")]
+    [InlineData("let s = ServiceCollection(); s.AddSingleton<Uses<int>>(); s.AddSingleton<Repo<string>>(); let _ = s.BuildServiceProvider().GetRequiredService<Uses<int>>();", "Uses<int>>();", "Uses<int> can't be made, so asking for it throws: Uses<int> → Repo<int>, which nothing registers.")]
+    public void A_service_that_cant_be_made_is_an_error_where_its_asked_for(string body, string at, string message)
+    {
+        foreach (var test in new[] { false, true })
+        {
+            var result = CompileProvider(body, test);
+            var error = Assert.Single(result.Diagnostics);
+            Assert.Equal("PIP0503", error.Code);
+            Assert.Contains(message, error.Message);
+            // The whole call, as far as the type asked for.
+            var asked = error.Source!.ToString(error.Span);
+            Assert.Contains("GetRequiredService<" + at[..at.IndexOf('>')], asked);
+        }
+    }
+
+    /// <summary>One that isn't asked for there is a warning where the provider is built, at the class lacking something; a test isn't warned.</summary>
+    [Fact]
+    public void A_service_a_provider_couldnt_make_is_a_warning_where_its_built()
+    {
+        const string Body = "let p = Lacking(ServiceCollection()).BuildServiceProvider(); Use(p);";
+        var warnings = CompileProvider(Body).Diagnostics;
+        Assert.All(warnings, d => Assert.Equal("PIP0505", d.Code));
+        Assert.Equal(["Left can't be made by this provider, and throws if it's asked for: Left → Store, which nothing registers. (services)",
+            "Report can't be made by this provider, and throws if it's asked for: Report → Clock, which nothing registers. (services)"], warnings.Select(d => d.Message));
+        Assert.Empty(CompileProvider(Body, test: true).Diagnostics);
+        // One asked for is an error, and not a warning too.
+        Assert.Equal(["PIP0503", "PIP0505"], CompileProvider(Body + " let _ = p.GetRequiredService<Top>();").Diagnostics.Select(d => d.Code).Order());
+    }
+
+    [Theory]
+    [InlineData("let p = Lacking(Clocks(ServiceCollection())).BuildServiceProvider(); PrintLine(p.GetRequiredService<Report>().Text()); let _ = p.GetRequiredService<Top>();")]
+    [InlineData("let s = ServiceCollection(); s.AddSingleton<Report>(); Extra(s); let _ = s.BuildServiceProvider().GetRequiredService<Report>();")]
+    [InlineData("let s = ServiceCollection(); s.AddSingleton<Uses<int>>(); s.AddSingleton<Repo<int>>(); let _ = s.BuildServiceProvider().GetRequiredService<Uses<int>>();")]
+    [InlineData("let s = ServiceCollection(); s.AddSingleton<Greeting>(); let _ = s.BuildServiceProvider().GetRequiredService<Greeting>();")]
+    [InlineData("let p = Clocks(ServiceCollection()).BuildServiceProvider(); PrintLine(p.GetService<Report>() is None);")]
+    [InlineData("let made = (s: IServiceCollection) => s.BuildServiceProvider().GetRequiredService<Report>(); let _ = made(Clocks(ServiceCollection()));")]
+    public void A_provider_that_can_make_what_its_asked_for_reports_nothing(string body) => Assert.Empty(CompileProvider(body).Diagnostics);
+
+    /// <summary>Where a registration may be out of sight, it's a warning where it's asked for, and nothing where it isn't.</summary>
+    [Theory]
+    [InlineData("s.AddSingleton(typeof(Store));")]
+    [InlineData("Outer(s).Add();")]
+    [InlineData("let add = (more: IServiceCollection) => { more.AddSingleton<Store>(); }; add(s);")]
+    public void What_may_be_out_of_sight_is_only_a_warning(string hides)
+    {
+        var result = CompileProvider($"let s = ServiceCollection(); s.AddSingleton<Left>(); {hides} let p = s.BuildServiceProvider(); Use(p); let _ = p.GetRequiredService<Report>();");
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        Assert.Contains("Nothing registers Report", Assert.Single(result.Diagnostics).Message);
+    }
+
     [Fact]
     public void An_unknown_lifetime_is_reported()
     {

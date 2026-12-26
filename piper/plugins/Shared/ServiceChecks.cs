@@ -25,8 +25,8 @@ internal static class ServiceChecks
     {
         public Dictionary<TypeSymbol, Lifetime> Services { get; } = [];
 
-        /// <summary>A class DI makes itself (not a factory), whose constructor's parameters must be services too.</summary>
-        public List<(TypeSymbol Service, ClassSymbol Implementation, Lifetime Lifetime)> Made { get; } = [];
+        /// <summary>A class DI makes itself (not a factory), and the types its constructor takes, which must be services too.</summary>
+        public List<(TypeSymbol Service, ClassSymbol Implementation, Lifetime Lifetime, ImmutableArray<TypeSymbol> Takes)> Made { get; } = [];
 
         /// <summary>Services given as a value or made by a factory, whose own needs aren't seen.</summary>
         public HashSet<TypeSymbol> Given { get; } = [];
@@ -67,15 +67,12 @@ internal static class ServiceChecks
         }
 
         // What DI makes itself needs its constructor's services.
-        foreach (var (service, implementation, _) in registered.Made)
+        foreach (var (service, implementation, _, takes) in registered.Made)
         {
-            foreach (var parameter in implementation.Parameters.Where(p => IsOwnType(p.Type)))
+            foreach (var needed in takes.Where(t => IsOwnType(t) && !registered.Services.ContainsKey(t)))
             {
-                if (!registered.Services.ContainsKey(parameter.Type))
-                {
-                    Report(analysis, registered, file, owner.Span,
-                        $"{implementation.Name} (registered for {service.Name}) takes a {parameter.Type.Name}, which {owner.Text} doesn't register.");
-                }
+                Report(analysis, registered, file, owner.Span,
+                    $"{implementation.Name} (registered for {service.Name}) takes a {needed.Name}, which {owner.Text} doesn't register.");
             }
         }
 
@@ -110,9 +107,9 @@ internal static class ServiceChecks
     /// </summary>
     private static IEnumerable<(string Key, TypeSymbol Service, string Message)> Mistakes(Registrations registered, string scope)
     {
-        foreach (var (service, implementation, lifetime) in registered.Made.Where(m => m.Lifetime == Lifetime.Singleton))
+        foreach (var (service, implementation, _, takes) in registered.Made.Where(m => m.Lifetime == Lifetime.Singleton))
         {
-            foreach (var needed in implementation.Parameters.Select(p => p.Type).Where(IsOwnType).Distinct()
+            foreach (var needed in takes.Where(IsOwnType).Distinct()
                          .Where(t => registered.Services.GetValueOrDefault(t, Lifetime.Unknown) == Lifetime.Scoped))
             {
                 yield return ($"{service}:{implementation}:{needed}", service,
@@ -130,19 +127,45 @@ internal static class ServiceChecks
 
         // `Clock`, or `Clock (LoggingClock)` where the class made isn't the service asked for.
         string Step(TypeSymbol service) =>
-            registered.Made.First(m => m.Service == service).Implementation is var made && made.Name == service.Name ? service.Name : $"{service.Name} ({made.Name})";
+            registered.Made.First(m => m.Service == service).Implementation is var made && made == service.OriginalDefinition ? service.Name : $"{service.Name} ({made.Name})";
+    }
+
+    /// <summary>
+    /// What each service DI makes takes, by service. One registered in more than one way is left out, as which is used
+    /// depends on their order, which isn't known here.
+    /// </summary>
+    private static Dictionary<TypeSymbol, ImmutableArray<TypeSymbol>> Needs(Registrations registered) =>
+        registered.Made.GroupBy(m => m.Service)
+            .Where(g => !registered.Given.Contains(g.Key) && g.Select(m => m.Implementation).Distinct().Count() == 1)
+            .ToDictionary(g => g.Key, g => g.First().Takes);
+
+    /// <summary>
+    /// What's missing before <paramref name="service"/> can be made, as the path to it: itself, if nothing registers it, or
+    /// `Reminder, Clock` where it takes a Clock nothing does. Null if there's nothing missing that can be seen.
+    /// </summary>
+    public static List<TypeSymbol>? MissingFor(TypeSymbol service, Registrations registered)
+    {
+        var needs = Needs(registered);
+        var seen = new HashSet<TypeSymbol>();
+        return Find(service);
+
+        List<TypeSymbol>? Find(TypeSymbol wanted)
+        {
+            if (!IsOwnType(wanted) || !seen.Add(wanted))
+                return null;
+            if (!registered.Services.ContainsKey(wanted))
+                return [wanted];
+            return needs.TryGetValue(wanted, out var takes) && takes.Select(Find).FirstOrDefault(p => p is not null) is { } path ? [wanted, .. path] : null;
+        }
     }
 
     /// <summary>
     /// Services that need themselves, each as the path back to it (`Orders, Billing, Orders`): through the constructors of
-    /// the classes DI makes. One registered in more than one way isn't followed, as which is used depends on their order,
-    /// which isn't known here.
+    /// the classes DI makes (see <see cref="Needs"/>).
     /// </summary>
     private static List<List<TypeSymbol>> Cycles(Registrations registered)
     {
-        var needs = registered.Made.GroupBy(m => m.Service)
-            .Where(g => !registered.Given.Contains(g.Key) && g.Select(m => m.Implementation).Distinct().Count() == 1)
-            .ToDictionary(g => g.Key, g => g.First().Implementation.Parameters.Select(p => p.Type).ToList());
+        var needs = Needs(registered);
         var cycles = new List<List<TypeSymbol>>();
         var path = new List<TypeSymbol>();
         var done = new HashSet<TypeSymbol>();
@@ -161,10 +184,10 @@ internal static class ServiceChecks
                 cycles.Add([.. cycle[first..], .. cycle[..first], cycle[first]]);
                 return;
             }
-            if (!needs.TryGetValue(service, out var parameters) || !done.Add(service))
+            if (!needs.TryGetValue(service, out var takes) || !done.Add(service))
                 return;
             path.Add(service);
-            foreach (var needed in parameters.Distinct())
+            foreach (var needed in takes.Distinct())
                 Follow(needed);
             path.RemoveAt(path.Count - 1);
         }
@@ -204,6 +227,8 @@ internal static class ServiceChecks
                     Collect(program, called, registered, visited);
                     break;
                 case BoundMethodCallExpression method when method.Arguments.Any(a => IsServicesOrBuilder(a.Type)):
+                case BoundObjectCreationExpression creation when creation.Arguments.Any(a => IsServicesOrBuilder(a.Type)):
+                case BoundDelegateInvocationExpression invoked when invoked.Arguments.Any(a => IsServicesOrBuilder(a.Type)):
                     registered.MayBeHidden = true;
                     break;
                 case BoundClrInvocationExpression { Member: MethodInfo member } invocation:
@@ -224,13 +249,20 @@ internal static class ServiceChecks
                     // Made by DI itself (no factory, no instance): AddSingleton<Store>() or AddSingleton<Clock, SystemClock>().
                     if (lifetime != Lifetime.Unknown && invocation.Arguments.Length == 1 &&
                         invocation.TypeArguments[^1].OriginalDefinition is ClassSymbol implementation)
-                        registered.Made.Add((invocation.TypeArguments[0], implementation, lifetime));
+                        registered.Made.Add((invocation.TypeArguments[0], implementation, lifetime, Takes(invocation.TypeArguments[^1], implementation)));
                     else if (lifetime != Lifetime.Unknown)
                         registered.Given.Add(invocation.TypeArguments[0]);
                     break;
             }
         }
     }
+
+    /// <summary>
+    /// What a class's constructor takes, as the type made: `Uses<int>`, of a `class Uses<T>(repo: Repo<T>)`, takes a `Repo<int>`.
+    /// A parameter with a default isn't needed.
+    /// </summary>
+    private static ImmutableArray<TypeSymbol> Takes(TypeSymbol made, ClassSymbol definition) =>
+        [.. definition.Parameters.Where(p => p.Default is null).Select(p => TypeSubstitution.Substitute(p.Type, TypeSubstitution.MapFor(made)))];
 
     /// <summary>Whether a function is what a <c>services</c> block became: the parameter it's given is the plugin's, not the program's.</summary>
     private static bool IsBlock(BoundFunction function) =>

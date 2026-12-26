@@ -989,8 +989,8 @@ Results answered as 200, 404 or ProblemDetails (see [JSON](language.md#json) and
    `stopping` hooks and the shutdown timeout. Still to come:
    - ~~**Checking the server at compile time**~~, done: a handler, check or hook needing a service nothing in the
      server registers, a class DI makes needing one, a singleton taking a scoped service, and `authorize` with no
-     authentication scheme, and ~~cycles between services~~. Still to come: the same for `services` blocks used without
-     a server (a console program's `ServiceCollection`), which would need its own idea of what's resolved.
+     authentication scheme, and ~~cycles between services~~. The same is done for
+     [`services` blocks used without a server](#checking-a-services-block-a-design).
    - ~~**Configuration in the server**~~, done: `config Smtp;` reads a `config` record as the app starts and registers
      it (and as `IOptions<Smtp>`). Still to come: reloading it when appsettings.json changes (`IOptionsMonitor`).
    - ~~**HTTPS**~~, done: `https;` redirects HTTP to HTTPS (with HSTS outside Development), and `https certificate
@@ -1014,8 +1014,8 @@ Server-side HTML belongs with [UI](#ui) (htmx over plain endpoints), not Razor.
 ### Services
 
 - **Checking the dependency graph at compile time,** done for a `server` and a `host`: a dependency nothing registers, a
-  singleton depending on a scoped service (a captive dependency), and a cycle. A `services` block alone is checked for the last two. Still to
-  come: what's missing where a program builds the provider itself (see [the design](#checking-a-services-block-a-design)).
+  singleton depending on a scoped service (a captive dependency), and a cycle. A `services` block alone is checked for the last two, and a
+  provider the program builds itself for the first (see [the design](#checking-a-services-block-a-design)).
 - **Several implementations of a service,** resolved as `IEnumerable<T>`, which the duplicate check now forbids; an
   explicit form (`many Handler => AuditHandler;`) keeps that check for mistakes.
 - **Keyed services** (`singleton Cache["fast"] => MemoryCache;`, injected with `[FromKeyedServices("fast")]`) and
@@ -1695,6 +1695,7 @@ own classes, traits and records are looked for, and where a registration could b
 - **`GetService<T>()`,** which gives a `T?`: None is an answer, not a mistake.
 - **A scoped service asked for from the provider itself** rather than a scope: `provider.GetRequiredService<Session>()`. .NET gives one
   instance for the whole program unless it's told to validate scopes. A small console program may mean that.
+- **Two providers built in one function** are checked as one, so what one lacks isn't reported if the other has it.
 
 **How it fits.** Both use the code the `server` and `host` share (`plugins/Shared/ServiceChecks.cs`), called from the services
 plugin's `Analyze`. A server checks each block it uses by itself first, and leaves out what that finds, so a mistake is reported once, and where it's
@@ -1704,7 +1705,9 @@ Neither needs a change to the compiler.
 **In order:**
 
 1. ~~In the block~~, done, with the server and host no longer repeating it.
-2. **Where a provider is built.**
+2. ~~Where a provider is built~~, done. Where a registration could be out of sight, a class that isn't asked for there isn't warned
+   of either, as both would be guesses. A cycle or a kept scoped service that takes two blocks isn't reported here, only by a
+   `server` or `host`.
 
 **Decided:**
 
