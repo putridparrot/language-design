@@ -156,10 +156,21 @@ internal sealed class OptionComparisons(IModel model) : ExpressionVisitor
     /// <summary>The value stored for one side of a comparison, null for None; null if it's none of those.</summary>
     private Expression? StoredValue(Expression side, Type stored) =>
         IsNone(side) ? Expression.Constant(null, stored)
+        : side is ConditionalExpression choice && UsesRows(choice) ? Chosen(choice, stored)
         : IsColumn(side) ? Column(side, stored)
         : IsRowValue(side) ? Expression.Convert(Visit(((MethodCallExpression)side).Arguments[0]), stored)
         : IsOwn(side) ? NullForNone(side, stored.IsValueType ? nameof(StoredStruct) : nameof(StoredClass), stored)
         : null;
+
+    /// <summary>
+    /// `i.who?.Trim()`, which the compiler writes as `i.who.IsSome ? Some(i.who.Value.Trim()) : None`, as the value or null. A
+    /// column in it is read as the type it holds (see <see cref="OptionMembers"/>), to suit the values beside it.
+    /// </summary>
+    private Expression? Chosen(ConditionalExpression choice, Type stored) =>
+        Branch(choice.IfTrue, stored) is { } whenTrue && Branch(choice.IfFalse, stored) is { } whenFalse ? Expression.Condition(Visit(choice.Test), whenTrue, whenFalse) : null;
+
+    private Expression? Branch(Expression branch, Type stored) =>
+        IsColumn(branch) ? Expression.Convert(Expression.Property(Visit(branch), nameof(Option<int>.Value)), stored) : StoredValue(branch, stored);
 
     /// <summary>
     /// What a row holds: an entity's property (<c>c.email</c>), a group's key, or the row itself, when a column was selected.
@@ -167,8 +178,8 @@ internal sealed class OptionComparisons(IModel model) : ExpressionVisitor
     private static bool IsColumn(Expression expression) =>
         expression is ParameterExpression || expression is MemberExpression { Expression: { } target, Member: PropertyInfo or FieldInfo } && UsesRows(target);
 
-    /// <summary>A row's value made an Option, <c>Some(p.id)</c>.</summary>
-    private static bool IsRowValue(Expression expression) => IsSome(expression) && UsesRows(expression);
+    /// <summary>A row's value made an Option, <c>Some(p.id)</c>, or read from one, <c>i.who?.Trim()</c>.</summary>
+    private static bool IsRowValue(Expression expression) => (IsSome(expression) || expression is ConditionalExpression) && UsesRows(expression);
 
     /// <summary>An Option of the program's own, that no row is in: a variable, a function's result, or <c>Some("a@b")</c>.</summary>
     private static bool IsOwn(Expression expression) => !IsNone(expression) && !UsesRows(expression);
@@ -217,7 +228,21 @@ internal sealed class OptionComparisons(IModel model) : ExpressionVisitor
             return join;
         if (Contains(node) is { } contains)
             return contains;
+        if (Ordered(node) is { } ordered)
+            return ordered;
         return Inlined(node) ?? base.VisitMethodCall(node);
+    }
+
+    /// <summary><c>OrderBy(i =&gt; i.who?.Length)</c>, by the value or null: SQL can't order by an Option made in the query.</summary>
+    private Expression? Ordered(MethodCallExpression node)
+    {
+        if (node.Method.DeclaringType != typeof(Queryable) || node.Method.Name is not ("OrderBy" or "OrderByDescending" or "ThenBy" or "ThenByDescending") ||
+            node.Arguments is not [var source, UnaryExpression { Operand: LambdaExpression { Body: ConditionalExpression body } by }] ||
+            OptionValueType(body.Type) is not { } stored || !UsesRows(body) || Chosen(body, stored) is not { } key)
+        {
+            return null;
+        }
+        return Expression.Call(typeof(Queryable), node.Method.Name, [by.Parameters[0].Type, stored], Visit(source), Expression.Quote(Expression.Lambda(key, by.Parameters)));
     }
 
     /// <summary>
@@ -310,7 +335,41 @@ internal sealed class OptionComparisons(IModel model) : ExpressionVisitor
         Expression? JoinedBy(Expression value, Type type) => IsColumn(value) || IsRowValue(value) ? StoredValue(value, type) : null;
     }
 
-    protected override Expression VisitMember(MemberExpression node) => Inlined(node) ?? base.VisitMember(node);
+    protected override Expression VisitMember(MemberExpression node)
+    {
+        // `wanted ?? "nobody"`, of a compiled query's parameter.
+        if (node.Expression is QueryParameterExpression option && OptionValueType(option.Type) is { } stored)
+        {
+            return node.Member.Name switch
+            {
+                nameof(Option<int>.IsSome) => Expression.Not(NullForNone(option, nameof(IsEmpty), typeof(bool))),
+                nameof(Option<int>.Value) => Expression.Convert(NullForNone(option, stored.IsValueType ? nameof(StoredStruct) : nameof(StoredClass), stored), node.Type),
+                _ => base.VisitMember(node),
+            };
+        }
+        return Inlined(node) ?? base.VisitMember(node);
+    }
+
+    /// <summary>
+    /// <c>i.priority ?? Priority.Low</c>: a Piper enum's variant is an object, which EF Core won't keep in a query it selects
+    /// from, so it's given as a variable would be.
+    /// </summary>
+    protected override Expression VisitConditional(ConditionalExpression node) =>
+        base.VisitConditional(node.Update(node.Test, Given(node.IfTrue), Given(node.IfFalse)));
+
+    private static Expression Given(Expression value)
+    {
+        var made = value is UnaryExpression { NodeType: ExpressionType.Convert, Operand: var operand } ? operand : value;
+        if (made is not NewExpression { Arguments.Count: 0, Type.BaseType: { } type } || !PiperEnumConverter.IsFieldlessPiperEnum(type) || value.Type != type)
+            return value;
+        var holder = Activator.CreateInstance(typeof(Holder<>).MakeGenericType(type), Activator.CreateInstance(made.Type))!;
+        return Expression.Field(Expression.Constant(holder), nameof(Holder<int>.Value));
+    }
+
+    private sealed class Holder<T>(T value)
+    {
+        public readonly T Value = value;
+    }
 
     /// <summary>
     /// A query of the program's own used in this one (<c>let open = db.Issues.Where(…);</c>, a function's), as what it

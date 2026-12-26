@@ -127,16 +127,10 @@ public sealed partial class Binder
                     Report(@throw.Span, "'throw'");
                     break;
                 case MatchExpressionSyntax match:
-                    Report(match.Span, "'match'; use 'if … else …'");
+                    Report(match.Span, "'match'; use 'if … else …', or '?.' and '??' for an optional");
                     break;
                 case IsExpressionSyntax @is:
-                    Report(@is.Span, "'is' patterns; compare an optional with '== None' or '!= None'");
-                    break;
-                case BinaryExpressionSyntax { Operator.Kind: TokenKind.QuestionQuestion } coalesce:
-                    Report(coalesce.Span, "'??'; a provider can't read an optional's value: compare it with '== None' or '!= None'");
-                    break;
-                case ConditionalAccessExpressionSyntax conditional:
-                    Report(conditional.Span, "'?.'; a provider can't read an optional's value: compare it with '== None' or '!= None'");
+                    Report(@is.Span, "'is' patterns; read an optional with '?.' and '??', or compare it with '== None'");
                     break;
                 case TupleExpressionSyntax tuple:
                     Report(tuple.Span, "a tuple; make a record instead");
@@ -148,6 +142,9 @@ public sealed partial class Binder
     /// <summary>A .NET parameter type's delegate type, looking through <c>Expression&lt;D&gt;</c> as a lambda does.</summary>
     private static Type LambdaTarget(Type type) =>
         type.IsGenericType && type.GetGenericTypeDefinition() == typeof(System.Linq.Expressions.Expression<>) ? type.GetGenericArguments()[0] : type;
+
+    /// <summary>Whether a lambda being bound is an expression tree, or is in one.</summary>
+    private bool _inExpressionTree;
 
     /// <summary>A lambda takes its types from the delegate type the context expects, or else from its annotations.</summary>
     private BoundExpression BindLambda(LambdaExpressionSyntax syntax, TypeSymbol? expected)
@@ -161,7 +158,16 @@ public sealed partial class Binder
             }
             if (IsExpressionTree(expected) && _trials == 0)
                 CheckExpressionTree(syntax);
-            return BindLambdaWith(syntax, signature.Parameters, signature.Return, expected);
+            bool wasInTree = _inExpressionTree;
+            _inExpressionTree |= IsExpressionTree(expected);
+            try
+            {
+                return BindLambdaWith(syntax, signature.Parameters, signature.Return, expected);
+            }
+            finally
+            {
+                _inExpressionTree = wasInTree;
+            }
         }
 
         if (syntax.Parameters.Any(p => p.Type is null))

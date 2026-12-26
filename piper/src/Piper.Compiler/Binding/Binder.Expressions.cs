@@ -2409,6 +2409,15 @@ public sealed partial class Binder
     {
         if (operand.Type == TypeSymbol.Error)
             return new BoundErrorExpression();
+        // Nor can a tree: `x?`, or `result?.name`, which is the same on a Result.
+        if (_inExpressionTree)
+        {
+            if (_trials == 0)
+                _diagnostics.ReportNotInExpressionTree(span, "'?', which returns early");
+            return operand.Type.IsOption || operand.Type.IsResult
+                ? new BoundTryExpression(operand, operand.Type.TypeArguments[0], _return!.Type)
+                : new BoundErrorExpression();
+        }
         // `?` returns early, which a finally (or defer) block can't do.
         if (_finallyLoopDepth >= 0)
         {

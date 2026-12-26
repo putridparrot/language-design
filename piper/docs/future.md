@@ -1030,7 +1030,8 @@ Server-side HTML belongs with [UI](#ui) (htmx over plain endpoints), not Razor.
   `piper db migrate` writing reviewed SQL scripts from it; see [plugins](plugins.md#migrations-a-databases-shape-and-the-sql-that-changes-it)).
   So are ~~relationships between tables~~ (`foreign key`; see [its design](#relationships-between-tables-a-design)).
   So is ~~comparing an optional column with an optional variable in a query~~, or a list of them, and joining by one.
-  Still to come: a `LeftJoin`'s other row typed as optional.
+  Still to come: a `LeftJoin`'s other row typed as optional, which has
+  [a design](#a-row-that-may-be-missing-a-design).
 - ~~**Background work**~~ in a `server`, done: `hosted Mailer;` (`AddHostedService`), and `worker` handlers whose
   parameters are services, run for the app's life or `every` period (apps/auction's clock is one), and in a `host` too.
 - **Composition and testing:** a `services` block including another (a library's), and replacing a registration in a
@@ -1529,6 +1530,105 @@ a value too. Tested: both it and the rows there already start at 0.
    tables with a `version` have one, so a `match` has no arm that can't happen.
 5. **Removing checks it too.** Someone removing an issue may not have seen what was just written in it. A program
    that doesn't mind can use `ExecuteDelete`.
+
+### A row that may be missing: a design
+
+**Status:** agreed. What is done is marked in the order below.
+
+**The problem.** `LeftJoin` keeps the issues with no owner, and gives its lambda a person who isn't there. Piper types that
+person as a `Person`, so nothing says to check, and the null gets into a language that has none:
+
+```piper
+db.Issues.LeftJoin(db.People, i => i.ownerId, p => Some(p.id), (i, p) => Row(i.title, p.name))
+```
+
+And there was no good way to check. In a query, `??` and `?.` were errors on any optional (PIP0397), so a query couldn't say
+`i.assignee ?? "nobody"` either.
+
+**What happens today,** when the row is missing:
+
+| Tried | Result |
+|---|---|
+| `p.name`, in memory | `NullReferenceException` |
+| `p.name`, in a query | a null `string`, which throws wherever it's first used |
+| `p.id`, in a query | `Nullable object must have a value` |
+| `Some(p.name)`, in a query | **`Some` with a null inside it** |
+| `p` itself, in a record | a null `Person`, as above |
+| `db.People.FirstOrDefault(…)`, in a query | None, as it should be |
+
+**The row is optional,** so what's written is what it means:
+
+```piper
+db.Issues.LeftJoin(db.People, i => i.ownerId, p => Some(p.id), (i, p) => Row(i.title, p?.name ?? "nobody"))
+```
+
+`p` is a `Person?`, `p.name` is an error, and `p?.name` is a `string?`. `RightJoin` does the same for its first row.
+It's so in memory and in a query.
+
+**How the compiler knows:** .NET says so. `LeftJoin`'s lambda is declared to take a `TInner?`, and Piper doesn't read that
+mark on a lambda's parameter, though it does on a method's result (which is why `FirstOrDefault` is right). The rule is: when a
+method marks its own type parameter with `?` in a lambda's parameter, that parameter is optional. Of the 2,627 `Func` and
+`Action` parameters in .NET, ASP.NET Core and EF Core, 99 are given something that may be null. By this rule 18 change:
+`LeftJoin` and `RightJoin` (12), and three methods meant for generated code or EF Core itself. The rest are mostly
+an `object?` state or key, and stay as they are.
+
+**`??` and `?.` in a query,** on any optional: a row that may be missing, or an optional column.
+
+| Piper | SQL |
+|---|---|
+| `p?.name ?? "nobody"` | `CASE WHEN p.id IS NULL THEN 'nobody' ELSE p.name END` |
+| `i.assignee ?? "nobody"` | `CASE WHEN i.assignee IS NOT NULL THEN i.assignee ELSE 'nobody' END` |
+| `(i.points ?? 0) > 7` | the same in a `WHERE` |
+| `i.assignee?.StartsWith("a") ?? false` | `… LIKE 'a%'` |
+| `p?.email`, an optional column of a row that may be missing | both are checked, and it's a `string?`, not a `string??` |
+| `p == None` | `p.id IS NULL` |
+
+- **The compiler writes a plain condition,** as a tree can't hold `?.`, in C# either: `p == null ? "nobody" : p.name` for a
+  row, and `i.assignee.IsSome ? i.assignee.Value : "nobody"` for an optional. A provider that knows nothing of
+  Piper can read the first.
+- **Piper.Data tells EF Core what `IsSome` and `Value` of an optional column are,** with a member translator, which is part of its
+  public API. `Value` is the column itself, as the type it holds: otherwise EF Core uses the column's converter for the text beside
+  it, and fails. The prototype used a `CAST` for that, which isn't needed. An index doesn't help a `CASE`, so to find rows
+  `i.assignee == Some("ada")` is still the way to write it.
+- **`match` and `is Some(p)`** stay errors in a query. The message will say to use `?.` and `??`.
+
+**What was tried,** as an EF Core prototype on SQLite, PostgreSQL and SQL Server: 31 queries of these shapes, with the same results
+on all three. They cover a row's own columns, its optional ones, the whole row, `Where`, `OrderBy`, `GroupBy`, `Sum`, `RightJoin` and
+`DefaultIfEmpty`, on `string` and `int` columns. Newtype and enum columns, and comparing an optional made by `?.`
+(`i.assignee?.Trim() == wanted`), weren't tried, and work now that it's built.
+
+**What it doesn't cover:**
+
+- **A join to values rather than rows,** `LeftJoin(db.People.Select(p => p.id), …)`. A missing `int` is 0 in .NET, and can't be told from a
+  real 0. The mark means nothing for a value type, so it can't be optional. It'd be a warning, saying to join the rows.
+- **`DefaultIfEmpty()`,** the older way to write a left join, gives a sequence with a null in it. That's a mark inside a
+  result's type, which would need every element converted. It'd be a warning, saying to use `LeftJoin` or to give the
+  default. With value types it's fine, and isn't warned of.
+
+**It's a breaking change.** `p.name` in a `LeftJoin` stops compiling, as does a function passed by name that takes a
+`Person`. The error says to write `?.`. No app or sample here uses either join. The code that breaks is code that
+throws, or gives a null, once a row is missing.
+
+**In order:**
+
+1. ~~`??` and `?.` in queries~~, done, in the compiler and Piper.Data: in `Select`, `Where`, `OrderBy`, `GroupBy` and `Sum`, compared,
+   and in compiled queries. Tested on SQLite, PostgreSQL and SQL Server.
+2. **`LeftJoin`'s and `RightJoin`'s row is optional,** in memory and in queries. `RightJoin` by an optional column too,
+   which is an error today.
+3. **The two warnings.**
+
+**Left for later:** reading the mark inside a result's type, which would make `DefaultIfEmpty()` right rather than warned
+of; `match` on an optional in a query; and `ExecuteUpdate` setting an optional column from a row's own value.
+
+**Decided:**
+
+1. **Read .NET's mark,** by the rule above, rather than a list of methods Piper knows. A library's own left join is then
+   right too.
+2. **An error at once,** rather than a warning for a release first. What it stops is a crash.
+3. **`??` and `?.` on every optional in a query,** rather than only a missing row. It's little more work, and
+   `i.assignee ?? "nobody"` is wanted more often.
+4. **A warning for a join to values,** rather than leaving 0 unsaid.
+5. **A warning for `DefaultIfEmpty()`** on rows, rather than leaving it until it can be made right.
 
 ## Cloud and distributed
 

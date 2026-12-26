@@ -309,6 +309,7 @@ public class DataPluginTests
         record Person(id: PersonId, name: string);
         record Issue(id: int, who: string?, points: int?, ownerId: PersonId?, priority: Priority?, due: DateTime?);
         record Wanted(who: string?, ownerId: PersonId? = null);
+        record Read(id: int, who: string?, length: int);
 
         database Tracker {
             table Issues: Issue key id;
@@ -405,6 +406,22 @@ public class DataPluginTests
             Try("a group's key in", () => string.Join(",", db.Issues.GroupBy(i => i.who).Where(g => withNone.Contains(g.Key)).Select(g => g.Count()).ToList()));
             Try("in a query", () => $"{db.Issues.Select(i => i.who).Contains(nobody)} {db.Issues.Select(i => i.who).Contains(someone)} {db.Issues.Select(i => i.who).Contains(Some("eve"))} {db.Issues.Where(i => i.who != None).Select(i => i.who).Contains(None)}");
 
+            // Read with `??` and `?.`.
+            let all = db.Issues.OrderBy(i => i.id);
+            Try("or else", () => $"{string.Join(",", all.Select(i => i.who ?? "-").ToList())} {string.Join(",", all.Select(i => i.points ?? 0).ToList())} {string.Join(",", all.Select(i => i.ownerId ?? bob).ToList().Select(o => o == bob))} {string.Join(",", all.Select(i => i.priority ?? Priority.Low).ToList())} {string.Join(",", all.Select(i => (i.due ?? day).Year).ToList())}");
+            Try("read", () => string.Join(",", all.Select(i => Read(i.id, i.who?.ToUpper(), i.who?.Trim().Length ?? 0)).ToList()));
+            Try("or another", () => string.Join(",", all.Select(i => i.who ?? Named("") ?? (if i.id > 9 { None } else { Some("three") }) ?? "none").ToList()));
+            Try("where", () => $"{Ids(db.Issues.Where(i => (i.points ?? 8) > 7))} {Ids(db.Issues.Where(i => (i.ownerId ?? bob) == bob))} {Ids(db.Issues.Where(i => (i.priority ?? Priority.High) == Priority.High))} {Ids(db.Issues.Where(i => i.who?.StartsWith("a") ?? false))} {Ids(db.Issues.Where(i => (i.who ?? "bob") == "bob"))}");
+            for who in [someone, nobody] {
+                Try($"read as {who}", () => $"{Ids(db.Issues.Where(i => i.who?.Trim() == who))} not {Ids(db.Issues.Where(i => i.who?.Trim() != who))} in {Ids(db.Issues.Where(i => [who, Some("bob")].Contains(i.who?.Trim())))}");
+            }
+            Try("read as", () => $"{Ids(db.Issues.Where(i => i.who?.ToUpper() == Some("ADA")))} {Ids(db.Issues.Where(i => i.who?.Length == 3))} {Ids(db.Issues.Where(i => i.who?.Length == None))}");
+            Try("grouped", () => string.Join(",", db.Issues.GroupBy(i => i.who ?? "-").Select(g => g.Key + g.Count().ToString()).ToList().Order()));
+            Try("a group's key, or else", () => string.Join(",", db.Issues.GroupBy(i => i.who).Select(g => g.Key ?? "-").ToList().Order()));
+            Try("ordered", () => string.Join(",", db.Issues.OrderBy(i => i.who ?? "zz").ThenBy(i => i.id).Select(i => i.id).ToList()));
+            Try("summed", () => $"{db.Issues.Sum(i => i.points ?? 1)} {db.Issues.Max(i => i.points ?? 0)}");
+            Try("first or none", () => $"{string.Join(",", all.Select(i => db.People.FirstOrDefault(p => Some(p.id) == i.ownerId)?.name ?? "-").ToList())} {string.Join(",", all.Select(i => db.People.Where(p => Some(p.id) == i.ownerId).Select(p => p.name).FirstOrDefault() ?? "-").ToList())} {string.Join(",", all.Select(i => db.People.FirstOrDefault(p => Some(p.id) == i.ownerId)?.name).ToList())}");
+
             Try("a join", () => string.Join(",", db.Issues.Join(db.People, i => i.ownerId, p => Some(p.id), (i, p) => i.id.ToString() + p.name).ToList().Order()));
             Try("a left join", () => string.Join(",", db.Issues.LeftJoin(db.People, i => i.ownerId, p => Some(p.id), (i, p) => i.id.ToString() + p.name).ToList().Order()));
             Try("a left join, filtered", () => string.Join(",", db.Issues.Where(i => i.who != someone).LeftJoin(db.People.Where(p => p.name != "ada"), i => i.ownerId, p => Some(p.id), (i, p) => i.id.ToString() + p.name).ToList().Order()));
@@ -427,6 +444,12 @@ public class DataPluginTests
         "counted: 1 True\nasync: 1\na row's value: bob\na query in another, None: 1,3 3 3,3\na query in another, Some(ada): 1,3,4 1,4 1,1,4,4\n" +
         "in 2: 2,3 not 1,4 any 2,3 all 1,4\nin 1: 2 not 1,3,4 any 2 all 1,3,4\nin 1: 3 not 1,2,4 any 3 all 1,2,4\nin 0:  not 1,2,3,4 any  all 1,2,3,4\n" +
         "in others: 2,3 2,3 2,3\nin other types: 2,3 2,4 1,2,4\na row's value in: bob\nin one written out: 2,3 2,3 1,2,4\na group's key in: 1,1\nin a query: True True False False\n" +
+        "or else: ada,bob,-,ada 7,0,7,9 False,True,True,False High,Low,Low,High 2026,2026,2026,2026\n" +
+        "read: Read { id = 1, who = Some(ADA), length = 3 },Read { id = 2, who = Some(BOB), length = 3 },Read { id = 3, who = None, length = 0 },Read { id = 4, who = Some(ADA), length = 3 }\n" +
+        "or another: ada,bob,three,ada\nwhere: 2,4 2,3 1,2,4 1,4 2,3\n" +
+        "read as Some(ada): 1,4 not 2,3 in 1,2,4\nread as None: 3 not 1,2,4 in 2,3\nread as: 1,4 1,2,4 3\n" +
+        "grouped: -1,ada2,bob1\na group's key, or else: -,ada,bob\nordered: 1,4,2,3\nsummed: 24 9\n" +
+        "first or none: ada,bob,-,ada ada,bob,-,ada Some(ada),Some(bob),None,Some(ada)\n" +
         "a join: 1ada,2bob,4ada\na left join: 1ada,2bob,3,4ada\na left join, filtered: 2bob,3\na group join: ada2,bob0\njoined to itself: 1-1,1-4,2-2,3-,4-1,4-4\na group join to itself: 2,1,0,2\na group join, listed: 1,4;2\nchanged: 1 2 1,4\nremoved: 2 2\n";
 
     [Fact]
@@ -460,17 +483,22 @@ public class DataPluginTests
                     let sql = shop.Customers.Where(c => c.email == wanted).ToQueryString();
                     PrintLine(sql.Substring(sql.IndexOf("WHERE")));
                 }
+                let sql = shop.Customers.Where(c => (c.email ?? "none") == "none").OrderBy(c => c.email?.Length).Select(c => c.email ?? "-").ToQueryString();
+                PrintLine(string.Join(" ", sql.Split("\n").Select(l => l.Trim())));
+                let orElse = EF.CompileQuery<Shop, string?, int>((db, wanted) => db.Customers.Count(c => (c.email ?? "-") == (wanted ?? "-")));
                 let compiled = EF.CompileQuery<Shop, string?, int>((db, wanted) => db.Customers.Count(c => c.email == wanted));
                 let later = EF.CompileAsyncQuery<Shop, string?, int>((db, wanted) => db.Customers.Count(c => c.email != wanted));
                 let among = EF.CompileQuery<Shop, System.Collections.Generic.List<string?>, int>((db, wanted) => db.Customers.Count(c => wanted.Contains(c.email)));
                 let either = EF.CompileQuery<Shop, string?, int>((db, wanted) => db.Customers.Count(c => [wanted, Some("ada@example.com")].Contains(c.email)));
                 let any = EF.CompileQuery<Shop, string?, int>((db, wanted) => db.Customers.Count(c => wanted == None || c.email == wanted));
                 for wanted in [Some("ada@example.com"), None, Some("eve@example.com")] {
-                    PrintLine($"{compiled(shop, wanted)} {await later(shop, wanted)} {any(shop, wanted)} {among(shop, [wanted])} {either(shop, wanted)}");
+                    PrintLine($"{compiled(shop, wanted)} {await later(shop, wanted)} {any(shop, wanted)} {among(shop, [wanted])} {either(shop, wanted)} {orElse(shop, wanted)}");
                 }
             }
             """);
-        Assert.Equal("WHERE \"c\".\"email\" = @Nullable\nWHERE \"c\".\"email\" IS NULL\n1 1 1 1 1\n1 1 2 1 2\n0 2 0 0 1\n", output);
+        Assert.Equal("WHERE \"c\".\"email\" = @Nullable\nWHERE \"c\".\"email\" IS NULL\n" +
+            "SELECT CASE WHEN \"c\".\"email\" IS NOT NULL THEN \"c\".\"email\" ELSE '-' END FROM \"Customers\" AS \"c\" WHERE CASE WHEN \"c\".\"email\" IS NOT NULL THEN \"c\".\"email\" ELSE 'none' END = 'none' ORDER BY CASE WHEN \"c\".\"email\" IS NOT NULL THEN length(\"c\".\"email\") END\n" +
+            "1 1 1 1 1 1\n1 1 2 1 2 1\n0 2 0 0 1 0\n", output);
     }
 
     [Fact]

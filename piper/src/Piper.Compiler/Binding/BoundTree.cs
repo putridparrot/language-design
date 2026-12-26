@@ -952,6 +952,14 @@ public sealed class BoundNullableBoundaryExpression(BoundExpression operand, Nul
     public override TypeSymbol Type { get; } = type;
 }
 
+/// <summary>Produced only by lowering, in an expression tree: whether a .NET reference is there, <c>operand != null</c>.</summary>
+public sealed class BoundNotNullExpression(BoundExpression operand) : BoundExpression
+{
+    public BoundExpression Operand { get; } = operand;
+
+    public override TypeSymbol Type => TypeSymbol.Bool;
+}
+
 /// <summary><c>left ?? right</c>. <see cref="Right"/> has either the left's value type, or (chaining) the left's optional type.</summary>
 public sealed class BoundNullCoalescingExpression(BoundExpression left, BoundExpression right, TypeSymbol type) : BoundExpression
 {
