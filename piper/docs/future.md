@@ -1391,7 +1391,7 @@ message names the table and columns, with a query that finds them.
 
 **Left for later:** `on conflict` (add or update in one statement); a unique index over only some rows (`unique code
 where …`); ignoring case the same way on every database; and a row version, to refuse a change to a row that
-someone else has changed.
+someone else has changed, which has [a design of its own](#a-row-version-a-design).
 
 **Decided:**
 
@@ -1400,6 +1400,131 @@ someone else has changed.
 3. **The name `TrySaveChangesAsync`:** it sits beside `SaveChangesAsync`, and `Try` is C#'s word for not throwing.
 4. **`RowGone` is one of its errors,** though it's not a constraint: it's as expected as the others, and the caller has the same choice to make.
 5. **`Remove` no longer throws** when children are loaded, by moving EF Core's cascade to the save, for every `database`.
+
+### A row version: a design
+
+**Status:** agreed. Done: `version` and its migrations (see [plugins](plugins.md#a-row-version)). Next: `IssuesChanged`.
+
+**The problem.** Two people open the same issue, both change it, and the second save silently replaces the first. No
+constraint can refuse it, as each save is valid alone. It happens within one request too: apps/tracker's `Transition` reads
+an issue, checks that its workflow allows the move, and saves. Two moves at once can both read `Open`, both be allowed, and
+both be saved, each with its own `IssueChanged`.
+
+EF Core's answer is a concurrency token, which each provider has its own kind of (SQL Server's `rowversion`, PostgreSQL's
+`xmin`, nothing on SQLite). A `database` can't declare one.
+
+**`version`, naming a field that counts the row's changes:**
+
+```piper
+class Issue(id: IssueId, title: string) {
+    public let id = id;
+    public mut title = title;
+    public let revision = 0;
+}
+
+database TrackerDb {
+    table Issues: Issue key id version revision;
+}
+```
+
+- **An ordinary `int` or `long` field,** which Piper raises by one each time it saves a change to the row. It's the same on every
+  database, and can be read, shown and sent to a client. A new row keeps the value it's made with, usually 0.
+- **A change or removal is saved only if the row still has the version that was read.** EF Core adds it to the
+  statement (`WHERE id = 5 AND revision = 3`), so there's no moment between a check and the save, and no lock.
+- **Only a real change counts:** setting a field to the value it had saves nothing, and the version stays.
+- **Checked as it compiles:** the field is the row type's, `int` or `long`, not optional, and not in the `key`. A table has
+  one at most. A table a [projection](plugins.md#projections-the-read-side) writes can't have one, as only the projection
+  changes it.
+
+**The refusal** is one more variant of [the database's enum](#refused-saves-and-unique-a-design), `IssuesChanged`, a 409:
+
+```piper
+match await db.TrySaveChangesAsync() {
+    Ok(_) => Ok(issue),
+    Err(IssuesChanged) => Err(IssueError.Changed(id)),     // someone else got there first
+    Err(other) => throw InvalidOperationException($"Not saved: {other}"),
+}
+```
+
+- **`RowGone` stays apart:** if the row isn't there at all, that's the answer. Telling them apart takes one query, only after
+  a refusal.
+- **`SaveChangesAsync` throws** `DbUpdateConcurrencyException`, as in C#.
+- **Nothing from a refused save is kept,** including other rows and an outbox's messages.
+- **Trying again needs the row read again.** The one in memory still has the old version, so saving it again is refused
+  again: `await db.Entry(issue).ReloadAsync()`, or `db.ChangeTracker.Clear()` and start over.
+
+**Between requests,** the client sends back the version it was shown. That needs nothing new:
+
+```piper
+let Some(issue) = await FindIssue(db, id) else { return Err(IssueError.NoIssue(id)); };
+if issue.revision != request.revision { return Err(IssueError.Changed(id)); }
+issue.title = request.title;      // and the save covers the moment since it was read
+```
+
+A whole row sent back can go to `db.Issues.Update(issue)`, which compares the version it carries.
+
+**What was tried,** as an EF Core prototype on SQLite, PostgreSQL and SQL Server, with the same results on all three:
+
+| Tried | Result |
+|---|---|
+| Two edits of one row, each read before the other saved | the second is refused |
+| `Update` with a row carrying an old version, then the current one | refused, then saved |
+| Removing a row that's been changed | refused |
+| Changing a row that's gone | refused, and a query finds it gone |
+| Three rows changed in one save, one of them out of date | refused, naming that row; none kept |
+| Two saves of one row in a transaction | both saved, raising it by two |
+| Removing a row whose loaded child someone else changed, with `on delete cascade` | refused, for the child |
+| 80 edits by eight writers at once, trying again when refused (not on SQLite) | all 80 kept, and the version is 80 |
+| `ExecuteUpdate` | **the version isn't raised** |
+
+**Where it's raised:** in the state manager Piper.Data already gives EF Core. An interceptor was tried first, but EF Core
+doesn't tell it that a save failed this way, so the row in memory kept a version that was never saved. The state manager
+puts it back.
+
+**What it doesn't cover:**
+
+- **Changes that don't go through a save:** `ExecuteUpdate`, SQL of your own and other programs. They must raise the version
+  themselves (`.SetProperty(i => i.revision, i => i.revision + 1)`), or an edit under way won't see their change.
+- **What the database does itself:** `on delete set null` clearing a column doesn't raise the version, and `on delete cascade`
+  removes rows that aren't loaded whatever their version.
+- **Other rows:** adding a comment doesn't raise its issue's version.
+
+**The shape and migrations.** `TrackerDb.schema.json` records each table's `version`. Alongside the release still running:
+
+| Change | |
+|---|---|
+| `version` on a new table | compatible |
+| `version` on a table there already, whether its field is new or not | **breaking**: the old release changes rows without raising it, so its changes can be overwritten unseen |
+| `version` removed, keeping the field | **breaking**: the new release stops raising it, so the old one can overwrite its changes unseen |
+
+Expanding then contracting doesn't help here, as the version protects only once every writer raises it. So it takes
+`--accept-breaking`. Until the old release stops, its saves can overwrite others unseen, as they do today, so it
+leaves nothing worse than it was. A new field is required, so a row the old release adds must get
+a value too. Tested: both it and the rows there already start at 0.
+
+**In order:**
+
+1. ~~`version`~~, done: the clause, its checks, the model, raising it, the shape and its breaking changes, and migrations.
+   A `version` that's `mut` is a warning too, as EF Core ignores a value assigned to it when it compares. Tested on all three databases, with rows there before the migration and rows added by the old release after it.
+2. **`IssuesChanged`** from `TrySaveChangesAsync`, apart from `RowGone`.
+3. **apps/tracker uses it:** a `revision` on issues, with a migration, and `Transition` answering 409 when two moves
+   race. A test has two moves read the same issue, and checks that one is saved and one `IssueChanged` sent.
+
+**Left for later:** a warning for an `ExecuteUpdate` on a table with a `version` that doesn't raise it; and `ETag` and
+`If-Match` from it in the web plugin, so HTTP's own way of saying this works without a field in each request.
+
+**Decided:**
+
+1. **A number Piper raises,** rather than each database's own kind. SQLite has none, and PostgreSQL's changes when a database is
+   restored from a dump. The cost is that a change made outside a save must raise it itself.
+2. **A field you declare,** rather than a hidden column. A hidden one would catch races within a request, but a client couldn't
+   send it back, which is the case with two people.
+3. **The word `version`,** followed by the field, as `key id` is. EF Core's words are `IsRowVersion` and
+   `IsConcurrencyToken`; the first is SQL Server's own kind, which this isn't.
+4. **A variant for each table,** `IssuesChanged`, rather than `RowChanged(table)`. It's what `ProjectsCodeTaken` does, and only
+   tables with a `version` have one, so a `match` has no arm that can't happen.
+5. **Removing checks it too.** Someone removing an issue may not have seen what was just written in it. A program
+   that doesn't mind can use `ExecuteDelete`.
 
 ## Cloud and distributed
 

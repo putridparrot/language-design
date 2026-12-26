@@ -407,6 +407,73 @@ public class MigrationTests
             Assert.Contains($"A breaking change to Shop: {message}", Assert.Single(result.FormattedDiagnostics));
     }
 
+    /// <summary>
+    /// A version added to a table with rows starts at 0 for each, and for one the release still running adds without it.
+    /// The table is the one EnsureCreated makes.
+    /// </summary>
+    [Fact]
+    public void A_version_is_in_the_shape_and_its_migrations()
+    {
+        using var folder = new Folder();
+        Assert.True(Compile(folder, UniqueShop("")).Success);
+        DatabaseMigrations.Write(Plugins.Value.References, folder.Database);
+        const string now = " version revision", field = ", revision: int";
+        Assert.True(Compile(folder, UniqueShop(now, field), WireShapeMode.AcceptBreaking).Success);
+        Assert.Equal("revision", (string?)folder.Schema["tables"]!["Orders"]!["version"]);
+        var written = DatabaseMigrations.Write(Plugins.Value.References, folder.Database);
+        Assert.Equal(["0002-orders-revision.json", "0002-orders-revision.sql"], written.Files.Select(Path.GetFileName));
+
+        var main = CompareSchemas.Replace("Orders.id INTEGER 1 1 0", "Orders.revision INTEGER 1 0 0");
+        Assert.Equal("0001-baseline, 0002-orders-revision\n0\nTrue\nTrue\n0001-baseline True\n0002-orders-revision True\n",
+            Run(Compile(folder, UniqueShop(now, field, main))));
+        Assert.Equal("0002-orders-revision\n0, 0\n1, 0\n", Run(Compile(folder, UniqueShop(now, field, """
+            fn Main() {
+                using let db = Shop(DbContextOptionsBuilder<Shop>().UseSqlite("Data Source=:memory:").Options);
+                db.Database.OpenConnection();
+                let _ = Piper.Data.PiperMigrations.Migrate(db, db.Migrations.Where(m => m.Number == 1));
+                let old = "INSERT INTO Orders (customer, total, status, placed) VALUES ('ann', '1', 'Placed', '2026-01-01')";
+                let _ = db.Database.ExecuteSqlRaw(old);
+                PrintLine(string.Join(", ", db.Migrate()));
+                let _ = db.Database.ExecuteSqlRaw(old);
+                PrintLine(string.Join(", ", db.Orders.OrderBy(o => o.id).Select(o => o.revision)));
+                db.Orders.Update({ ...db.Orders.AsNoTracking().OrderBy(o => o.id).First(), customer: "bob" });
+                let _ = db.SaveChanges();
+                PrintLine(string.Join(", ", db.Orders.AsNoTracking().OrderBy(o => o.id).Select(o => o.revision)));
+            }
+            """))));
+    }
+
+    /// <summary>One on a column there already changes no table, but is recorded, as the next change is made from it.</summary>
+    [Fact]
+    public void A_version_on_a_column_already_there_is_a_migration_with_nothing_to_run()
+    {
+        using var folder = new Folder();
+        Assert.True(Compile(folder, UniqueShop("", ", revision: int")).Success);
+        DatabaseMigrations.Write(Plugins.Value.References, folder.Database);
+        Assert.True(Compile(folder, UniqueShop(" version revision", ", revision: int"), WireShapeMode.AcceptBreaking).Success);
+        Assert.Equal(["0002-orders-version.json", "0002-orders-version.sql"], DatabaseMigrations.Write(Plugins.Value.References, folder.Database).Files.Select(Path.GetFileName));
+        var main = CompareSchemas.Replace("Orders.id INTEGER 1 1 0", "Orders.revision INTEGER 1 0 0");
+        Assert.Equal("0001-baseline, 0002-orders-version\n0\nTrue\nTrue\n0001-baseline True\n0002-orders-version True\n",
+            Run(Compile(folder, UniqueShop(" version revision", ", revision: int", main))));
+    }
+
+    [Theory]
+    [InlineData("", "", " version revision", ", revision: int", "'Orders.revision' is its row's version now, but the release running now changes rows without raising it, so a change it makes can be overwritten unseen")]
+    [InlineData("", ", revision: int", " version revision", ", revision: int", "'Orders.revision' is its row's version now")]
+    [InlineData(" version revision", ", revision: int", "", ", revision: int", "'Orders.revision' isn't its row's version now, but the release running now relies on it being raised, so it can overwrite a change unseen")]
+    [InlineData(" version revision", ", revision: int", "", "", "column 'Orders.revision' is gone")]
+    [InlineData(" version revision", ", revision: int, other: int", " version other", ", revision: int, other: int", "'Orders.other' is its row's version now")]
+    [InlineData(" version revision", ", revision: int", " version revision index customer", ", revision: int", null)]
+    public void A_version_the_running_release_doesnt_raise_is_a_breaking_change(string before, string columns, string now, string newColumns, string? message)
+    {
+        using var folder = new Folder();
+        Assert.True(Compile(folder, UniqueShop(before, columns)).Success);
+        var result = Compile(folder, UniqueShop(now, newColumns));
+        Assert.Equal(message is null, result.Success);
+        if (message is not null)
+            Assert.Contains($"A breaking change to Shop: {message}", Assert.Single(result.FormattedDiagnostics));
+    }
+
     /// <summary>Rows already the same stop the migration, which says which table and gives a query that finds them.</summary>
     [Fact]
     public void Duplicates_stop_a_migration_adding_a_unique()

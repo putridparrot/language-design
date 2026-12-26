@@ -437,6 +437,65 @@ public class DatabaseServerTests(DatabaseServers servers, ITestOutputHelper outp
         Assert.Equal("0001-baseline\nTrue\n1\n0002-items-unique\nTrue\n" + tried + tried, Run(result));
     }
 
+    /// <summary>
+    /// A version added to a table with rows starts at 0, for one the old release adds afterwards too, and of many writers
+    /// changing a row at once, each trying again when refused, none loses another's change.
+    /// </summary>
+    [Theory]
+    [InlineData("postgres")]
+    [InlineData("sqlserver")]
+    public void A_version_keeps_every_change_made_at_once(string provider)
+    {
+        if (Server(provider) is not { } server)
+            return;
+        using var folder = new Folder();
+        static string Program(string field, string clause, string main = "fn Main() { }") => Prelude + $$"""
+            record Item(id: OrderId, count: int{{field}});
+            database Shop { table Items: Item key id{{clause}}; }
+
+            {{main}}
+            """;
+        const string field = ", revision: int", clause = " version revision";
+        Migration(folder, Program("", ""));
+        var path = System.IO.Path.Combine(folder.Path, "shop.piper");
+        var accepted = Compilation.Compile([new SourceText(Program(field, clause), path)],
+            new CompilationOptions { Plugins = Plugins.Value.Plugins, References = Plugins.Value.References, WireShapes = WireShapeMode.AcceptBreaking });
+        Assert.True(accepted.Success, string.Join("\n", accepted.FormattedDiagnostics));
+        Migration(folder, Program(field, clause));
+
+        var name = Database();
+        var result = Compile(folder, Program(field, clause, Open(provider, server) + $$"""
+            async fn Raise(times: int) => System.Threading.Tasks.Task {
+                mut done = 0;
+                while done < times {
+                    using let db = Open("{{name}}");
+                    let item = await db.Items.AsNoTracking().OrderBy(i => i.id).FirstAsync();
+                    db.Items.Update({ ...item, count: item.count + 1 });
+                    try { let _ = await db.SaveChangesAsync(); done += 1; } catch (e: DbUpdateConcurrencyException) { }
+                }
+            }
+
+            async fn Main() {
+                using let db = Open("{{name}}");
+                let _ = Piper.Data.PiperMigrations.Migrate(db, db.Migrations.Where(m => m.Number == 1));
+                let old = "INSERT INTO \"Items\" (\"count\") VALUES (0)";
+                let _ = db.Database.ExecuteSqlRaw(old);
+                PrintLine(string.Join(", ", db.Migrate()));
+                let _ = db.Database.ExecuteSqlRaw(old);
+                PrintLine(string.Join(", ", db.Items.AsNoTracking().Select(i => i.revision)));
+
+                using let created = Open("{{Database()}}");
+                let _ = created.Database.EnsureCreated();
+                PrintLine(Schema(db) == Schema(created));
+
+                await System.Threading.Tasks.Task.WhenAll([Raise(10), Raise(10), Raise(10), Raise(10)]);
+                let item = db.Items.AsNoTracking().OrderBy(i => i.id).First();
+                PrintLine($"{item.count} {item.revision}");
+            }
+            """));
+        Assert.Equal("0002-items-revision\n0, 0\nTrue\n40 40\n", Run(result));
+    }
+
     /// <summary>Each kind of refusal is the same error as on SQLite, on SQL Server whatever language it answers in.</summary>
     [Theory]
     [InlineData("postgres", "")]

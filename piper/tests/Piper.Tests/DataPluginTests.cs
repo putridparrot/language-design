@@ -639,6 +639,133 @@ public class DataPluginTests
             Assert.StartsWith(message, Assert.Single(diagnostics).Message);
     }
 
+    /// <summary>A row changed or removed since it was read is refused, a class's or a record's, and its version counts the changes saved.</summary>
+    [Fact]
+    public void A_version_refuses_a_change_to_a_row_someone_else_has_changed()
+    {
+        var output = Run("""
+            using System;
+            using System.Linq;
+            using System.Threading.Tasks;
+            using Microsoft.EntityFrameworkCore;
+
+            newtype IssueId = int;
+            class Issue(id: IssueId, title: string) {
+                public let id = id;
+                public mut title = title;
+                public let revision = 0;
+            }
+            record Label(id: int, text: string, changes: long);
+            record Plain(id: int, text: string);
+            database Shop {
+                table Issues: Issue key id version revision;
+                table Labels: Label key id version changes;
+                table Plains: Plain key id;
+            }
+
+            fn Open() => Shop {
+                let db = Shop(DbContextOptionsBuilder<Shop>().UseSqlite("Data Source=versions;Mode=Memory;Cache=Shared").Options);
+                db.Database.OpenConnection();
+                db
+            }
+
+            async fn Try(what: string, db: Shop) => Task {
+                try { PrintLine($"{what}: saved {await db.SaveChangesAsync()}"); } catch (e: DbUpdateConcurrencyException) { PrintLine($"{what}: refused"); }
+            }
+
+            async fn Main() {
+                using let mine = Open();
+                using let theirs = Open();
+                let _ = mine.Database.EnsureCreated();
+                let added = Issue(IssueId(0), "new");
+                mine.Issues.Add(added);
+                mine.Labels.Add(Label(1, "red", 0L));
+                mine.Plains.Add(Plain(1, "plain"));
+                await Try("added", mine);
+
+                let issue = theirs.Issues.Single();
+                added.title = "mine";
+                issue.title = "theirs";
+                await Try("the first", mine);
+                await Try("the second", theirs);
+                PrintLine($"in memory: {added.revision} and {issue.revision}");
+                await Try("the second again", theirs);
+                try { let _ = theirs.SaveChanges(); } catch (e: DbUpdateConcurrencyException) { PrintLine($"not async: refused, still {issue.revision}"); }
+                await theirs.Entry(issue).ReloadAsync();
+                PrintLine($"read again: {issue.title} {issue.revision}");
+                issue.title = "theirs";
+                await Try("the second, read again", theirs);
+
+                added.title = "mine";
+                await Try("changed to what it was", mine);
+                mine.Issues.Remove(added);
+                await Try("removing one changed", mine);
+                mine.ChangeTracker.Clear();
+                PrintLine(string.Join(", ", mine.Issues.AsNoTracking().Select(i => i.title + " " + i.revision.ToString())));
+
+                mine.Labels.Update(Label(1, "blue", 0L));
+                await Try("a record sent back", mine);
+                mine.ChangeTracker.Clear();
+                mine.Labels.Update(Label(1, "green", 0L));
+                mine.Plains.Update(Plain(1, "changed with it"));
+                await Try("one sent back late", mine);
+                mine.ChangeTracker.Clear();
+                PrintLine($"{mine.Labels.AsNoTracking().Single()} {mine.Plains.AsNoTracking().Single()}");
+                mine.Plains.Update(Plain(1, "with no version"));
+                await Try("a table without one", mine);
+            }
+            """);
+        Assert.Equal("""
+            added: saved 3
+            the first: saved 1
+            the second: refused
+            in memory: 1 and 0
+            the second again: refused
+            not async: refused, still 0
+            read again: mine 1
+            the second, read again: saved 1
+            changed to what it was: saved 0
+            removing one changed: refused
+            theirs 2
+            a record sent back: saved 1
+            one sent back late: refused
+            Label { id = 1, text = blue, changes = 1 } Plain { id = 1, text = plain }
+            a table without one: saved 1
+
+            """.ReplaceLineEndings("\n"), output);
+    }
+
+    [Theory]
+    [InlineData("version revision", null)]
+    [InlineData("version changes", null)]
+    [InlineData("version revison", "'Item' has no public field or property 'revison', which table 'Items' names.")]
+    [InlineData("version id", "'id' is in the key of table 'Items', which can't change, so it can't be its version: add a field for it.")]
+    [InlineData("version title", "'title' counts the changes to a row of 'Items', so it must be an int or a long, not 'string'.")]
+    [InlineData("version maybe", "'maybe' counts the changes to a row of 'Items', so it must be an int or a long, not 'int?'.")]
+    [InlineData("version total", "'total' is computed, so it can't be the version of table 'Items', which is stored: make it a field, `public let total = 0;`.")]
+    [InlineData("version loose", "'loose' is raised as a row is saved, and setting it yourself changes nothing, not even which version the save expects: make it `let`.")]
+    [InlineData("version revision version changes", "Table 'Items' has a version already, 'revision'.")]
+    public void A_version_is_a_number_of_the_rows_own(string clause, string? message)
+    {
+        var diagnostics = Compile($$"""
+            class Item(id: int, title: string) {
+                public let id = id;
+                public let title = title;
+                public let revision = 0;
+                public let changes = 0L;
+                public let maybe: int? = None;
+                public mut loose = 0;
+                prop total => int = 1;
+            }
+            database Shop { table Items: Item key id {{clause}}; }
+            fn Main() { }
+            """).Diagnostics;
+        if (message is null)
+            Assert.Empty(diagnostics);
+        else
+            Assert.StartsWith(message, Assert.Single(diagnostics).Message);
+    }
+
     [Theory]
     [InlineData("foreign key ownerId references Peeple", "Peeple", "Shop has no table 'Peeple'.")]
     [InlineData("foreign key owner references People", "owner ", "'Item' has no field 'owner'")]

@@ -185,6 +185,9 @@ public static partial class DatabaseMigrations
                 names.Add($"{table}-unique");
             else if (!JsonNode.DeepEquals(oldTables[table]?["indexes"], node?["indexes"]))
                 names.Add($"{table}-indexes");
+            // One whose field is new is named by it.
+            if (!JsonNode.DeepEquals(oldTables[table]?["version"], node?["version"]) && (string?)node?["version"] is var version && (version is null || oldColumns.ContainsKey(version)))
+                names.Add($"{table}-version");
             if (!JsonNode.DeepEquals(oldTables[table]?["foreignKeys"], node?["foreignKeys"]))
                 names.Add($"{table}-foreign-keys");
         }

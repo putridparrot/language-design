@@ -258,6 +258,12 @@ internal static class ProjectionSyntax
                         $"{name} writes {table.Text}, which can't have a 'unique' ('{string.Join(", ", unique.Columns)}'): events of different actors are applied in no " +
                         "promised order, so a row can be there before the one that had its value has given it up.");
                 }
+                // Nor is there anyone else to change its rows, and a rebuild makes them again, counted from the start.
+                if (database.Tables.FirstOrDefault(t => t.Table.Text == table.Text)?.Version is { } version)
+                {
+                    analysis.ReportError(file, table.Span,
+                        $"{name} writes {table.Text}, which can't have a 'version' ('{version.Name}'): only the projection changes its rows, and a rebuild makes them again.");
+                }
             }
 
             // A handler uses only the projection's own tables: a rebuild empties those and makes them again, so any other
