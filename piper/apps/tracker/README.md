@@ -35,7 +35,7 @@ starts, by its migrations (store/TrackerDb.migrations, made the first time). To 
 delete those three files. The tests use databases of their own, so they never touch it.
 
 **Changing what it stores:** change the types (an `Issue`'s fields), build, and `piper db migrate apps/tracker` writes
-the SQL that changes the database, `store/TrackerDb.migrations/sqlite/0004-….sql`, for you to review and check in. A
+the SQL that changes the database, `store/TrackerDb.migrations/sqlite/0005-….sql`, for you to review and check in. A
 change that would break the release already running, such as a new required field, is an error as it builds (see
 [migrations](../../docs/plugins.md#migrations-a-databases-shape-and-the-sql-that-changes-it)).
 
@@ -47,6 +47,10 @@ changes nothing: the message names the table, so put the rows right and start it
 **A project's code is its own:** the database refuses a second project with one (`unique code`), even when two are added
 at once. Likewise, 0003-unique-project-codes stops the tracker starting if two projects already share a code, and its
 message has a query that finds them.
+
+**Two people moving an issue at once** don't undo each other: one move is saved, and the other is answered 409, `Changed`, and
+sends no notification. An issue's `revision` counts its changes (`version revision`), and the migration adding it,
+0004-issues-revision, starts each issue at 0.
 
 **Admin commands** work on the database directly, with the API running or not:
 
@@ -118,7 +122,8 @@ into this program and into [the desktop client](../tracker-desktop/README.md).
   different errors, `NoIssue(id)` and `NoProject(id)`.
 - **Storage** ([store/store.piper](store/store.piper)): projects, issues and comments in SQLite, through EF Core (the
   data plugin), with LINQ queries for searching. Adding one doesn't look first for what it needs: the database refuses it
-  if its project is gone or its code is taken, and `TrySaveChangesAsync` says which.
+  if its project is gone or its code is taken, and `TrySaveChangesAsync` says which. Nor is an
+  issue locked while it's moved: the save is refused if someone else changed it meanwhile.
 - **The API** ([api/](api)): minimal API endpoints (the web plugin), with header sign-in, an admin policy, rate
   limiting on searches, and settings bound from configuration (the config plugin). Its posts are `idempotent`: a
   client retrying one with the same `Idempotency-Key` header gets the first response rather than adding an issue or

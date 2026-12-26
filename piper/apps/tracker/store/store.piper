@@ -11,7 +11,8 @@ using Piper.Messaging;
 database TrackerDb {
     table Projects: Project key id unique code;
     // A project with issues can't be removed; removing an issue removes its comments, which mean nothing without it.
-    table Issues: Issue key id index projectId index (projectId, status)
+    // Its revision refuses a move made from an issue someone else has moved meanwhile.
+    table Issues: Issue key id version revision index projectId index (projectId, status)
         foreign key projectId references Projects;
     table Comments: Comment key id index issueId
         foreign key issueId references Issues on delete cascade;
@@ -48,13 +49,21 @@ async fn AddIssue(db: TrackerDb, projectId: ProjectId, request: NewIssue, now: D
 }
 
 /// Moves an issue through its workflow, and saves it, with the `IssueChanged` that tells of it in the same transaction
-/// (the database's outbox), so the change and its notification are saved together or not at all.
+/// (the database's outbox), so the change and its notification are saved together or not at all. If someone else changed the issue since it was read here,
+/// neither is saved: the move may not be allowed any more.
 async fn Transition(db: TrackerDb, id: IssueId, event: WorkflowEvent, now: DateTime, bus: Bus) => Task<Result<Issue, _>> {
     let Some(issue) = await FindIssue(db, id) else { return Err(IssueError.NoIssue(id)); };
     let result = Apply(issue, event, now);
     if result is Ok(_) {
         await bus.In(db.Outbox).Publish(IssueChanged(issue.id));
-        await db.SaveChangesAsync();
+        if await db.TrySaveChangesAsync() is Err(refusal) {
+            db.ChangeTracker.Clear();                         // the change and its message, or the next save would try them again
+            return match refusal {
+                IssuesChanged => Err(IssueError.Changed(id)),
+                RowGone(_) => Err(IssueError.NoIssue(id)),
+                other => throw InvalidOperationException($"The issue wasn't saved: {other}"),
+            };
+        }
     }
     result
 }

@@ -101,6 +101,9 @@
           "action": "string",
           "current": "WorkflowState"
         },
+        "Changed": {
+          "id": "IssueId"
+        },
         "Invalid": {
           "detail": "string"
         }

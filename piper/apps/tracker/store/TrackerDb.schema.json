@@ -78,6 +78,10 @@
         "updated": {
           "type": "DateTime",
           "stored": "DateTime"
+        },
+        "revision": {
+          "type": "int",
+          "stored": "int"
         }
       },
       "indexes": [
@@ -89,6 +93,7 @@
           "status"
         ]
       ],
+      "version": "revision",
       "foreignKeys": {
         "projectId": {
           "references": "Projects",
