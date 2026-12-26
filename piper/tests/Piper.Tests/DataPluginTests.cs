@@ -384,6 +384,27 @@ public class DataPluginTests
                 Try($"a query in another, {who}", () => $"{Ids(db.Issues.Where(i => theirs.Any(t => t.points == i.points)))} {Ids(db.Issues.Where(i => By(db, who).Any(t => t.id == i.id)))} {Ids(theirs.Concat(theirs))}");
             }
 
+            // One of several, with None among them and not.
+            let withNone: List<string?> = [Some("bob"), None];
+            let without: List<string?> = [Some("bob")];
+            let onlyNone: List<string?> = [None];
+            let empty: List<string?> = [];
+            for names in [withNone, without, onlyNone, empty] {
+                Try($"in {names.Count}", () => $"{Ids(db.Issues.Where(i => names.Contains(i.who)))} not {Ids(db.Issues.Where(i => !names.Contains(i.who)))} any {Ids(db.Issues.Where(i => names.Any(n => n == i.who)))} all {Ids(db.Issues.Where(i => names.All(n => i.who != n)))}");
+            }
+            let array: string?[] = [Some("bob"), None];
+            let names = HashSet<string?>(withNone);
+            let sequence: IEnumerable<string?> = withNone;
+            Try("in others", () => $"{Ids(db.Issues.Where(i => array.Contains(i.who)))} {Ids(db.Issues.Where(i => names.Contains(i.who)))} {Ids(db.Issues.Where(i => sequence.Contains(i.who)))}");
+            let owners: List<PersonId?> = [Some(bob), None];
+            let points: List<int?> = [Some(9), None];
+            let priorities: List<Priority?> = [Some(Priority.High), None];
+            Try("in other types", () => $"{Ids(db.Issues.Where(i => owners.Contains(i.ownerId)))} {Ids(db.Issues.Where(i => points.Contains(i.points)))} {Ids(db.Issues.Where(i => priorities.Contains(i.priority)))}");
+            Try("a row's value in", () => string.Join(",", db.People.Where(p => owners.Contains(Some(p.id))).Select(p => p.name).ToList()));
+            Try("in one written out", () => $"{Ids(db.Issues.Where(i => [Some("bob"), None].Contains(i.who)))} {Ids(db.Issues.Where(i => [nobody, Some("bob")].Contains(i.who)))} {Ids(db.Issues.Where(i => ![i.who, Some("bob")].Contains(nobody)))}");
+            Try("a group's key in", () => string.Join(",", db.Issues.GroupBy(i => i.who).Where(g => withNone.Contains(g.Key)).Select(g => g.Count()).ToList()));
+            Try("in a query", () => $"{db.Issues.Select(i => i.who).Contains(nobody)} {db.Issues.Select(i => i.who).Contains(someone)} {db.Issues.Select(i => i.who).Contains(Some("eve"))} {db.Issues.Where(i => i.who != None).Select(i => i.who).Contains(None)}");
+
             Try("a join", () => string.Join(",", db.Issues.Join(db.People, i => i.ownerId, p => Some(p.id), (i, p) => i.id.ToString() + p.name).ToList().Order()));
             Try("a left join", () => string.Join(",", db.Issues.LeftJoin(db.People, i => i.ownerId, p => Some(p.id), (i, p) => i.id.ToString() + p.name).ToList().Order()));
             Try("a left join, filtered", () => string.Join(",", db.Issues.Where(i => i.who != someone).LeftJoin(db.People.Where(p => p.name != "ada"), i => i.ownerId, p => Some(p.id), (i, p) => i.id.ToString() + p.name).ToList().Order()));
@@ -404,6 +425,8 @@ public class DataPluginTests
         "an enum, Some(High): 1,4 not 2,3\nan enum, None: 2 not 1,3,4\na date, True: 1,3\na date, False: 2,4\n" +
         "a field: 3 2\na function's: 3 2\nwritten out: 3 2\na group's key: 1 2\na selected column: 1 1 3\nNone for any: 1,2,3,4 1,4\nwith others: 1,3\ntwo columns: 1,4\nin a select: False,False,True,False\n" +
         "counted: 1 True\nasync: 1\na row's value: bob\na query in another, None: 1,3 3 3,3\na query in another, Some(ada): 1,3,4 1,4 1,1,4,4\n" +
+        "in 2: 2,3 not 1,4 any 2,3 all 1,4\nin 1: 2 not 1,3,4 any 2 all 1,3,4\nin 1: 3 not 1,2,4 any 3 all 1,2,4\nin 0:  not 1,2,3,4 any  all 1,2,3,4\n" +
+        "in others: 2,3 2,3 2,3\nin other types: 2,3 2,4 1,2,4\na row's value in: bob\nin one written out: 2,3 2,3 1,2,4\na group's key in: 1,1\nin a query: True True False False\n" +
         "a join: 1ada,2bob,4ada\na left join: 1ada,2bob,3,4ada\na left join, filtered: 2bob,3\na group join: ada2,bob0\njoined to itself: 1-1,1-4,2-2,3-,4-1,4-4\na group join to itself: 2,1,0,2\na group join, listed: 1,4;2\nchanged: 1 2 1,4\nremoved: 2 2\n";
 
     [Fact]
@@ -439,13 +462,15 @@ public class DataPluginTests
                 }
                 let compiled = EF.CompileQuery<Shop, string?, int>((db, wanted) => db.Customers.Count(c => c.email == wanted));
                 let later = EF.CompileAsyncQuery<Shop, string?, int>((db, wanted) => db.Customers.Count(c => c.email != wanted));
+                let among = EF.CompileQuery<Shop, System.Collections.Generic.List<string?>, int>((db, wanted) => db.Customers.Count(c => wanted.Contains(c.email)));
+                let either = EF.CompileQuery<Shop, string?, int>((db, wanted) => db.Customers.Count(c => [wanted, Some("ada@example.com")].Contains(c.email)));
                 let any = EF.CompileQuery<Shop, string?, int>((db, wanted) => db.Customers.Count(c => wanted == None || c.email == wanted));
                 for wanted in [Some("ada@example.com"), None, Some("eve@example.com")] {
-                    PrintLine($"{compiled(shop, wanted)} {await later(shop, wanted)} {any(shop, wanted)}");
+                    PrintLine($"{compiled(shop, wanted)} {await later(shop, wanted)} {any(shop, wanted)} {among(shop, [wanted])} {either(shop, wanted)}");
                 }
             }
             """);
-        Assert.Equal("WHERE \"c\".\"email\" = @Nullable\nWHERE \"c\".\"email\" IS NULL\n1 1 1\n1 1 2\n0 2 0\n", output);
+        Assert.Equal("WHERE \"c\".\"email\" = @Nullable\nWHERE \"c\".\"email\" IS NULL\n1 1 1 1 1\n1 1 2 1 2\n0 2 0 0 1\n", output);
     }
 
     [Fact]

@@ -1602,8 +1602,8 @@ let big = await shop.Orders.Where(o => o.total > 100m).OrderBy(o => o.placed).To
   - **With `None` or `Some(value)`** written out. The value can be another row's: `i.ownerId == Some(p.id)`.
   - **`!=` counts None as different:** `i.assignee != Some("ada")` finds issues assigned to no one too, unlike SQL's `<>`.
   - **For None to mean "any",** say so: `wanted == None || i.assignee == wanted`.
-  - **A list's `Contains`** doesn't find None: `names.Contains(i.assignee)` leaves out issues assigned to no one, even
-    with a None in `names`. Add `|| i.assignee == None`.
+  - **One of several:** `names.Contains(i.assignee)` finds issues assigned to no one when `names`, a `List<string?>`, has a
+    None in it, and `!names.Contains(i.assignee)` finds them when it hasn't. The SQL is `in (…)` with `is null` as needed.
   - **A compiled query** needs its types written, as its lambda doesn't say them:
     `EF.CompileQuery<TrackerDb, string?, int>((db, wanted) => db.Issues.Count(i => i.assignee == wanted))`.
 - **[Newtypes](language.md#newtypes)** are stored as their values: an `IssueId` (`newtype IssueId = int;`) column is

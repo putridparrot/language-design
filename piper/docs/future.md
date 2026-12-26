@@ -1029,8 +1029,8 @@ Server-side HTML belongs with [UI](#ui) (htmx over plain endpoints), not Razor.
   (apps/tracker uses it), and so are ~~migrations~~ (a database's shape recorded and checked as it builds, and
   `piper db migrate` writing reviewed SQL scripts from it; see [plugins](plugins.md#migrations-a-databases-shape-and-the-sql-that-changes-it)).
   So are ~~relationships between tables~~ (`foreign key`; see [its design](#relationships-between-tables-a-design)).
-  So is ~~comparing an optional column with an optional variable in a query~~, and joining by one. Still to come: a
-  `LeftJoin`'s other row typed as optional, and a list's `Contains` finding None.
+  So is ~~comparing an optional column with an optional variable in a query~~, or a list of them, and joining by one.
+  Still to come: a `LeftJoin`'s other row typed as optional.
 - ~~**Background work**~~ in a `server`, done: `hosted Mailer;` (`AddHostedService`), and `worker` handlers whose
   parameters are services, run for the app's life or `every` period (apps/auction's clock is one), and in a `host` too.
 - **Composition and testing:** a `services` block including another (a library's), and replacing a registration in a

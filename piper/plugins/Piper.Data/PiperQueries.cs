@@ -184,12 +184,12 @@ internal sealed class OptionComparisons(IModel model) : ExpressionVisitor
         : null;
 
     /// <summary>
-    /// An Option of the program's own as <paramref name="type"/>, null for None, by the method here named
+    /// An Option of the program's own (or several, of <paramref name="optionType"/>) as <paramref name="type"/>, null for None, by the method here named
     /// <paramref name="method"/>, which EF Core calls to make it a parameter. A compiled query's is a parameter already.
     /// </summary>
-    private Expression NullForNone(Expression option, string method, Type type)
+    private Expression NullForNone(Expression option, string method, Type type, Type? optionType = null)
     {
-        var call = GetType().GetMethods(BindingFlags.Static | BindingFlags.NonPublic).Single(m => m.Name == method).MakeGenericMethod(option.Type.GetGenericArguments());
+        var call = GetType().GetMethods(BindingFlags.Static | BindingFlags.NonPublic).Single(m => m.Name == method).MakeGenericMethod((optionType ?? option.Type).GetGenericArguments());
         if (option is not QueryParameterExpression parameter)
             return Expression.Call(call, option);
         var name = $"{parameter.Name}_{method}";
@@ -205,11 +205,72 @@ internal sealed class OptionComparisons(IModel model) : ExpressionVisitor
 
     internal static T? StoredStruct<T>(Option<T> option) where T : struct => option.IsSome ? option.Value : null;
 
+    internal static List<Option<T>?> Nullables<T>(IEnumerable<Option<T>> options) => [.. options.Select(Nullable)];
+
+    internal static List<T?> StoredClasses<T>(IEnumerable<Option<T>> options) where T : class => [.. options.Select(StoredClass)];
+
+    internal static List<T?> StoredStructs<T>(IEnumerable<Option<T>> options) where T : struct => [.. options.Select(StoredStruct)];
+
     protected override Expression VisitMethodCall(MethodCallExpression node)
     {
         if (Join(node) is { } join)
             return join;
+        if (Contains(node) is { } contains)
+            return contains;
         return Inlined(node) ?? base.VisitMethodCall(node);
+    }
+
+    /// <summary>
+    /// Looking for an Option among others, with None found as any other is:
+    /// <list type="bullet">
+    /// <item>In the program's own, <c>names.Contains(i.who)</c>, <c>names.Any(n =&gt; n == i.who)</c> or its opposite,
+    /// <c>names.All(n =&gt; n != i.who)</c>: they're made
+    /// null for None, for EF Core to write <c>IN (…) OR … IS NULL</c>. SQL's <c>IN</c> alone never finds a NULL, and its
+    /// <c>NOT IN</c> finds nothing at all when given one.</item>
+    /// <item>In a query, <c>db.Issues.Select(i =&gt; i.who).Contains(wanted)</c>: whether any is equal to it.</item>
+    /// </list>
+    /// </summary>
+    private Expression? Contains(MethodCallExpression node)
+    {
+        var (source, item) = node switch
+        {
+            { Method.Name: "Contains", Object: { } own, Arguments: [var only] } => (own, only),
+            { Method.Name: "Contains", Object: null, Arguments: [var own, var only] } => (own, only),
+            { Method.Name: "Any" or "All", Object: null, Arguments: [var own, LambdaExpression { Parameters: [var each], Body: BinaryExpression equal }] }
+                when equal.NodeType == (node.Method.Name == "Any" ? ExpressionType.Equal : ExpressionType.NotEqual) =>
+                equal.Left == each && !Uses(equal.Right, each) ? (own, equal.Right) : equal.Right == each && !Uses(equal.Left, each) ? (own, equal.Left) : default,
+            _ => default,
+        };
+        if (item is null || OptionValueType(item.Type) is not { } stored || !typeof(IEnumerable<>).MakeGenericType(item.Type).IsAssignableFrom(source.Type))
+            return null;
+        if (node.Method.DeclaringType == typeof(Queryable))
+        {
+            if (UsesRows(item))
+                return null;
+            var row = Expression.Parameter(item.Type, "x");
+            return Expression.Call(typeof(Queryable), nameof(Queryable.Any), [item.Type],
+                Visit(source), Expression.Quote(Expression.Lambda(Comparison(ExpressionType.Equal, row, item)!, row)));
+        }
+        // One written out with a row's column in it, or a compiled query's parameter, is each of them compared in turn.
+        if (Items(source) is { Count: > 0 } items && items.Any(i => UsesRows(i) || i is QueryParameterExpression))
+            return Result(items.Select(i => Comparison(ExpressionType.Equal, i, item) ?? Expression.Equal(Visit(i), Visit(item))).Aggregate(Expression.OrElse));
+        if (UsesRows(source))
+            return null;
+        var (method, type) = IsRowValue(item) ? (stored.IsValueType ? nameof(StoredStructs) : nameof(StoredClasses), stored) : (nameof(Nullables), typeof(Nullable<>).MakeGenericType(item.Type));
+        var found = IsRowValue(item) ? StoredValue(item, stored) : IsColumn(item) ? Column(item, type) : null;
+        return found is null ? null : Result(Expression.Call(typeof(Enumerable), nameof(Enumerable.Contains), [type],
+            NullForNone(source, method, typeof(List<>).MakeGenericType(type), item.Type), found));
+
+        Expression Result(Expression any) => node.Method.Name == "All" ? Expression.Not(any) : any;
+
+        // What a list or array written in the query holds: `[i.who, None]`.
+        static IReadOnlyList<Expression>? Items(Expression list) => list switch
+        {
+            NewArrayExpression { NodeType: ExpressionType.NewArrayInit } array => array.Expressions,
+            ListInitExpression init when init.Initializers.All(i => i.Arguments.Count == 1) => [.. init.Initializers.Select(i => i.Arguments[0])],
+            UnaryExpression { NodeType: ExpressionType.Convert } convert => Items(convert.Operand),
+            _ => null,
+        };
     }
 
     /// <summary>
@@ -279,6 +340,12 @@ internal sealed class OptionComparisons(IModel model) : ExpressionVisitor
         var finder = new ParameterFinder();
         finder.Visit(expression);
         return finder.Found;
+    }
+
+    private static bool Uses(Expression expression, ParameterExpression parameter)
+    {
+        var replaced = new Replaced(new() { [parameter] = Expression.Parameter(parameter.Type) }).Visit(expression);
+        return replaced != expression;
     }
 
     private sealed class ParameterFinder : ExpressionVisitor
