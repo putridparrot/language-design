@@ -1595,9 +1595,17 @@ let big = await shop.Orders.Where(o => o.total > 100m).OrderBy(o => o.placed).To
   seen](#a-row-version).
 - **A save the database refuses** can be [an error to match on](#a-refused-save), with `TrySaveChangesAsync`.
 - **[Foreign keys](#foreign-keys)** say which table's rows a column refers to, for the database to keep.
-- **Optional fields** are nullable columns, None being NULL, and a query compares one with `== None` (SQL's
-  `IS NULL`), `!= None` or `== Some(value)`, whose value can be another row's (`i.ownerId == Some(p.id)`). It can't compare one with an optional variable, as EF Core reads only
-  the variable's container. That's an error when the query runs, saying to choose the query by the variable instead.
+- **Optional fields** are nullable columns, None being NULL. A query compares one with `==` and `!=` as Piper does:
+  - **With an optional value,** such as a `string?` variable, a record's field or a function's result.
+    `db.Issues.Where(i => i.assignee == wanted)` finds the issues assigned to `wanted`, or those assigned to no one when
+    it's None. The SQL is `= @p` or `IS NULL`, whichever it needs.
+  - **With `None` or `Some(value)`** written out. The value can be another row's: `i.ownerId == Some(p.id)`.
+  - **`!=` counts None as different:** `i.assignee != Some("ada")` finds issues assigned to no one too, unlike SQL's `<>`.
+  - **For None to mean "any",** say so: `wanted == None || i.assignee == wanted`.
+  - **A list's `Contains`** doesn't find None: `names.Contains(i.assignee)` leaves out issues assigned to no one, even
+    with a None in `names`. Add `|| i.assignee == None`.
+  - **A compiled query** needs its types written, as its lambda doesn't say them:
+    `EF.CompileQuery<TrackerDb, string?, int>((db, wanted) => db.Issues.Count(i => i.assignee == wanted))`.
 - **[Newtypes](language.md#newtypes)** are stored as their values: an `IssueId` (`newtype IssueId = int;`) column is
   an int column, and an optional one is nullable. A key that's a newtype of `int` or `long` is numbered by the
   database, as an `int` key is: add a row with `IssueId(0)` and it's given the next number. Queries compare them in SQL
@@ -1671,7 +1679,9 @@ database TrackerDb {
 - **Related rows:** a record doesn't hold them. Join the tables in a query:
   `db.Issues.Join(db.Projects, i => i.projectId, p => p.id, (i, p) => i.title + " in " + p.name)`. By an
   optional column, the other key is in `Some`: `db.Issues.Join(db.People, i => i.ownerId, p => Some(p.id), …)`, which
-  leaves out issues with no owner. `GroupJoin` and `LeftJoin` can't be by an optional column yet. A class can have a list
+  leaves out issues with no owner. `LeftJoin` keeps them, and `GroupJoin` gives each row all of its matches. None never
+  matches None in a join, as in SQL. In a `LeftJoin`, Piper doesn't know that the other row may be missing: `p.name` is
+  typed as a `string`, and is null for an issue with no owner. A class can have a list
   of them, which the foreign key fills when a query asks: `public let issues: List<Issue> = [];` with
   `db.Projects.Include(p => p.issues)`. Without `Include` it's empty, as if there were none. A list no foreign key is
   declared for is a warning: EF Core makes a cascading one of its own, which migrations leave out. So is a list by a

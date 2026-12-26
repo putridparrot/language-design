@@ -299,20 +299,153 @@ public class DataPluginTests
         Assert.Equal("True True\nSome(Never)\n", output);
     }
 
+    /// <summary>
+    /// Every way a query compares an optional column with an optional value, and joins by one, the same on every database
+    /// (DatabaseServerTests runs it too, with an <c>Open()</c> of its own).
+    /// </summary>
+    internal const string Optionals = """
+        newtype PersonId = int;
+        enum Priority { Low, High }
+        record Person(id: PersonId, name: string);
+        record Issue(id: int, who: string?, points: int?, ownerId: PersonId?, priority: Priority?, due: DateTime?);
+        record Wanted(who: string?, ownerId: PersonId? = null);
+
+        database Tracker {
+            table Issues: Issue key id;
+            table People: Person key id;
+        }
+
+        fn Ids(query: IQueryable<Issue>) => string = string.Join(",", query.OrderBy(i => i.id).Select(i => i.id).ToList());
+
+        fn Named(name: string) => string? = if name == "" { None } else { Some(name) };
+
+        fn By(db: Tracker, who: string?) => IQueryable<Issue> = db.Issues.Where(i => i.who == who);
+
+        fn Try(what: string, answer: () => string) {
+            try { PrintLine($"{what}: {answer()}"); } catch (e: Exception) { PrintLine($"{what}: {e.GetType().Name} {e.Message}"); }
+        }
+
+        async fn Main() => Task {
+            using let db = Open();
+            for name in ["ada", "bob"] {
+                db.People.Add(Person(PersonId(0), name));
+                let _ = await db.SaveChangesAsync();
+            }
+            let ada = db.People.AsNoTracking().Single(p => p.name == "ada").id;
+            let bob = db.People.AsNoTracking().Single(p => p.name == "bob").id;
+            let day = DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+            for issue in [
+                Issue(0, Some("ada"), Some(7), Some(ada), Some(Priority.High), Some(day)),
+                Issue(0, Some("bob"), None, Some(bob), None, None),
+                Issue(0, None, Some(7), None, Some(Priority.Low), Some(day)),
+                Issue(0, Some("ada"), Some(9), Some(ada), Some(Priority.High), None),
+            ] {
+                db.Issues.Add(issue);
+                let _ = await db.SaveChangesAsync();
+            }
+            db.ChangeTracker.Clear();
+
+            // The same query each time, so one made for a value is asked for None, and back.
+            for who in [Some("ada"), None, Some("ada"), Some("eve")] {
+                Try($"{who}", () => $"{Ids(db.Issues.Where(i => i.who == who))} not {Ids(db.Issues.Where(i => i.who != who))} other way {Ids(db.Issues.Where(i => who == i.who))}");
+            }
+            for points in [Some(7), None] {
+                Try($"points {points}", () => $"{Ids(db.Issues.Where(i => i.points == points))} not {Ids(db.Issues.Where(i => i.points != points))}");
+            }
+            for owner in [Some(ada), None] {
+                Try($"a newtype, {owner is Some(_)}", () => $"{Ids(db.Issues.Where(i => i.ownerId == owner))} not {Ids(db.Issues.Where(i => i.ownerId != owner))}");
+            }
+            for priority in [Some(Priority.High), None] {
+                Try($"an enum, {priority}", () => $"{Ids(db.Issues.Where(i => i.priority == priority))} not {Ids(db.Issues.Where(i => i.priority != priority))}");
+            }
+            for due in [Some(day), None] {
+                Try($"a date, {due is Some(_)}", () => Ids(db.Issues.Where(i => i.due == due)));
+            }
+
+            let nobody: string? = None;
+            let someone: string? = Some("ada");
+            let wanted = Wanted(None, Some(bob));
+            Try("a field", () => $"{Ids(db.Issues.Where(i => i.who == wanted.who))} {Ids(db.Issues.Where(i => i.ownerId == wanted.ownerId))}");
+            Try("a function's", () => $"{Ids(db.Issues.Where(i => i.who == Named("")))} {Ids(db.Issues.Where(i => i.who == Named("bob")))}");
+            Try("written out", () => $"{Ids(db.Issues.Where(i => i.who == None))} {Ids(db.Issues.Where(i => i.who == Some("bob")))}");
+            Try("a group's key", () => string.Join(" ", [None, someone].Select(who => db.Issues.GroupBy(i => i.who).Where(g => g.Key == who).Select(g => g.Count()).Single())));
+            Try("a selected column", () => $"{db.Issues.Select(i => i.who).Count(w => w == nobody)} {db.Issues.Select(i => i.who).Count(w => w == None)} {db.Issues.Select(i => i.ownerId).Count(o => o != wanted.ownerId)}");
+            Try("None for any", () => string.Join(" ", [nobody, someone].Select(who => Ids(db.Issues.Where(i => who == None || i.who == who)))));
+            Try("with others", () => Ids(db.Issues.Where(i => i.who == someone && !(i.points == Some(9)) || i.who == nobody)));
+            Try("two columns", () => Ids(db.Issues.Where(i => db.Issues.Any(j => j.id != i.id && j.who == i.who))));
+            Try("in a select", () => string.Join(",", db.Issues.OrderBy(i => i.id).Select(i => i.who == nobody).ToList()));
+            Try("counted", () => $"{db.Issues.Count(i => i.who == nobody)} {db.Issues.Any(i => i.who == someone)}");
+            PrintLine($"async: {await db.Issues.CountAsync(i => i.who == nobody)}");
+            Try("a row's value", () => string.Join(",", db.People.Where(p => wanted.ownerId == Some(p.id)).Select(p => p.name).ToList()));
+
+            // A query in another, asked for None and for a value.
+            for who in [nobody, someone] {
+                let theirs = db.Issues.Where(i => i.who == who);
+                Try($"a query in another, {who}", () => $"{Ids(db.Issues.Where(i => theirs.Any(t => t.points == i.points)))} {Ids(db.Issues.Where(i => By(db, who).Any(t => t.id == i.id)))} {Ids(theirs.Concat(theirs))}");
+            }
+
+            Try("a join", () => string.Join(",", db.Issues.Join(db.People, i => i.ownerId, p => Some(p.id), (i, p) => i.id.ToString() + p.name).ToList().Order()));
+            Try("a left join", () => string.Join(",", db.Issues.LeftJoin(db.People, i => i.ownerId, p => Some(p.id), (i, p) => i.id.ToString() + p.name).ToList().Order()));
+            Try("a left join, filtered", () => string.Join(",", db.Issues.Where(i => i.who != someone).LeftJoin(db.People.Where(p => p.name != "ada"), i => i.ownerId, p => Some(p.id), (i, p) => i.id.ToString() + p.name).ToList().Order()));
+            Try("a group join", () => string.Join(",", db.People.GroupJoin(db.Issues, p => Some(p.id), i => i.ownerId, (p, issues) => p.name + issues.Count(i => i.who == someone).ToString()).ToList().Order()));
+            // Rows with None aren't matched with each other, as NULLs aren't in SQL.
+            Try("joined to itself", () => string.Join(",", db.Issues.LeftJoin(db.Issues, i => i.who, j => j.who, (i, j) => i.id.ToString() + "-" + j.id.ToString()).ToList().Order()));
+            Try("a group join to itself", () => string.Join(",", db.Issues.OrderBy(i => i.id).GroupJoin(db.Issues, i => i.who, j => j.who, (i, js) => js.Count()).ToList()));
+            Try("a group join, listed", () => string.Join(";", db.People.OrderBy(p => p.name).GroupJoin(db.Issues, p => Some(p.id), i => i.ownerId, (p, issues) => issues.OrderBy(i => i.id).Select(i => i.id).ToList()).ToList().Select(l => string.Join(",", l))));
+
+            Try("changed", () => $"{db.Issues.Where(i => i.who == nobody).ExecuteUpdate(s => s.SetProperty(i => i.who, Some("new")))} {db.Issues.Where(i => i.who == someone).ExecuteUpdate(s => s.SetProperty(i => i.who, nobody))} {Ids(db.Issues.Where(i => i.who == nobody))}");
+            Try("removed", () => $"{db.Issues.Where(i => i.who == nobody).ExecuteDelete()} {db.Issues.Count()}");
+        }
+        """;
+
+    internal const string OptionalsAsked =
+        "Some(ada): 1,4 not 2,3 other way 1,4\nNone: 3 not 1,2,4 other way 3\nSome(ada): 1,4 not 2,3 other way 1,4\nSome(eve):  not 1,2,3,4 other way \n" +
+        "points Some(7): 1,3 not 2,4\npoints None: 2 not 1,3,4\na newtype, True: 1,4 not 2,3\na newtype, False: 3 not 1,2,4\n" +
+        "an enum, Some(High): 1,4 not 2,3\nan enum, None: 2 not 1,3,4\na date, True: 1,3\na date, False: 2,4\n" +
+        "a field: 3 2\na function's: 3 2\nwritten out: 3 2\na group's key: 1 2\na selected column: 1 1 3\nNone for any: 1,2,3,4 1,4\nwith others: 1,3\ntwo columns: 1,4\nin a select: False,False,True,False\n" +
+        "counted: 1 True\nasync: 1\na row's value: bob\na query in another, None: 1,3 3 3,3\na query in another, Some(ada): 1,3,4 1,4 1,1,4,4\n" +
+        "a join: 1ada,2bob,4ada\na left join: 1ada,2bob,3,4ada\na left join, filtered: 2bob,3\na group join: ada2,bob0\njoined to itself: 1-1,1-4,2-2,3-,4-1,4-4\na group join to itself: 2,1,0,2\na group join, listed: 1,4;2\nchanged: 1 2 1,4\nremoved: 2 2\n";
+
     [Fact]
-    public void Comparing_an_option_column_with_an_option_variable_says_how_to_write_it()
+    public void An_optional_column_is_compared_with_an_optional_value()
     {
-        var result = Compile(Shop + """
+        Assert.Equal(OptionalsAsked, Run("""
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Threading.Tasks;
+            using Microsoft.EntityFrameworkCore;
+
+            fn Open() => Tracker {
+                let db = Tracker(DbContextOptionsBuilder<Tracker>().UseSqlite("Data Source=:memory:").Options);
+                db.Database.OpenConnection();
+                let _ = db.Database.EnsureCreated();
+                db
+            }
+
+            """ + Optionals));
+    }
+
+    /// <summary>The SQL is what would be written by hand, and a compiled query, given its value later, has it too.</summary>
+    [Fact]
+    public void An_optional_value_is_a_parameter_or_IS_NULL()
+    {
+        var output = Run(Shop + """
             async fn Main() {
                 using let shop = await Open();
-                let wanted: string? = None;
-                PrintLine(await shop.Customers.Where(c => c.email == wanted).CountAsync());
+                for wanted in [Some("ada@example.com"), None] {
+                    let sql = shop.Customers.Where(c => c.email == wanted).ToQueryString();
+                    PrintLine(sql.Substring(sql.IndexOf("WHERE")));
+                }
+                let compiled = EF.CompileQuery<Shop, string?, int>((db, wanted) => db.Customers.Count(c => c.email == wanted));
+                let later = EF.CompileAsyncQuery<Shop, string?, int>((db, wanted) => db.Customers.Count(c => c.email != wanted));
+                let any = EF.CompileQuery<Shop, string?, int>((db, wanted) => db.Customers.Count(c => wanted == None || c.email == wanted));
+                for wanted in [Some("ada@example.com"), None, Some("eve@example.com")] {
+                    PrintLine($"{compiled(shop, wanted)} {await later(shop, wanted)} {any(shop, wanted)}");
+                }
             }
             """);
-        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
-        var run = Runner.Run(result.Files, references: result.References);
-        Assert.False(run.Success);
-        Assert.Contains("not with an optional variable", string.Join("\n", run.Errors));
+        Assert.Equal("WHERE \"c\".\"email\" = @Nullable\nWHERE \"c\".\"email\" IS NULL\n1 1 1\n1 1 2\n0 2 0\n", output);
     }
 
     [Fact]
