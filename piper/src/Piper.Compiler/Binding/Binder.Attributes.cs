@@ -27,7 +27,8 @@ public sealed partial class Binder
             if (declaration is null)
                 continue;
             InFile(FileOf(type));
-            type.Attributes = BindAttributeList(declaration.Attributes, type is TraitSymbol ? AttributeTargets.Interface : AttributeTargets.Class, "a type",
+            type.Attributes = BindAttributeList(declaration.Attributes, type is TraitSymbol ? AttributeTargets.Interface
+                : type is RecordSymbol { IsNewtype: true } ? AttributeTargets.Struct : AttributeTargets.Class, type is RecordSymbol { IsNewtype: true } ? "a newtype" : "a type",
                 isAttributeClass: type is ClassSymbol { ClrBase.Type: var clrBase } && typeof(Attribute).IsAssignableFrom(clrBase));
             if (type is ClassSymbol classType)
                 BindClassMemberAttributes(classType);
@@ -39,7 +40,8 @@ public sealed partial class Binder
             foreach (var (symbols, syntax) in fields)
             {
                 if (symbols.FirstOrDefault(f => f.Name == syntax.Name.Text) is { } field)
-                    field.Attributes = BindAttributeList(syntax.Attributes, AttributeTargets.Property | AttributeTargets.Field | AttributeTargets.Parameter, "a field");
+                    field.Attributes = BindAttributeList(syntax.Attributes, AttributeTargets.Property | AttributeTargets.Field | AttributeTargets.Parameter, "a field",
+                        given: (field.Type, syntax.Default is not null));
             }
 
             // Required trait methods have no body, so they aren't among the functions below.
@@ -71,7 +73,7 @@ public sealed partial class Binder
         foreach (var syntax in @class.Declaration.Parameters.Where(p => !p.Attributes.IsEmpty))
         {
             if (@class.Parameters.FirstOrDefault(p => p.Name == syntax.Name.Text) is { } parameter)
-                parameter.Attributes = BindAttributeList(syntax.Attributes, AttributeTargets.Parameter, "a parameter");
+                parameter.Attributes = BindAttributeList(syntax.Attributes, AttributeTargets.Parameter, "a parameter", given: (parameter.Type, syntax.Default is not null));
         }
         foreach (var syntax in @class.Declaration.Fields.Where(f => !f.Attributes.IsEmpty))
         {
@@ -101,9 +103,9 @@ public sealed partial class Binder
 
     private void BindFunctionAttributes(FunctionSymbol function, FunctionDeclarationSyntax syntax)
     {
-        function.Attributes = BindAttributeList(syntax.Attributes, AttributeTargets.Method, "a function");
+        function.Attributes = BindAttributeList(syntax.Attributes, AttributeTargets.Method, "a function", function: function);
         foreach (var (parameter, parameterSyntax) in function.Parameters.Zip(syntax.Parameters))
-            parameter.Attributes = BindAttributeList(parameterSyntax.Attributes, AttributeTargets.Parameter, "a parameter");
+            parameter.Attributes = BindAttributeList(parameterSyntax.Attributes, AttributeTargets.Parameter, "a parameter", given: (parameter.Type, parameterSyntax.Default is not null));
     }
 
     /// <param name="targets">
@@ -111,7 +113,10 @@ public sealed partial class Binder
     /// properties, otherwise its backing field, otherwise its constructor parameter.
     /// </param>
     /// <param name="isAttributeClass">Whether they're on a class deriving from <see cref="Attribute"/>, the only type some can go on.</param>
-    private ImmutableArray<BoundAttribute> BindAttributeList(ImmutableArray<AttributeSyntax> syntax, AttributeTargets targets, string what, bool isAttributeClass = false)
+    /// <param name="function">The function they're on, for what <c>[Conditional]</c> needs of one.</param>
+    /// <param name="given">The parameter's type, and whether it has a default, for what <c>[CallerLineNumber]</c> and its like need.</param>
+    private ImmutableArray<BoundAttribute> BindAttributeList(ImmutableArray<AttributeSyntax> syntax, AttributeTargets targets, string what,
+        bool isAttributeClass = false, FunctionSymbol? function = null, (TypeSymbol Type, bool HasDefault)? given = null)
     {
         var attributes = ImmutableArray.CreateBuilder<BoundAttribute>();
         foreach (var attribute in syntax)
@@ -132,6 +137,19 @@ public sealed partial class Binder
             if (BindAttribute(attribute) is not { } bound)
                 continue;
             var type = ClrTypes.ToClr(bound.Type)!;
+            if (WrittenByTheCompiler.Contains(type.FullName!))
+            {
+                _diagnostics.ReportCompilersAttribute(attribute.Name.Span, bound.Type.Name,
+                    type == typeof(System.Runtime.CompilerServices.ExtensionAttribute) ? " To add a method to a type, use 'extend'." : "");
+                continue;
+            }
+            // Their own usage says any class; that it has to be an attribute's is C#'s rule.
+            if (targets is AttributeTargets.Class or AttributeTargets.Struct && !isAttributeClass &&
+                (type == typeof(AttributeUsageAttribute) || type == typeof(System.Diagnostics.ConditionalAttribute)))
+            {
+                _diagnostics.ReportNotAnAttributeClass(attribute.Name.Span, bound.Type.Name, what);
+                continue;
+            }
             var usage = type.GetCustomAttribute<AttributeUsageAttribute>(inherit: true) ?? new AttributeUsageAttribute(AttributeTargets.All);
             var target = written is { } chosen
                 ? ((usage.ValidOn & chosen) == 0 ? null : chosen)
@@ -144,16 +162,18 @@ public sealed partial class Binder
                     var valid when targets.HasFlag(AttributeTargets.Field) && valid.HasFlag(AttributeTargets.Field) => AttributeTargets.Field,
                     var valid => valid,
                 };
-            if (target is null)
+            // A newtype is a record struct, which C# doesn't let be an inline array.
+            if (target is null || (target == AttributeTargets.Struct && type == typeof(System.Runtime.CompilerServices.InlineArrayAttribute)))
             {
                 _diagnostics.ReportAttributeTarget(attribute.Name.Span, bound.Type.Name,
                     written == AttributeTargets.ReturnValue ? "a return value" : what, usage.ValidOn);
                 continue;
             }
-            // Their own usage says any class; that it has to be an attribute's is C#'s rule.
-            if (target == AttributeTargets.Class && !isAttributeClass && (type == typeof(AttributeUsageAttribute) || type == typeof(System.Diagnostics.ConditionalAttribute)))
+            if ((type == typeof(System.Diagnostics.ConditionalAttribute) ? ConditionalMistake(bound, function)
+                    : target == AttributeTargets.Parameter && given is { } parameter ? CallerInfoMistake(type, parameter.Type, parameter.HasDefault)
+                    : null) is { } mistake)
             {
-                _diagnostics.ReportNotAnAttributeClass(attribute.Name.Span, bound.Type.Name, what);
+                _diagnostics.ReportMisplacedAttribute(attribute.Name.Span, bound.Type.Name, mistake);
                 continue;
             }
             var csharpTarget = CSharpTarget(target.Value, targets);
@@ -167,10 +187,86 @@ public sealed partial class Binder
         return attributes.ToImmutable();
     }
 
+    /// <summary>Attributes C# refuses to have written, as its compiler adds them for its own syntax.</summary>
+    private static readonly HashSet<string> WrittenByTheCompiler =
+    [
+        "System.ParamArrayAttribute", "System.Runtime.CompilerServices.DynamicAttribute", "System.Runtime.CompilerServices.ExtensionAttribute",
+        "System.Runtime.CompilerServices.FixedBufferAttribute", "System.Runtime.CompilerServices.IsByRefLikeAttribute", "System.Runtime.CompilerServices.IsReadOnlyAttribute",
+        "System.Runtime.CompilerServices.NullableAttribute", "System.Runtime.CompilerServices.RequiredMemberAttribute",
+    ];
+
+    /// <summary>
+    /// Why a function can't be <c>[Conditional("DEBUG")]</c>, or null if it can. C# leaves out the calls to one where the symbol
+    /// isn't defined, so nothing may depend on their result, or reach it but by a call it can see.
+    /// </summary>
+    private string? ConditionalMistake(BoundAttribute conditional, FunctionSymbol? function)
+    {
+        if (function is not null)
+        {
+            if (function.ReturnType != TypeSymbol.Unit)
+                return function.IsAsync ? "its calls can be left out, so it can't be async, as they'd have no Task to give"
+                    : "its calls can be left out, so it can't return a value";
+            if (function is MethodSymbol { Trait: not null })
+                return "its calls can be left out, so it can't be a trait's method";
+            if (function is MethodSymbol { IsOverride: true })
+                return "it goes on the virtual method, not on what overrides it";
+            if (function is MethodSymbol method && Implemented(method) is { } trait)
+                return $"its calls can be left out, so it can't implement {trait.Name}'s '{method.Name}'";
+        }
+        return conditional.Arguments is [BoundLiteralExpression { Value: string symbol }] && !Microsoft.CodeAnalysis.CSharp.SyntaxFacts.IsValidIdentifier(symbol)
+            ? $"\"{symbol}\" isn't a symbol's name, such as \"DEBUG\"" : null;
+    }
+
+    /// <summary>The trait or .NET interface that has the method, of those its type implements.</summary>
+    private TypeSymbol? Implemented(MethodSymbol method)
+    {
+        var pending = new Queue<TypeSymbol>(TraitsOf(method.ContainingType));
+        var seen = new HashSet<TypeSymbol>();
+        while (pending.TryDequeue(out var trait))
+        {
+            if (!seen.Add(trait))
+                continue;
+            if (trait is ClrTypeSymbol { Type: var clr } && clr.GetInterfaces().Prepend(clr).SelectMany(i => i.GetMethods())
+                    .Any(m => m.Name == method.Name && m.GetParameters().Length == method.Parameters.Length))
+                return trait;
+            if (trait.TraitDefinition is not { } definition)
+                continue;
+            if (definition.Methods.Any(m => m.Name == method.Name))
+                return trait;
+            foreach (var parent in definition.Parents)
+                pending.Enqueue(parent);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Why a parameter can't have an attribute that C# fills in where a call leaves it out (<c>[CallerLineNumber]</c>), or null if
+    /// it can, or it's another attribute: it needs a default, to be left out at all, and a type that holds what C# gives.
+    /// </summary>
+    private static string? CallerInfoMistake(Type attribute, TypeSymbol type, bool hasDefault)
+    {
+        bool isLine = attribute == typeof(System.Runtime.CompilerServices.CallerLineNumberAttribute);
+        if (!isLine && attribute != typeof(System.Runtime.CompilerServices.CallerMemberNameAttribute) &&
+            attribute != typeof(System.Runtime.CompilerServices.CallerFilePathAttribute) &&
+            attribute != typeof(System.Runtime.CompilerServices.CallerArgumentExpressionAttribute))
+            return null;
+        if (type != TypeSymbol.Error)
+        {
+            var clr = type is TypeParameterSymbol ? null : ClrTypes.ToClr(type);
+            bool holds = isLine
+                ? clr == typeof(int) || clr == typeof(long) || clr == typeof(uint) || clr == typeof(ulong) || clr == typeof(float) ||
+                  clr == typeof(double) || clr == typeof(decimal) || clr == typeof(object)
+                : clr?.IsAssignableFrom(typeof(string)) == true;
+            if (!holds)
+                return $"it gives {(isLine ? "an int" : "a string")}, which a parameter of type '{type.Name}' can't take";
+        }
+        return hasDefault ? null : $"it's given where a call leaves the parameter out, so that needs a default: '= {(isLine ? "0" : "\"\"")}'";
+    }
+
     /// <summary>The targets Piper accepts in <c>[target: …]</c>, as C# spells them.</summary>
     private static readonly (string Name, AttributeTargets Target)[] ExplicitTargetNames =
     [
-        ("type", AttributeTargets.Class | AttributeTargets.Interface),
+        ("type", AttributeTargets.Class | AttributeTargets.Interface | AttributeTargets.Struct),
         ("method", AttributeTargets.Method),
         ("return", AttributeTargets.ReturnValue),
         ("property", AttributeTargets.Property),
