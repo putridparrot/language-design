@@ -29,6 +29,9 @@ internal sealed class HostParts(string host)
     /// <summary>Hosted services named (<c>hosted Mailer;</c>), which run, as workers do.</summary>
     public int Hosted { get; set; }
 
+    /// <summary>The services its own clauses register, one of which can't be registered twice.</summary>
+    public RegistrationClauses Registrations { get; } = new("builder.Services");
+
     /// <summary>The bus a <c>bus from "Messaging";</c> made, for the <c>consume</c> and <c>relay</c> clauses after it.</summary>
     public Token? Bus { get; set; }
 
@@ -87,6 +90,7 @@ internal static class HostClauses
         ["singleton"] = "Registers one instance, shared by everything: `AddSingleton`.",
         ["scoped"] = "Registers one instance per scope (a request, a worker's run): `AddScoped`.",
         ["transient"] = "Registers a new instance each time it's asked for: `AddTransient`.",
+        [RegistrationClauses.ManyWord.Key] = RegistrationClauses.ManyWord.Value,
         ["configure"] = "Code run on the builder (`builder`) before it's built, for what the declaration doesn't say: `configure { builder.Services.AddHttpClient(); }`.",
         ["hosted"] = "Runs a .NET hosted service (an `IHostedService`, such as a `BackgroundService`) while it runs: `AddHostedService`.",
         ["worker"] = "A handler run in the background while it runs, whose parameters are services; a `CancellationToken` is cancelled as it stops, or take a `Shutdown` (Piper.Hosting) to tell `Requested` (take no more work) from `Ending` (time's nearly up: give back what's unfinished). With `every`, it's run once each period.",
@@ -110,13 +114,6 @@ internal static class HostClauses
     public const string Listed = "'config', 'sources', 'provider', 'database', 'services', 'singleton', 'scoped', 'transient', 'configure', 'logging', 'telemetry', 'hosted', 'worker', 'starting', 'drain', 'stopping', 'shutdown', 'bus', 'consume', 'relay', 'workflows' or 'projections'";
 
     private const string Messaging = "Piper.Messaging";
-
-    private static readonly Dictionary<string, string> Lifetimes = new()
-    {
-        ["singleton"] = "AddSingleton",
-        ["scoped"] = "AddScoped",
-        ["transient"] = "AddTransient",
-    };
 
     /// <summary>
     /// Reads a shared clause starting at <paramref name="word"/>, adding what it writes to <paramref name="parts"/>;
@@ -179,10 +176,8 @@ internal static class HostClauses
                 return true;
             }
 
-            case "singleton" or "scoped" or "transient":
-                p.ReadWord();
-                parts.Building.Add(Registration(p, Lifetimes[word.Text]));
-                p.Expect(TokenKind.Semicolon);
+            case var _ when RegistrationClauses.IsLifetime(word):
+                parts.Building.Add(parts.Registrations.Read(p));
                 return true;
 
             case "configure":
@@ -535,29 +530,6 @@ internal static class HostClauses
         }
         p.Expect(TokenKind.CloseParen);
         return arguments;
-    }
-
-    /// <summary><c>singleton Clock =&gt; SystemClock</c>, <c>singleton Clock = clock</c> or <c>scoped Db</c>, as the services plugin reads them.</summary>
-    private static StatementSyntax Registration(PluginParser p, string method)
-    {
-        const string Registrations = DependencyInjection + ".ServiceCollectionServiceExtensions";
-        var service = p.ParseType();
-        if (p.Current.Kind == TokenKind.FatArrow)
-        {
-            p.NextToken();
-            return p.Template.Statement($"{Registrations}.{method}<$service, $implementation>(builder.Services);",
-                ("service", service), ("implementation", p.ParseType()));
-        }
-        if (p.Current.Kind == TokenKind.Equals)
-        {
-            p.NextToken();
-            var value = p.ParseExpression();
-            var factory = value is LambdaExpressionSyntax { Parameters.Length: 1 }
-                ? value
-                : p.Template.Expression("$provider => $value", ("provider", p.FreshName("provider")), ("value", value));
-            return p.Template.Statement($"{Registrations}.{method}<$service>(builder.Services, $factory);", ("service", service), ("factory", factory));
-        }
-        return p.Template.Statement($"{Registrations}.{method}<$service>(builder.Services);", ("service", service));
     }
 
     public static readonly Dictionary<string, string> DurationUnits = new()

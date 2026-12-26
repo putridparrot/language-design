@@ -41,7 +41,9 @@ public sealed partial class WebPlugin
                 {
                     foreach (var (parameter, type) in Parameters(syntax, lambda))
                     {
-                        if (IsOwnService(type) && !registered.Services.ContainsKey(type))
+                        if (registered.Many.Contains(type))
+                            Report(analysis, registered, mapped.File, parameter.Span, OneOfMany(type));
+                        else if (IsOwnService(type) && !registered.Services.ContainsKey(type))
                             Report(analysis, registered, mapped.File, parameter.Span, Missing(server.Name, type, "this handler takes it"));
                     }
                 }

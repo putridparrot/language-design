@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- A service can have several implementations: `singleton many Handler => AuditHandler;`, a line for each, in a `services` block, a
+  `server` or a `host`. What uses them takes an `IEnumerable<Handler>`; taking a plain `Handler` is an error, as .NET would give the last
+  registered.
+- **Breaking:** a `server` or `host` whose own clauses register the same service twice is an error, as it was in a `services` block:
+  the first did nothing. Remove it, or write `many` in each. Registering again what a block it uses registers still replaces it.
+- **Breaking:** the checks follow an `IEnumerable<Handler>` to every `Handler` registered, however it is: a singleton that would keep a
+  scoped one, and one that needs what takes them all, are errors. `GetServices<Handler>()` is checked for what's missing.
+- Fixed: a singleton that DI gives an `IEnumerable` of services that are safe to share was warned about.
 - Fixed: an attribute on a class's constructor parameter was dropped, so `class Shop([FromKeyedServices("fast")] cache: Cache)` was given
   no keyed service. So were those on its other constructors', an indexer's and a local function's parameters. As they weren't
   checked either, one that was misspelt, or can't go on a parameter, is now an error.

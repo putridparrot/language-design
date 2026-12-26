@@ -66,7 +66,7 @@ public static class Sharing
     /// <summary>
     /// The part of <paramref name="type"/> that isn't <paramref name="level"/>, named for a message (to follow "holds
     /// a"), or null if all of it is. <paramref name="alsoShareable"/> are types known to be shareable in this program
-    /// though the model can't see it, such as in-process actors' handles; they count at every level, so give them only
+    /// though the model can't see it, such as in-process actors' handles (a generic type's definition is every one of it); they count at every level, so give them only
     /// where that's so.
     /// </summary>
     public static string? Check(TypeSymbol type, SharingLevel level, IReadOnlySet<TypeSymbol>? alsoShareable = null) =>
@@ -106,7 +106,7 @@ public static class Sharing
     private static string? Check(TypeSymbol type, SharingLevel level, IReadOnlySet<TypeSymbol> alsoShareable, HashSet<TypeSymbol> seen)
     {
         if (type == TypeSymbol.Error || TypeSymbol.Builtins.Contains(type) || type is TypeParameterSymbol ||
-            (type.IsTrait && level != SharingLevel.Data) || alsoShareable.Contains(type.OriginalDefinition) || !seen.Add(type))
+            (type.IsTrait && level != SharingLevel.Data) || alsoShareable.Contains(type) || alsoShareable.Contains(type.OriginalDefinition) || !seen.Add(type))
             return null;
 
         if (level == SharingLevel.Shareable && IsMarkedShareable(type))

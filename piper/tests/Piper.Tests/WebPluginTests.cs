@@ -941,14 +941,77 @@ public class WebPluginTests
     [InlineData("services App { scoped Db; } services More { singleton Store; } server S { singleton Clock => SystemClock; services App; services More; endpoints Api; }", "S {", "web", "Store is a singleton, but takes Db")]
     [InlineData("fn App(services: Microsoft.Extensions.DependencyInjection.IServiceCollection) => Microsoft.Extensions.DependencyInjection.IServiceCollection { Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped<Db>(services); Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<Store>(services); services } server S { singleton Clock => SystemClock; services App; endpoints Api; }", "S {", "web", "Store is a singleton, but takes Db")]
     [InlineData("class Orders(billing: Billing) {} class Billing(orders: Orders) {} class Aaa(orders: Orders) {} services App { scoped Orders; scoped Billing; } server S { singleton Clock => SystemClock; scoped Db; scoped Store; scoped Aaa; services App; endpoints Api; }", "scoped Billing", "services", "Billing → Orders → Billing")]
-    public void A_mistake_in_a_services_block_is_reported_once(string program, string at, string plugin, string message)
+    [InlineData("services App { singleton Clock => SystemClock; scoped Db; scoped Store; } server S { services App; singleton many Clock => SystemClock; endpoints Api; }", "clock: Clock", "web", "Clock is registered with 'many'", "S {", "Clock is registered both with 'many' and without")]
+    [InlineData("services App { singleton many Clock => SystemClock; } server S { services App; scoped Db; scoped Store; endpoints Api; }", "clock: Clock", "web", "Clock is registered with 'many', so there can be several: take an IEnumerable<Clock>.")]
+    [InlineData("class Bus(clocks: System.Collections.Generic.IEnumerable<Clock>) {} services App { singleton Bus; } server S { services App; singleton Clock => SystemClock; scoped Db; scoped Store; configure { Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped<Clock, SystemClock>(builder.Services); } endpoints Api; }", "S {", "web", "Bus is a singleton, but takes every Clock, and SystemClock is scoped: it would keep the first request's")]
+    [InlineData("services App { singleton Clock => SystemClock; scoped Db; scoped Store; } server S { services App; singleton Clock => SystemClock; endpoints Api; }", null, "web", "")]
+    [InlineData("server S { singleton Clock => SystemClock; scoped Db; scoped Store; scoped Clock => SystemClock; endpoints Api; }", "Clock => SystemClock; e", "web", "'Clock' is already registered (as singleton)")]
+    public void A_mistake_in_a_services_block_is_reported_once(string program, string? at, string plugin, string message, string? at2 = null, string? message2 = null)
     {
         var text = ServerServices + program;
-        var error = Assert.Single(Compile(text).Diagnostics);
+        var diagnostics = Compile(text).Diagnostics.ToList();
+        if (at is null)
+        {
+            Assert.Empty(diagnostics);
+            return;
+        }
+        if (at2 is not null)
+        {
+            var second = Assert.Single(diagnostics, d => d.Message.Contains(message2!));
+            Assert.Equal(text.LastIndexOf(at2, StringComparison.Ordinal), second.Span.Start);
+            diagnostics.Remove(second);
+        }
+        var error = Assert.Single(diagnostics);
         Assert.Equal("PIP0503", error.Code);
         Assert.Contains(message, error.Message);
         Assert.EndsWith($"({plugin})", error.Message);
         Assert.Equal(text.LastIndexOf(at, StringComparison.Ordinal), error.Span.Start);
+    }
+
+    /// <summary>Endpoints, checks and workers take a service's many implementations, from a block and the server's own clauses, in order.</summary>
+    [Fact]
+    public void A_server_is_given_many_implementations()
+    {
+        var result = Compilation.Compile([new SourceText("""
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Piper.Web;
+            trait Handler { fn Name() => string; }
+            class Audit(): Handler { fn Name() => string = "audit"; }
+            class Mail(): Handler { fn Name() => string = "mail"; }
+            class Bus(handlers: IEnumerable<Handler>) { fn Names() => string = string.Join(",", handlers.Select(h => h.Name())); }
+            services Auditing { singleton many Handler => Audit; singleton Bus; }
+            endpoints Api {
+                get "/all" (handlers: IEnumerable<Handler>) => string.Join(",", handlers.Select(h => h.Name()));
+                get "/bus" (bus: Bus) => bus.Names();
+            }
+            server Shop(seen: TaskCompletionSource<int>) {
+                logging off;
+                services Auditing;
+                singleton many Handler => Mail;
+                endpoints Api;
+                health "/h" { check "handlers" (handlers: IEnumerable<Handler>) => handlers.Count() == 2; }
+                worker (handlers: IEnumerable<Handler>) => { seen.SetResult(handlers.Count()); };
+            }
+            fn Main() {}
+            async test "each is given them all" {
+                let seen = TaskCompletionSource<int>();
+                using let shop = await TestClient.Start(() => Shop(seen));
+                AssertEqual("audit,mail", await shop.GetStringAsync("/all"));
+                AssertEqual("audit,mail", await shop.GetStringAsync("/bus"));
+                AssertEqual("Healthy", await shop.GetStringAsync("/h"));
+                AssertEqual(2, await seen.Task.WaitAsync(System.TimeSpan.FromSeconds(30)));
+            }
+            """, "main.piper")],
+            new CompilationOptions(LineDirectives: true, IncludeTests: true) { Plugins = Web.Value.Plugins, References = Web.Value.References });
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        Assert.Empty(result.Diagnostics);
+        var run = Runner.RunTests(result.Files, references: result.References);
+        Assert.Empty(run.Errors);
+        Assert.True(run.Results.All(r => r.Passed), string.Join("\n", run.Results.Select(r => $"{r.Name}: {r.Failure}")));
+        Assert.Single(run.Results);
     }
 
     [Fact]

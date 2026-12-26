@@ -286,6 +286,10 @@ public class HostingPluginTests
         class Orders(billing: Billing) { }
         class Billing(orders: Orders) { }
         class LoggingClock(clock: Clock) : Clock { fn Now() => string = "at " + clock.Now(); }
+        class FixedClock2() : Clock { fn Now() => string = "noon"; }
+        class Dated(store: Store) : Clock { fn Now() => string = "dated"; }
+        class Timed(session: Session) : Clock { fn Now() => string = "timed"; }
+        class Bus(clocks: System.Collections.Generic.IEnumerable<Clock>) { }
         class Top(left: Left, right: Right) { }
         class Left(store: Store) { }
         class Right(store: Store) { }
@@ -309,6 +313,12 @@ public class HostingPluginTests
     [InlineData("host H { singleton Top; singleton Left; singleton Right; singleton Store; worker (top: Top) => {}; }", null, null)]
     [InlineData("class Repo<T>() {} class Uses<T>(repo: Repo<T>) {} host H { singleton Repo<int>; singleton Uses<int>; worker (uses: Uses<int>) => {}; }", null, null)]
     [InlineData("class Loop<T>(back: Back<T>) {} class Back<T>(loop: Loop<T>) {} host H { singleton Loop<int>; singleton Back<int>; }", "H {", "Back<int> can't be made, as it needs itself: Back<int> → Loop<int> → Back<int>.")]
+    [InlineData("host H { singleton many Clock => FixedClock2; singleton many Clock => Dated; singleton Store; singleton Bus; worker (bus: Bus, clocks: System.Collections.Generic.IEnumerable<Clock>) => {}; }", null, null)]
+    [InlineData("host H { singleton many Clock => FixedClock2; worker (clock: Clock) => {}; }", "clock:", "Clock is registered with 'many', so there can be several: take an IEnumerable<Clock>.")]
+    [InlineData("host H { singleton many Clock => Dated; singleton Bus; }", "H {", "Dated (registered for Clock) takes a Store, which H doesn't register.")]
+    [InlineData("host H { singleton Clock => FixedClock2; singleton Store; singleton Clock => Dated; }", "Clock => Dated", "'Clock' is already registered (as singleton); a later registration would replace it.")]
+    [InlineData("host H { singleton Clock => FixedClock2; singleton many Clock => FixedClock2; }", "Clock => FixedClock2", "'Clock' is registered both with 'many' and without")]
+    [InlineData("host H { scoped Session; singleton Bus; configure { Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped<Clock, Timed>(builder.Services); } }", "H {", "Bus is a singleton, but takes every Clock, and Timed is scoped: it would keep the first request's")]
     public void A_hosts_handlers_need_services_it_registers(string host, string? at, string? message)
     {
         var text = Services + host;

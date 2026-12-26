@@ -1016,11 +1016,10 @@ Server-side HTML belongs with [UI](#ui) (htmx over plain endpoints), not Razor.
 - **Checking the dependency graph at compile time,** done for a `server` and a `host`: a dependency nothing registers, a
   singleton depending on a scoped service (a captive dependency), and a cycle. A `services` block alone is checked for the last two, and a
   provider the program builds itself for the first (see [the design](#checking-a-services-block-a-design)).
-- **Several implementations of a service,** resolved as `IEnumerable<T>`, which the duplicate check now forbids; an
-  explicit form (`many Handler => AuditHandler;`) keeps that check for mistakes.
+- **Several implementations of a service,** done: `singleton many Handler => AuditHandler;`, taken as an `IEnumerable<Handler>`.
 - **Keyed services** (`singleton Cache["fast"] => MemoryCache;`, injected with `[FromKeyedServices("fast")]`) and
-  **open generics** (`scoped Repository<> => SqlRepository<>;`). These and several implementations have
-  [a design](#more-ways-to-register-a-service-a-design).
+  **open generics** (`scoped Repository<> => SqlRepository<>;`), to come, as
+  [designed](#more-ways-to-register-a-service-a-design).
 - **Configuration and options:** typed configuration is done (the `config` plugin), and a `server` registers one with
   `config Smtp;` (as `IOptions<Smtp>` too), and so does a `host`, for programs without a web server. Still to come:
   reloading it when appsettings.json changes.
@@ -1793,8 +1792,8 @@ services AppServices {
 
 All three are for a `server` and `host` too, which read registrations with the same code.
 
-**Found on the way.** A `server` or `host` that registers the same service twice in its own clauses says nothing, though a `services`
-block refuses. It should refuse too. One that registers what a block it uses already does is replacing it, and stays allowed.
+**Found on the way.** A `server` or `host` that registered the same service twice in its own clauses said nothing, though a `services`
+block refused. It refuses too now. One that registers what a block it uses already does is replacing it, and stays allowed.
 
 **What it doesn't cover:** `TryAdd…`, a service wrapped by another of the same type (a decorator), and `many` or an open generic with a
 key.
@@ -1803,7 +1802,8 @@ key.
 
 1. ~~An attribute on a class's parameter reaches .NET~~, done: a bug whatever else is done, and keyed services need it. So do those
    on its other constructors', an indexer's and a local function's parameters. Each was dropped without being checked.
-2. **`many`,** the checks following `IEnumerable<…>`, and a service registered twice in a `server` or `host`.
+2. ~~`many`~~, done, with the checks following `IEnumerable<…>`, and a service registered twice in a `server` or `host`. A program that
+   builds its own provider is checked too: `GetRequiredService<Handler>()` is an error, and `GetServices<Handler>()` is what to ask for.
 3. **Keyed services.**
 4. **`typeof(Repository<>)`** in the compiler, then open generics.
 

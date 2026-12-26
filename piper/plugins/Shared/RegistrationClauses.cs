@@ -1,0 +1,106 @@
+using Piper.Plugins;
+using Piper.Syntax;
+
+namespace Piper.Plugins.Shared;
+
+/// <summary>
+/// Reads the registrations a <c>services</c> block, a <c>server</c> or a <c>host</c> writes, and reports a service one of
+/// them registers twice, as .NET would give the later without a word:
+/// <code>
+/// registration = ( "singleton" | "scoped" | "transient" ) [ "many" ] type [ "=>" type | "=" expression ] ";" ;
+/// </code>
+/// With <c>many</c>, a service has as many implementations as are written, taken as an <c>IEnumerable&lt;Handler&gt;</c>.
+/// <paramref name="services"/> is the service collection in the code written. This file is compiled into the three plugins.
+/// </summary>
+internal sealed class RegistrationClauses(string services)
+{
+    private const string Many = "many";
+
+    // The extension methods are called through their class, so the code works whatever the user's file imports.
+    private const string Registrations = "Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions";
+
+    private static readonly Dictionary<string, string> Lifetimes = new()
+    {
+        ["singleton"] = "AddSingleton",
+        ["scoped"] = "AddScoped",
+        ["transient"] = "AddTransient",
+    };
+
+    /// <summary>What <c>many</c> means, for hover and completion.</summary>
+    public static KeyValuePair<string, string> ManyWord { get; } = new(Many,
+        "One of several implementations of a service, a line for each: `singleton many Handler => AuditHandler;`. What uses them takes an `IEnumerable<Handler>`, in the order they're registered.");
+
+    private readonly Dictionary<string, (Token Lifetime, bool IsMany)> _registered = [];
+
+    public static bool IsLifetime(Token token) => token.Kind == TokenKind.Identifier && Lifetimes.ContainsKey(token.Text);
+
+    /// <summary>Reads a registration, from its lifetime (see <see cref="IsLifetime"/>) to its <c>;</c>.</summary>
+    public StatementSyntax Read(PluginParser p)
+    {
+        var lifetime = p.ReadWord();
+        var method = Lifetimes[lifetime.Text];
+        // A type can be called `many` too: then what follows it isn't another.
+        bool isMany = p.AtWord(Many) &&
+            p.Peek(1).Kind is not (TokenKind.FatArrow or TokenKind.Equals or TokenKind.Semicolon or TokenKind.Less or TokenKind.Dot);
+        if (isMany)
+            p.ReadWord();
+
+        var service = p.ParseType();
+        var key = TypeText(service);
+        if (!_registered.TryGetValue(key, out var first))
+            _registered[key] = (lifetime, isMany);
+        else if (first.IsMany != isMany)
+            p.Report(service.Span, $"'{key}' is registered both with 'many' and without: write it in each, or in none.");
+        else if (!isMany)
+            p.Report(service.Span, $"'{key}' is already registered (as {first.Lifetime.Text}); a later registration would replace it. To have several, write 'many' in each: '{lifetime.Text} many {key}'.");
+
+        string call;
+        var parts = new List<(string, object)> { ("service", service) };
+        if (p.Current.Kind == TokenKind.FatArrow)
+        {
+            // `singleton Clock => SystemClock;`: the service, and the type that implements it.
+            p.NextToken();
+            parts.Add(("implementation", p.ParseType()));
+            call = $"{Registrations}.{method}<$service, $implementation>({services})";
+        }
+        else if (p.Current.Kind == TokenKind.Equals)
+        {
+            // `singleton Greeter = Greeter("Hello");` (made when first needed), or a factory taking the service provider.
+            p.NextToken();
+            var value = p.ParseExpression();
+            parts.Add(("factory", value is LambdaExpressionSyntax { Parameters.Length: 1 }
+                ? value
+                : p.Template.Expression("$provider => $value", ("provider", p.FreshName("provider")), ("value", value))));
+            call = $"{Registrations}.{method}<$service>({services}, $factory)";
+        }
+        else
+        {
+            call = $"{Registrations}.{method}<$service>({services})";
+        }
+
+        // .NET keeps every registration, so `many` changes only what's checked: the variable's name tells the checks,
+        // which see the program and not another plugin's syntax (see IsMany).
+        if (isMany)
+        {
+            parts.Add((Many, p.FreshName(Many)));
+            call = $"let ${Many} = {call}";
+        }
+        var statement = p.Template.Statement(call + ";", [.. parts]);
+        p.Expect(TokenKind.Semicolon);
+        return statement;
+    }
+
+    /// <summary>Whether a variable is the one a registration with <c>many</c> is written with.</summary>
+    public static bool IsMany(string variable) => variable.StartsWith($"__{Many}_", StringComparison.Ordinal);
+
+    /// <summary>The lifetime a registration ending at <paramref name="end"/> starts with, among its construct's words, in order.</summary>
+    public static Token? LifetimeBefore(int end, IEnumerable<Token> words) => words.LastOrDefault(w => w.Span.Start < end && w.Text != Many);
+
+    /// <summary>How a type is written, to tell registrations of the same service apart.</summary>
+    private static string TypeText(TypeSyntax type) => type switch
+    {
+        NamedTypeSyntax named => string.Join(".", named.Qualifier.Select(q => q.Text).Append(named.Name.Text)) +
+                                 (named.TypeArguments.IsEmpty ? "" : $"<{string.Join(", ", named.TypeArguments.Select(TypeText))}>"),
+        _ => type.ToString(),
+    };
+}
