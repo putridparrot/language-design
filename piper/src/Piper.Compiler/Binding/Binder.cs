@@ -813,6 +813,13 @@ public sealed partial class Binder
             _diagnostics.ReportInvalidDefault(defaultSyntax.Span, "A default value must be a constant (a literal, or a .NET constant or enum member), or null for an optional.");
             return null;
         }
+        // C# keeps a constant only of these types, whatever it converts to; calls may still leave it out, so that's all that's reported.
+        if (type != TypeSymbol.Error && !type.IsOption && ClrTypes.ToClr(type) is var clr && clr != typeof(string) && clr != typeof(decimal) &&
+            clr is not ({ IsPrimitive: true } or { IsEnum: true }))
+        {
+            var written = _file.Source.ToString(syntax.Type.Span);
+            _diagnostics.ReportInvalidDefault(defaultSyntax.Span, $"The type '{written}' can't have a default value, as .NET keeps only a number, bool, char, string or enum member. Write '{syntax.Name.Text}: {written}? = null', and give the value with '??' where it's used.");
+        }
         return new ParameterDefault(value, _file.Source.ToString(defaultSyntax.Span));
     }
 

@@ -714,6 +714,42 @@ public class BinderTests
         Assert.Equal(["5", "Place { line = 21 }", "Main 22", "1 + 2"], run.Output.Trim().ReplaceLineEndings("\n").Split('\n'));
     }
 
+    /// <summary>C# takes a constant as a default only for a few types, so for others it was an internal compiler error.</summary>
+    [Theory]
+    [InlineData("fn F(o: object = \"hi\") { } fn Main() { F(); }", "The type 'object' can't have a default value, as .NET keeps only a number, bool, char, string or enum member. Write 'o: object? = null', and give the value with '??' where it's used.")]
+    [InlineData("fn F(o: object = 5) { } fn Main() { F(); }", "'o: object? = null'")]
+    [InlineData("fn F(o: object = System.DayOfWeek.Friday) { } fn Main() { }", "'o: object? = null'")]
+    [InlineData("fn F(o: System.IComparable = 5) { } fn Main() { }", "'o: System.IComparable? = null'")]
+    [InlineData("fn F(o: System.Type = typeof(int)) { } fn Main() { }", "'o: System.Type? = null'")]
+    [InlineData("fn F(o: System.Numerics.BigInteger = 5) { } fn Main() { }", "'o: System.Numerics.BigInteger? = null'")]
+    [InlineData("trait T { } extend int: T { } fn F(o: T = 5) { } fn Main() { }", "'o: T? = null'")]
+    [InlineData("record R(o: object = 5); fn Main() { PrintLine(R()); }", "'o: object? = null'")]
+    [InlineData("enum E { A(o: object = 5) } fn Main() { PrintLine(E.A()); }", "'o: object? = null'")]
+    [InlineData("class A(o: object = 5) { } fn Main() { let _ = A(); }", "'o: object? = null'")]
+    [InlineData("class A { fn F(o: object = 5) { } } fn Main() { A().F(); }", "'o: object? = null'")]
+    [InlineData("fn Main() { fn F(o: object = 5) { } F(); }", "'o: object? = null'")]
+    public void A_type_net_keeps_no_constant_of_has_no_default(string program, string message)
+    {
+        var error = Assert.Single(Compilation.Compile(program).Diagnostics);
+        Assert.Equal("PIP0345", error.Code);
+        Assert.Contains(message, error.Message);
+    }
+
+    [Fact]
+    public void Constant_defaults_and_an_optional_for_the_rest_work()
+    {
+        var result = Compilation.Compile("""
+            using System;
+            fn F(a: byte = 1, b: char = 'c', c: bool = true, d: float = 1.5f, e: decimal = 2, f: string = "s", g: DayOfWeek = DayOfWeek.Friday) => string = $"{a}{b}{c}{e}{f}{g}{d > 1.0f}";
+            fn Show(o: object? = null) { let shown = o ?? "hi"; PrintLine(shown); }
+            fn Main() { PrintLine(F()); Show(); Show(5); }
+            """);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        var run = Runner.Run(result.Files);
+        Assert.Empty(run.Errors);
+        Assert.Equal(["1cTrue2sFridayTrue", "hi", "5"], run.Output.Trim().ReplaceLineEndings("\n").Split('\n'));
+    }
+
     [Fact]
     public void An_attribute_class_takes_an_attribute_usage()
     {
