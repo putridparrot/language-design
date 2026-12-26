@@ -1246,14 +1246,154 @@ It has two costs:
 3. ~~apps/tracker uses it~~, done, with a migration for the databases it has (0002-foreign-keys). Its own check stays,
    for the "no such project" answer; the constraint covers the moment between the check and the save.
 
-**Left for later:** `LeftJoin` and `GroupJoin` by an optional column; a refused save as a typed error, rather than a `DbUpdateException` whose cause differs by provider;
-and `unique` for an index, which `database` can't say today either.
+**Left for later:** `LeftJoin` and `GroupJoin` by an optional column. A refused save as a typed error, and `unique`, have
+[a design of their own](#refused-saves-and-unique-a-design).
 
 **Decided:**
 
 1. Removing a row others refer to is refused unless `on delete cascade` is written.
 2. Adding a foreign key to an existing table is breaking, and needs `--accept-breaking`.
 3. Records are joined in queries; only classes have lists of related rows.
+
+### Refused saves and `unique`: a design
+
+**Status:** agreed. Step 1, `unique`, is done (see [plugins](plugins.md#data-ef-core-databases)); steps 2 and 3 are next.
+
+**The problem.** A database can refuse a save for reasons a program expects: a code that's taken, a project removed a
+moment ago. Today that's a `DbUpdateException`, whose cause is another exception, different for each provider. A program
+that wants to answer "that code is taken" has to know SQLite's error numbers, PostgreSQL's and SQL Server's. And a
+`database` can't say that a column is unique: apps/tracker looks for a project's code before adding it, so two requests
+at once can both find it free, and both add it.
+
+**What happens today,** from trying each on SQLite, PostgreSQL and SQL Server, with unique indexes set up by hand:
+
+| Tried | SQLite | PostgreSQL | SQL Server |
+|---|---|---|---|
+| A value or key that's taken | 2067, or 1555 for a key; names the columns | 23505; names the index | 2601, or 2627 for a key; names the index, only in the message |
+| A row whose parent isn't there | 787; **doesn't say which foreign key** | 23503; names it | 547; names it, only in the message |
+| Removing a row still referred to | 1811; doesn't say by what | 23503, as above | 547, as above |
+| Updating or removing a row that's gone | `DbUpdateConcurrencyException` | the same | the same |
+| Which row was refused, of several saved | that row | **every row sent with it** | every row sent with it |
+| A taken value and a missing parent in one save | reports one | reports one | reported two |
+| Two rows with None in a unique optional column | allowed | allowed | **refused**, as Piper's model is today |
+| `web` when there's `WEB` (or `WEB` and a space) | allowed | allowed | **refused**, by its default collation |
+| Two rows swapping their unique values in one save | refused | refused | refused |
+| Carrying on in the same transaction after a refusal | works | works | works |
+
+So the kind of refusal, the table and the columns can be known on all three, but not which row it was.
+
+**`unique`, as SQL says it,** beside `key` and `index`:
+
+```piper
+database TrackerDb {
+    table Projects: Project key id unique code;
+    table Issues: Issue key id unique (projectId, title)
+        foreign key projectId references Projects;
+}
+```
+
+- **It's an index too,** so `unique code` replaces `index code`. Both on the same columns is a warning.
+- **None is never a duplicate:** any number of rows can have no value in an optional column. SQL Server needs a filter on the
+  index for that (`WHERE [code] IS NOT NULL`). EF Core adds one to a migration's index but not to `EnsureCreated`'s, as
+  Piper.Data marks an Option's column nullable after EF Core has decided, so Piper.Data must add it. With several
+  columns, a row with None in any of them is never a duplicate.
+- **What counts as the same text is the database's to say,** as it is for `==` in a query. SQL Server ignores case by default.
+- **Checked as it compiles:** the columns are the row type's, as for `index`. A table a
+  [projection](plugins.md#projections-the-read-side) writes can't have one, as it can't have a foreign key: one actor can
+  take what another gave up, and have its events applied first.
+
+**`TrySaveChangesAsync`** (and `TrySaveChanges`) gives a `Result`: the number of rows written, or why the database
+refused. `SaveChangesAsync` still throws, as in C#.
+
+```piper
+async fn AddProject(db: TrackerDb, request: NewProject) => Task<Result<Project, _>> {
+    let project = Project(ProjectId(0), request.code, request.name.Trim());
+    db.Projects.Add(project);
+    match await db.TrySaveChangesAsync() {
+        Ok(_) => Ok(project),
+        Err(ProjectsCodeTaken) => Err(IssueError.Invalid($"There's already a project {request.code}.")),
+        Err(other) => throw InvalidOperationException($"Not saved: {other}"),
+    }
+}
+```
+
+**The error is an enum of the database's own,** which the plugin writes from its declaration:
+
+```piper
+[Status(409)]
+enum TrackerDbRefusal {
+    ProjectsIdTaken, IssuesIdTaken,          // key
+    ProjectsCodeTaken,                       // unique code
+    IssuesProjectIdTitleTaken,               // unique (projectId, title)
+    IssuesProjectIdMissing,                  // foreign key projectId: no such project
+    ProjectsInUse(by: string),               // removing a project that Issues refers to
+    [Status(404)] RowGone(table: string),    // updating or removing a row that isn't there
+}
+```
+
+- **Why not one enum for every database,** `Duplicate(table: string, columns: string)`? A `match` would compare
+  strings, so renaming a column would stop an arm matching, and nothing would say so. Here it's a compile error. It
+  also has to be written into the program, as only a Piper enum can be matched exhaustively, and Piper.Data is C#.
+- **It works with error sets:** `(await db.TrySaveChangesAsync())?` in a function returning `Result<T, _>` adds it to the
+  set, and an endpoint answers 409 or 404. The response names the variant, and so the table and column. A public API
+  should turn it into an error of its own, as `AddProject` does.
+- **Two variants of one name** (`unique (a, bC)` and `unique (aB, c)`) are an error saying which clauses made them.
+
+**What isn't an `Err`:**
+
+- **Anything else still throws:** a lost connection, a timeout, text too long for its column, or a refusal by a
+  constraint the declaration doesn't have. So does one by Piper's own tables, such as an outbox's.
+- **Only one refusal is given,** even if there are more. Correct that one, and the next save may give another.
+
+**After an `Err`** nothing from that save is kept, and the rows are still waiting, as they are when `SaveChangesAsync`
+throws: saving again tries them again. Correct or remove them, or call `db.ChangeTracker.Clear()`. A transaction the
+program began is still usable.
+
+**How it tells,** in Piper.Data, tried as a prototype: the cases below gave the same answer on all three, and on a SQL
+Server replying in German.
+
+- **The kind** is from the provider's error number, read without referring to its package, as Piper.Data has none of them.
+- **A taken value:** the index's or key's name is looked for in the message (on SQLite, its columns). The words around it
+  are translated, but the name isn't.
+- **A foreign key:** Piper.Data asks the database which parent is missing, or which table still refers to the row. SQLite
+  doesn't say, and the others say whether it's a missing parent or one in use only in words that are translated. It's a query or a few, only after a
+  refusal. If another request has put things right by then, there's nothing to find, and the exception is thrown.
+- **A row in use whose children are loaded** needs one more change. `Remove` itself throws an `InvalidOperationException`
+  today, before any save. With EF Core's `CascadeDeleteTiming` set to `OnSaveChanges`, the save throws instead (tried),
+  where `TrySaveChangesAsync` can give `ProjectsInUse`. It also means that children removed by `on delete cascade` are
+  marked as removed when saving, rather than at `Remove`. This part isn't in the prototype.
+
+**The shape and migrations.** `TrackerDb.schema.json` records each table's `unique`s, and `piper db migrate` writes
+them. Alongside the release still running:
+
+| Change | |
+|---|---|
+| `unique` on a new table, or including a new optional column, which the old release leaves empty | compatible |
+| `unique` on columns there already, even if they had an `index` | **breaking**: the old release may save a duplicate. Not if the key, or a `unique` it has, covers some of them |
+| `unique` removed, or made an `index` | compatible |
+
+All three databases refuse to make the index if there are duplicates already. The migration rolls back, and Piper's
+message names the table and columns, with a query that finds them.
+
+**In order:**
+
+1. ~~`unique`~~, done: the clause, its checks, the model with SQL Server's filter, the shape and its breaking changes, and
+   migrations. Tested on SQLite, PostgreSQL and SQL Server.
+2. `TrySaveChangesAsync` and the enum, for `unique`, `key`, foreign keys and rows that are gone, tested on all three.
+3. apps/tracker uses both: `unique code` with its migration, and `AddProject`, `AddIssue` and `AddComment` without
+   the check before the save.
+
+**Left for later:** `on conflict` (add or update in one statement); a unique index over only some rows (`unique code
+where …`); ignoring case the same way on every database; and a row version, to refuse a change to a row that
+someone else has changed.
+
+**Decided:**
+
+1. **`unique code`** rather than `unique index code`: shorter, and beside `key` it reads the same way.
+2. **An enum per database,** with a variant for each constraint, rather than one enum holding names as strings.
+3. **The name `TrySaveChangesAsync`:** it sits beside `SaveChangesAsync`, and `Try` is C#'s word for not throwing.
+4. **`RowGone` is one of its errors,** though it's not a constraint: it's as expected as the others, and the caller has the same choice to make.
+5. **`Remove` no longer throws** when children are loaded, by moving EF Core's cascade to the save, for every `database`.
 
 ## Cloud and distributed
 

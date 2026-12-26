@@ -147,6 +147,24 @@ public static class PiperModel
             type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => held.IsAssignableFrom(p.PropertyType)).ToList() is [var property] ? property.Name : null;
     }
 
+    /// <summary>
+    /// From <c>OnModelCreating</c>: <c>unique code</c>, an index refusing a second row with the same values. SQL Server
+    /// takes two NULLs as the same, so its index leaves out rows with one. EF Core says so itself for a column that's
+    /// nullable by its .NET type, as a migration's are; an Option's only is once <see cref="Configure"/> says so, after EF
+    /// Core has decided. The filter is as EF Core writes it, so a database migrated to has the same.
+    /// </summary>
+    public static void Unique<TRow>(ModelBuilder model, DbContext context, params string[] columns) where TRow : class
+    {
+        var index = model.Entity<TRow>().HasIndex(columns).IsUnique();
+        if (context.Database.ProviderName != "Microsoft.EntityFrameworkCore.SqlServer")
+            return;
+        var optional = index.Metadata.Properties
+            .Where(p => p.IsNullable || p.ClrType.IsGenericType && p.ClrType.GetGenericTypeDefinition() == typeof(Option<>))
+            .Select(p => $"[{p.GetColumnName().Replace("]", "]]")}] IS NOT NULL").ToList();
+        if (optional.Count > 0)
+            index.HasFilter(string.Join(" AND ", optional));
+    }
+
     /// <summary>What removing the row referred to does, as a declaration and a recorded shape say it.</summary>
     internal static DeleteBehavior Behavior(string? onDelete) => onDelete switch
     {

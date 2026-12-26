@@ -112,7 +112,7 @@ public static class PiperSchema
 
     internal sealed record Column(string Name, Type Stored, bool Optional, bool Newtype);
 
-    internal sealed record Table(string Name, List<string> Key, bool Generated, List<Column> Columns, List<List<string>> Indexes, List<ForeignKey> ForeignKeys);
+    internal sealed record Table(string Name, List<string> Key, bool Generated, List<Column> Columns, List<List<string>> Indexes, List<List<string>> Uniques, List<ForeignKey> ForeignKeys);
 
     internal sealed record ForeignKey(string[] Columns, string References, DeleteBehavior OnDelete);
 
@@ -140,11 +140,15 @@ public static class PiperSchema
                     [.. (table["key"] as JsonArray ?? []).Select(k => (string)k!)],
                     (bool?)table["generated"] ?? false,
                     columns,
-                    [.. (table["indexes"] as JsonArray ?? []).Select(i => (i as JsonArray ?? []).Select(c => (string)c!).ToList())],
+                    Columns(table["indexes"]),
+                    Columns(table["unique"]),
                     [.. (table["foreignKeys"] as JsonObject ?? []).Select(f => new ForeignKey(
                         f.Key.Split(", "), (string?)f.Value?["references"] ?? "", PiperModel.Behavior((string?)f.Value?["onDelete"])))]);
             }
             return new Shape(json, tables, PiperTables.Recorded(root["piper"]));
+
+            static List<List<string>> Columns(JsonNode? indexes) =>
+                [.. (indexes as JsonArray ?? []).Select(i => (i as JsonArray ?? []).Select(c => (string)c!).ToList())];
         }
     }
 
@@ -197,6 +201,8 @@ public static class PiperSchema
                     }
                     foreach (var index in table.Indexes)
                         entity.HasIndex([.. index]);
+                    foreach (var unique in table.Uniques)
+                        entity.HasIndex([.. unique]).IsUnique();
                 });
             }
             // Once every table has its key, as a program's are (PiperModel.ForeignKey).

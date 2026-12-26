@@ -1582,6 +1582,15 @@ let big = await shop.Orders.Where(o => o.total > 100m).OrderBy(o => o.placed).To
 - **Rows:**
   - A class with `public mut` fields is tracked: change one and `SaveChangesAsync()` updates its row.
   - A record is read, added and removed whole. To change one, `Update` a copy.
+- **`unique code`** says that no two rows have the same `code`, so the database refuses the second, and
+  `unique (projectId, title)` that no two have the same of both. It makes an index too, so it needs no `index` as well.
+  - Any number of rows can have None in an optional column. With several columns, a row with None in any of them is
+    never the same as another.
+  - Whether `web` and `WEB` are the same is the database's to say, as it is for `==` in a query. They are on SQL Server,
+    unless its collation says otherwise, and aren't on SQLite or PostgreSQL.
+  - Two rows can't swap their values in one save, as each is changed in turn.
+  - A table a [projection](#projections-the-read-side) writes can't have one. One actor may take what another gave up,
+    and have its events applied first.
 - **[Foreign keys](#foreign-keys)** say which table's rows a column refers to, for the database to keep.
 - **Optional fields** are nullable columns, None being NULL, and a query compares one with `== None` (SQL's
   `IS NULL`), `!= None` or `== Some(value)`, whose value can be another row's (`i.ownerId == Some(p.id)`). It can't compare one with an optional variable, as EF Core reads only
@@ -1621,7 +1630,7 @@ let big = await shop.Orders.Where(o => o.total > 100m).OrderBy(o => o.placed).To
   `DatabaseIdempotency.Store(() => Db(options))`. Several pods share it: a key is claimed by inserting its row, which
   only one request can do. **`projections;`** adds the tables where [projections](#projections-the-read-side) into
   the database note their versions and how far they've read.
-- **Checked:** a `key`, `index` or `foreign key` naming a field its type doesn't have (a class's must be public, as EF Core maps
+- **Checked:** a `key`, `index`, `unique` or `foreign key` naming a field its type doesn't have (a class's must be public, as EF Core maps
   properties), and a table declared twice.
 
 #### Foreign keys
@@ -1667,7 +1676,7 @@ database TrackerDb {
 
 Building a program records each database's shape in `Shop.schema.json`, beside the declaration, as an api's calls are
 recorded in its `.shape.json`. The shape lists each table's columns, both as Piper types and as what they're stored
-as, along with the key, the indexes, the foreign keys and Piper's own tables. The shape is the same for every provider. A change that
+as, along with the key, the indexes, the uniques, the foreign keys and Piper's own tables. The shape is the same for every provider. A change that
 would break the release still running beside the new one is an error where the table is declared:
 
 | Change | Alongside the old release |
@@ -1677,6 +1686,8 @@ would break the release still running beside the new one is an error where the t
 | a column or table removed or renamed, or its stored type changed | **breaking**: the old release still reads and writes it |
 | a column made required | **breaking**: the old release leaves it empty |
 | a column made optional | compatible |
+| a `unique` on a new table, or with a new optional column in it, or one removed or made an `index` | compatible |
+| a `unique` on columns already there, even ones with an `index` | **breaking**: the old release may save a duplicate |
 | a foreign key on a new table or a new optional column, or one removed | compatible |
 | a foreign key added to a column already there | **breaking**: the old release may save rows it refuses, or remove ones referred to |
 | a foreign key's table or `on delete` changed | **breaking**: the old release expects what it did before |
@@ -1719,6 +1730,9 @@ piper db status apps/tracker [--connection …]       # which migrations there a
   migration fails and is rolled back, naming the table or the foreign key: put the rows right, and migrate again. The
   baseline skips tables already there, so to add foreign keys to a database made before migrations, write the baseline
   first and declare them after.
+- **A `unique` added to a table with rows** needs them to be different. If two are the same, the migration fails and is
+  rolled back, and the message has a query that finds them. As with foreign keys, for a database made before migrations
+  write the baseline first. An `index` made `unique` before then would be skipped, as an index of that name is there.
 - **Tests** can keep using `EnsureCreated`, which makes a database of the current shape. Piper's own tests check
   that applying every migration in turn makes the same schema as `EnsureCreated`.
 - **Piper's own tables have versions.** The outbox's, the idempotency keys' and the migrations' tables are

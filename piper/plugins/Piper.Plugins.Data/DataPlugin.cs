@@ -46,6 +46,7 @@ public sealed class DataPlugin : IPiperPlugin
                 ["set"] = "`on delete set null`: removing the row referred to leaves these, their column None. It must be optional.",
                 ["key"] = "The field (or fields, in parentheses) identifying each row: `HasKey`. Without it, EF Core looks for one named `id` or `<type>Id`.",
                 ["index"] = "An index on the field (or fields, in parentheses), for faster lookups: `HasIndex`.",
+                ["unique"] = "No two rows have the same value in the field (or fields, in parentheses): the database refuses the second. It's an index too. Any number can have None.",
                 ["outbox"] = "A table of messages saved with the changes they tell of (`PiperOutbox`), and an `Outbox` property: " +
                              "`bus.In(db.Outbox).Publish(…)` before `SaveChangesAsync()`, and a relay sends them once saved.",
                 ["projections"] = "Tables where each projection into this database notes its version and how far it has read (`PiperProjections`, `PiperProjectionStreams`), saved with its changes to the view.",
@@ -62,17 +63,17 @@ public sealed class DataPlugin : IPiperPlugin
     ];
 
     /// <summary>
-    /// A table, for the analysis: the columns its `key` and `index` name (to check against its type), and its key and
-    /// indexes (for the database's shape), and its foreign keys. <see cref="Key"/> is null when it has no `key`, and EF Core finds one.
+    /// A table, for the analysis: the columns its `key`, `index` and `unique` name (to check against its type), its key,
+    /// indexes and uniques (for the database's shape), and its foreign keys. <see cref="Key"/> is null when it has no `key`, and EF Core finds one.
     /// </summary>
-    internal sealed record TableColumns(Token Table, TypeSyntax Entity, List<LiteralExpressionSyntax> Columns, List<string>? Key, List<List<string>> Indexes, List<ForeignKey> ForeignKeys);
+    internal sealed record TableColumns(Token Table, TypeSyntax Entity, List<LiteralExpressionSyntax> Columns, List<string>? Key, List<List<string>> Indexes, List<Unique> Uniques, List<ForeignKey> ForeignKeys);
 
     /// <summary>A database, for the analysis: its tables, and whether it has Piper's own.</summary>
     internal sealed record DatabaseData(Token Name, List<TableColumns> Tables, bool Outbox, bool Idempotency, bool Projections = false);
 
     /// <summary>
     /// database = "database" IDENT "{" { table | "outbox" ";" | "idempotency" ";" | "projections" ";" } "}" ;
-    /// table    = "table" IDENT ":" type { ( "key" | "index" ) columns | foreignKey } ";" ;   (foreignKey: see ForeignKey)
+    /// table    = "table" IDENT ":" type { ( "key" | "index" | "unique" ) columns | foreignKey } ";" ;   (foreignKey: see ForeignKey)
     /// columns  = IDENT | "(" IDENT { "," IDENT } ")" ;
     /// </summary>
     private static IEnumerable<DeclarationSyntax> Database(PluginParser p)
@@ -141,8 +142,9 @@ public sealed class DataPlugin : IPiperPlugin
             var columns = new List<LiteralExpressionSyntax>();
             List<string>? key = null;
             var indexes = new List<List<string>>();
+            var uniques = new List<Unique>();
             var foreignKeys = new List<ForeignKey>();
-            while (p.AtWord("key") || p.AtWord("index") || p.AtWord("foreign"))
+            while (p.AtWord("key") || p.AtWord("index") || p.AtWord("unique") || p.AtWord("foreign"))
             {
                 if (p.AtWord("foreign"))
                 {
@@ -154,6 +156,14 @@ public sealed class DataPlugin : IPiperPlugin
                 var word = p.ReadWord();
                 var named = Columns(p);
                 columns.AddRange(named);
+                if (word.Text == "unique")
+                {
+                    uniques.Add(new Unique(word, [.. named.Select(n => (string)n.Value!)]));
+                    // Given the database, as SQL Server's index needs a filter to leave out rows with None.
+                    model.Add(p.Template.Statement("Piper.Data.PiperModel.Unique<$entity>(model, this, $columns);",
+                        ("entity", entity), ("columns", named.Cast<ExpressionSyntax>().ToList())));
+                    continue;
+                }
                 if (word.Text == "key")
                     key = [.. named.Select(n => (string)n.Value!)];
                 else
@@ -164,7 +174,7 @@ public sealed class DataPlugin : IPiperPlugin
             p.Expect(TokenKind.Semicolon);
             if (duplicate)
                 continue;
-            tables.Add(new TableColumns(table, entity, columns, key, indexes, foreignKeys));
+            tables.Add(new TableColumns(table, entity, columns, key, indexes, uniques, foreignKeys));
 
             // `prop Orders => DbSet<Order> = Set<Order>();`
             int i = properties.Count;
@@ -288,7 +298,7 @@ public sealed class DataPlugin : IPiperPlugin
     }
 
     /// <summary>
-    /// Checks each column a `key`, `index` or `foreign key` names against its table's type, once types are known: EF Core would only
+    /// Checks each column a `key`, `index`, `unique` or `foreign key` names against its table's type, once types are known: EF Core would only
     /// find a missing one when the model is first built. A record's fields count, and a class's public fields and
     /// properties (its private ones are C# fields, which EF Core doesn't map).
     /// Then records each database's shape in <c>Name.schema.json</c> beside it, checked against the one recorded (see
@@ -325,6 +335,7 @@ public sealed class DataPlugin : IPiperPlugin
             }
 
             ForeignKeyChecks.Check(analysis, expansion, database);
+            UniqueChecks.Check(analysis, expansion, database);
 
             // Its shape, recorded in `Name.schema.json` beside it, and checked against the last recorded.
             if (database.Name.IsMissing)

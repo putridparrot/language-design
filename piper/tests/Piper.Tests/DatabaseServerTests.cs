@@ -178,13 +178,13 @@ public class DatabaseServerTests(DatabaseServers servers, ITestOutputHelper outp
     private static string Shop(string order, string tables, string main = "fn Main() { }") =>
         Prelude + $"record Order({order});\nrecord Customer(id: int, name: string, email: string?);\n\ndatabase Shop {{\n    {tables}\n}}\n\n{main}\n";
 
-    /// <summary>Each table's columns (type, length, nullable, identity) and each index's columns, as the server describes them, outside PiperMigrations.</summary>
+    /// <summary>Each table's columns (type, length, nullable, identity) and each index's columns, whether it's unique and its filter, as the server describes them, outside PiperMigrations.</summary>
     private static string SchemaQuery(string provider) => provider == "postgres"
         ? """
           "SELECT c.table_name || '.' || c.column_name || ' ' || c.data_type || ' ' || coalesce(c.character_maximum_length::text, '') || ' ' || c.is_nullable || ' ' || c.is_identity AS \"Value\" FROM information_schema.columns c WHERE c.table_schema = current_schema() AND c.table_name <> 'PiperMigrations' UNION ALL SELECT tablename || ' ' || indexdef FROM pg_indexes WHERE schemaname = current_schema() AND tablename <> 'PiperMigrations' ORDER BY 1"
           """
         : """
-          "SELECT t.name + '.' + c.name + ' ' + ty.name + ' ' + CAST(c.max_length AS varchar) + ' ' + CAST(c.is_nullable AS varchar) + ' ' + CAST(c.is_identity AS varchar) AS Value FROM sys.columns c JOIN sys.tables t ON c.object_id = t.object_id JOIN sys.types ty ON c.user_type_id = ty.user_type_id WHERE t.name <> 'PiperMigrations' UNION ALL SELECT t.name + '.' + i.name + ' ' + STRING_AGG(col.name, ',') WITHIN GROUP (ORDER BY ic.key_ordinal) FROM sys.indexes i JOIN sys.tables t ON i.object_id = t.object_id JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id JOIN sys.columns col ON col.object_id = ic.object_id AND col.column_id = ic.column_id WHERE i.name IS NOT NULL AND t.name <> 'PiperMigrations' GROUP BY t.name, i.name ORDER BY 1"
+          "SELECT t.name + '.' + c.name + ' ' + ty.name + ' ' + CAST(c.max_length AS varchar) + ' ' + CAST(c.is_nullable AS varchar) + ' ' + CAST(c.is_identity AS varchar) AS Value FROM sys.columns c JOIN sys.tables t ON c.object_id = t.object_id JOIN sys.types ty ON c.user_type_id = ty.user_type_id WHERE t.name <> 'PiperMigrations' UNION ALL SELECT t.name + '.' + i.name + ' ' + STRING_AGG(col.name, ',') WITHIN GROUP (ORDER BY ic.key_ordinal) + ' ' + CAST(i.is_unique AS varchar) + ' ' + COALESCE(i.filter_definition, '') COLLATE DATABASE_DEFAULT FROM sys.indexes i JOIN sys.tables t ON i.object_id = t.object_id JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id JOIN sys.columns col ON col.object_id = ic.object_id AND col.column_id = ic.column_id WHERE i.name IS NOT NULL AND t.name <> 'PiperMigrations' GROUP BY t.name, i.name, i.is_unique, i.filter_definition ORDER BY 1"
           """;
 
     private static string Open(string provider, string server) => $$"""
@@ -368,6 +368,73 @@ public class DatabaseServerTests(DatabaseServers servers, ITestOutputHelper outp
             }
             """));
         Assert.Equal("0001-baseline\nTrue\n3\nann\nrefused\n2\n", Run(result));
+    }
+
+    /// <summary>
+    /// Uniques, one made with its table and one added (refused while two rows are the same, and the migration rolled
+    /// back), are those EnsureCreated makes, SQL Server's filter included, and let any number of rows have None.
+    /// </summary>
+    [Theory]
+    [InlineData("postgres")]
+    [InlineData("sqlserver")]
+    public void Uniques_are_the_servers_own(string provider)
+    {
+        if (Server(provider) is not { } server)
+            return;
+        using var folder = new Folder();
+        static string Program(string code, string main = "fn Main() { }") => Prelude + $$"""
+            newtype Badge = int;
+            record Item(id: OrderId, code: string, badge: Badge?, shelf: int, note: string?);
+            database Shop { table Items: Item key id {{code}} code unique badge unique (shelf, note); }
+
+            {{main}}
+            """;
+        Migration(folder, Program("index"));
+        var path = System.IO.Path.Combine(folder.Path, "shop.piper");
+        var accepted = Compilation.Compile([new SourceText(Program("unique"), path)],
+            new CompilationOptions { Plugins = Plugins.Value.Plugins, References = Plugins.Value.References, WireShapes = WireShapeMode.AcceptBreaking });
+        Assert.True(accepted.Success, string.Join("\n", accepted.FormattedDiagnostics));
+        Migration(folder, Program("unique"));
+
+        var result = Compile(folder, Program("unique", Open(provider, server) + $$"""
+            fn Try(db: Shop, what: string, item: Item) {
+                db.Items.Add(item);
+                try { let _ = db.SaveChanges(); PrintLine($"{what}: saved"); } catch (e: DbUpdateException) { PrintLine($"{what}: refused"); }
+                db.ChangeTracker.Clear();
+            }
+
+            fn Main() {
+                using let db = Open("{{Database()}}");
+                PrintLine(string.Join(", ", Piper.Data.PiperMigrations.Migrate(db, db.Migrations.Where(m => m.Number == 1))));
+                let _ = db.Database.ExecuteSqlRaw("INSERT INTO \"Items\" (\"code\", \"shelf\") VALUES ('tea', 1), ('tea', 1)");
+                try { PrintLine(string.Join(", ", db.Migrate())); } catch (e: InvalidOperationException) {
+                    PrintLine(e.Message.Contains("'Items' has rows with the same (code), which is unique now."));
+                    let query = e.Message.Substring(e.Message.IndexOf("SELECT")).Split(". Change")[0].Replace("COUNT(*) FROM", "COUNT(*) AS n FROM");
+                    PrintLine(db.Database.SqlQueryRaw<int>("SELECT CAST(COUNT(*) AS int) AS \"Value\" FROM (" + query + ") AS same").Single());
+                }
+                let _ = db.Database.ExecuteSqlRaw("DELETE FROM \"Items\"");
+                PrintLine(string.Join(", ", db.Migrate()));
+
+                using let created = Open("{{Database()}}");
+                let _ = created.Database.EnsureCreated();
+                PrintLine(Schema(db) == Schema(created));
+                if Schema(db) != Schema(created) {
+                    PrintLine(Schema(db));
+                    PrintLine("----");
+                    PrintLine(Schema(created));
+                }
+                for each in [db, created] {
+                    Try(each, "tea", Item(OrderId(0), "tea", None, 1, None));
+                    Try(each, "tea again", Item(OrderId(0), "tea", None, 2, None));
+                    Try(each, "no badge or note either", Item(OrderId(0), "jam", None, 1, None));
+                    Try(each, "a badge", Item(OrderId(0), "rice", Some(Badge(7)), 1, Some("top")));
+                    Try(each, "the same badge", Item(OrderId(0), "salt", Some(Badge(7)), 2, None));
+                    Try(each, "the same shelf and note", Item(OrderId(0), "oats", None, 1, Some("top")));
+                }
+            }
+            """));
+        const string tried = "tea: saved\ntea again: refused\nno badge or note either: saved\na badge: saved\nthe same badge: refused\nthe same shelf and note: refused\n";
+        Assert.Equal("0001-baseline\nTrue\n1\n0002-items-unique\nTrue\n" + tried + tried, Run(result));
     }
 
     [Theory]

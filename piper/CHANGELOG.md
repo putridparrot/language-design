@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- New: `unique code`, or `unique (projectId, title)`, on a `database`'s table. The database refuses a second row with the
+  same values, though any number can have None, on SQL Server too. It's in the recorded shape and migrations. Adding one
+  to columns already there is a breaking change, and a migration stopped by duplicates gives a query that finds them.
+
 ## 0.1.7
 
 - In a cluster, an unexpected error in a node's heartbeat is reported on stderr, and the heartbeat goes on. It used to end

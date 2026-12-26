@@ -180,7 +180,10 @@ public static partial class DatabaseMigrations
             var newColumns = node?["columns"] as JsonObject ?? [];
             names.AddRange(newColumns.Where(c => !oldColumns.ContainsKey(c.Key)).Select(c => $"{table}-{c.Key}"));
             names.AddRange(oldColumns.Where(c => !newColumns.ContainsKey(c.Key)).Select(c => $"drop-{table}-{c.Key}"));
-            if (!JsonNode.DeepEquals(oldTables[table]?["indexes"], node?["indexes"]))
+            // An `index` made `unique`, or the other way, is one change.
+            if (!JsonNode.DeepEquals(oldTables[table]?["unique"], node?["unique"]))
+                names.Add($"{table}-unique");
+            else if (!JsonNode.DeepEquals(oldTables[table]?["indexes"], node?["indexes"]))
                 names.Add($"{table}-indexes");
             if (!JsonNode.DeepEquals(oldTables[table]?["foreignKeys"], node?["foreignKeys"]))
                 names.Add($"{table}-foreign-keys");

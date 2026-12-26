@@ -415,6 +415,55 @@ public class DataPluginTests
                      "remove the note: saved\nthen the book: saved\n0 pages\n", output);
     }
 
+    /// <summary>No two rows have the same values, but any number have None in one of the columns.</summary>
+    [Fact]
+    public void A_unique_column_refuses_a_second_row_with_its_value()
+    {
+        var output = Run("""
+            using System;
+            using System.Linq;
+            using Microsoft.EntityFrameworkCore;
+
+            newtype ItemId = int;
+            record Item(id: ItemId, code: string, shelf: int, place: int?);
+            database Shop { table Items: Item key id unique code unique (shelf, place) index shelf; }
+
+            fn Try(db: Shop, code: string, shelf: int, place: int?) {
+                db.Items.Add(Item(ItemId(0), code, shelf, place));
+                try { let _ = db.SaveChanges(); PrintLine($"{code}: saved"); } catch (e: DbUpdateException) { PrintLine($"{code}: refused"); }
+                db.ChangeTracker.Clear();
+            }
+
+            fn Main() {
+                using let db = Shop(DbContextOptionsBuilder<Shop>().UseSqlite("Data Source=:memory:").Options);
+                db.Database.OpenConnection();
+                let _ = db.Database.EnsureCreated();
+                Try(db, "tea", 1, Some(1));
+                Try(db, "tea", 2, Some(1));
+                Try(db, "jam", 1, Some(1));
+                Try(db, "rice", 1, Some(2));
+                Try(db, "salt", 1, None);
+                Try(db, "oats", 1, None);
+            }
+            """);
+        Assert.Equal("tea: saved\ntea: refused\njam: refused\nrice: saved\nsalt: saved\noats: saved\n", output);
+    }
+
+    [Theory]
+    [InlineData("unique code index code", "'unique' makes an index on 'code' in table 'Items' too: leave out the 'index'.")]
+    [InlineData("unique code unique code", "'code' is unique already in table 'Items': leave this one out.")]
+    [InlineData("unique id", "'id' is the key of table 'Items', which is unique already: leave out the 'unique'.")]
+    [InlineData("unique (code, shelf) index code", null)]
+    [InlineData("unique cod", "'Item' has no field 'cod', which table 'Items' names.")]
+    public void A_unique_that_adds_nothing_is_a_warning_and_one_that_cant_be_an_error(string clause, string? message)
+    {
+        var diagnostics = Compile($"record Item(id: int, code: string, shelf: int);\ndatabase Shop {{ table Items: Item key id {clause}; }}\nfn Main() {{ }}\n").Diagnostics;
+        if (message is null)
+            Assert.Empty(diagnostics);
+        else
+            Assert.StartsWith(message, Assert.Single(diagnostics).Message);
+    }
+
     [Theory]
     [InlineData("foreign key ownerId references Peeple", "Peeple", "Shop has no table 'Peeple'.")]
     [InlineData("foreign key owner references People", "owner ", "'Item' has no field 'owner'")]

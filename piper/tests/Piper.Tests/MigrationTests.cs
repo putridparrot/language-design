@@ -164,7 +164,7 @@ public class MigrationTests
     /// <summary>
     /// A program comparing the schema of a database migrated with one EnsureCreated made: each table's columns (type, NOT
     /// NULL, place in the key) and whether its key is AUTOINCREMENT, and each index's columns. Not the tables' SQL, which
-    /// SQLite rewrites as columns are added.
+    /// SQLite rewrites as columns are added, but an index's, which it doesn't, saying if it's unique.
     /// </summary>
     private const string CompareSchemas = """
         fn Open(name: string) => Shop {
@@ -178,7 +178,7 @@ public class MigrationTests
             let columns = db.Database.SqlQueryRaw<string>(
                 $"SELECT m.name || '.' || c.name || ' ' || c.type || ' ' || c.\"notnull\" || ' ' || c.pk || ' ' || (m.sql LIKE '%AUTOINCREMENT%') AS Value FROM sqlite_master m JOIN pragma_table_info(m.name) c WHERE {tables} ORDER BY m.name, c.name").ToList();
             let indexes = db.Database.SqlQueryRaw<string>(
-                "SELECT i.name || ' ' || i.tbl_name || ' ' || c.seqno || ' ' || c.name AS Value FROM sqlite_master i JOIN pragma_index_info(i.name) c WHERE i.type = 'index' AND i.name NOT LIKE 'sqlite%' ORDER BY i.name, c.seqno").ToList();
+                "SELECT i.name || ' ' || i.tbl_name || ' ' || c.seqno || ' ' || c.name || ' ' || i.sql AS Value FROM sqlite_master i JOIN pragma_index_info(i.name) c WHERE i.type = 'index' AND i.name NOT LIKE 'sqlite%' ORDER BY i.name, c.seqno").ToList();
             let foreignKeys = db.Database.SqlQueryRaw<string>(
                 "SELECT m.name || ' ' || f.seq || ' ' || f.\"from\" || ' ' || f.\"table\" || '.' || f.\"to\" || ' ' || f.on_delete AS Value FROM sqlite_master m JOIN pragma_foreign_key_list(m.name) f WHERE m.type = 'table' ORDER BY m.name, f.\"from\", f.seq").ToList();
             string.Join("\n", columns.Concat(indexes).Concat(foreignKeys))
@@ -365,6 +365,78 @@ public class MigrationTests
         Assert.Equal(message is null, result.Success);
         if (message is not null)
             Assert.Contains($"A breaking change to Shop: {message}", Assert.Single(result.FormattedDiagnostics));
+    }
+
+    private static string UniqueShop(string clauses, string columns = "", string main = "fn Main() { }") =>
+        Shop(Order + columns, $"table Orders: Order key id{clauses};", main);
+
+    /// <summary>An index made unique, and one in a new database, are those EnsureCreated makes.</summary>
+    [Fact]
+    public void Uniques_are_in_the_shape_and_its_migrations()
+    {
+        using var folder = new Folder();
+        Assert.True(Compile(folder, UniqueShop(" index customer unique (status, note)")).Success);
+        Assert.Equal("""[["status","note"]]""", folder.Schema["tables"]!["Orders"]!["unique"]!.ToJsonString());
+        DatabaseMigrations.Write(Plugins.Value.References, folder.Database);
+        const string now = " unique customer unique (status, note)";
+        Assert.True(Compile(folder, UniqueShop(now), WireShapeMode.AcceptBreaking).Success);
+        var written = DatabaseMigrations.Write(Plugins.Value.References, folder.Database);
+        Assert.Equal(["0002-orders-unique.json", "0002-orders-unique.sql"], written.Files.Select(Path.GetFileName));
+
+        var main = CompareSchemas.Replace("Orders.id INTEGER 1 1 0", "CREATE UNIQUE INDEX \\\"IX_Orders_customer\\\"");
+        Assert.Equal("0001-baseline, 0002-orders-unique\n0\nTrue\nTrue\n0001-baseline True\n0002-orders-unique True\n",
+            Run(Compile(folder, UniqueShop(now, main: main))));
+    }
+
+    [Theory]
+    [InlineData("", " unique customer", "", "'Orders.customer' is unique now, but the release running now may save a row whose customer another has")]
+    [InlineData(" index customer", " unique customer", "", "'Orders.customer' is unique now")]
+    [InlineData("", " unique (customer, placed)", "", "(customer, placed) is unique in 'Orders' now, but the release running now may save a row whose values there another has")]
+    [InlineData(" unique (customer, placed)", " unique customer", "", "'Orders.customer' is unique now")]
+    [InlineData("", " unique (customer, region)", ", region: string?", null)]        // the old release leaves region empty
+    [InlineData(" unique customer", " unique (customer, placed)", "", null)]          // looser than it was
+    [InlineData("", " unique (id, customer)", "", null)]                              // no looser than the key
+    [InlineData(" unique customer", " index customer", "", null)]
+    public void A_unique_the_running_release_may_break_is_a_breaking_change(string before, string now, string columns, string? message)
+    {
+        using var folder = new Folder();
+        Assert.True(Compile(folder, UniqueShop(before)).Success);
+        var result = Compile(folder, UniqueShop(now, columns));
+        Assert.Equal(message is null, result.Success);
+        if (message is not null)
+            Assert.Contains($"A breaking change to Shop: {message}", Assert.Single(result.FormattedDiagnostics));
+    }
+
+    /// <summary>Rows already the same stop the migration, which says which table and gives a query that finds them.</summary>
+    [Fact]
+    public void Duplicates_stop_a_migration_adding_a_unique()
+    {
+        using var folder = new Folder();
+        Assert.True(Compile(folder, UniqueShop("")).Success);
+        DatabaseMigrations.Write(Plugins.Value.References, folder.Database);
+        Assert.True(Compile(folder, UniqueShop(" unique (customer, note)"), WireShapeMode.AcceptBreaking).Success);
+        DatabaseMigrations.Write(Plugins.Value.References, folder.Database);
+        var output = Run(Compile(folder, UniqueShop(" unique (customer, note)", main: """
+            fn Main() {
+                using let db = Shop(DbContextOptionsBuilder<Shop>().UseSqlite("Data Source=:memory:").Options);
+                db.Database.OpenConnection();
+                let _ = Piper.Data.PiperMigrations.Migrate(db, db.Migrations.Where(m => m.Number == 1));
+                for note in ["'a'", "'a'", "NULL", "NULL"] {
+                    let _ = db.Database.ExecuteSqlRaw("INSERT INTO Orders (customer, total, status, note, placed) VALUES ('ann', '1', 'Placed', " + note + ", '2026-01-01')");
+                }
+                try { PrintLine(string.Join(", ", db.Migrate())); } catch (e: InvalidOperationException) {
+                    PrintLine(e.Message);
+                    let query = e.Message.Substring(e.Message.IndexOf("SELECT")).Split(". Change")[0];
+                    PrintLine(db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM (" + query + ")").Single());
+                }
+                let _ = db.Database.ExecuteSqlRaw("DELETE FROM Orders WHERE id = 2");
+                PrintLine($"{string.Join(", ", db.Migrate())}: {db.Orders.Count()}");
+            }
+            """)));
+        Assert.Equal("Migration 0002-orders-unique failed, and was rolled back: SQLite Error 19: 'UNIQUE constraint failed: Orders.customer, Orders.note'. " +
+                     "'Orders' has rows with the same (customer, note), which is unique now. This finds them: SELECT \"customer\", \"note\", COUNT(*) FROM \"Orders\" " +
+                     "WHERE \"customer\" IS NOT NULL AND \"note\" IS NOT NULL GROUP BY \"customer\", \"note\" HAVING COUNT(*) > 1. Change or remove them, and migrate again.\n" +
+                     "1\n0002-orders-unique: 3\n", output);
     }
 
     /// <summary>A new table's foreign keys aren't: the release running now has no rows in it.</summary>

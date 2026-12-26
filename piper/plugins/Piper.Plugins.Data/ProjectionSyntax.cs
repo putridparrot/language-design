@@ -251,6 +251,13 @@ internal static class ProjectionSyntax
                         $"{name} writes {table.Text}, which can't be in a foreign key ('{other.From}' refers to '{other.To}'): events of different actors are applied in no " +
                         "promised order, and a rebuild empties its tables, so a row can be there without the one it refers to.");
                 }
+                // Nor can its rows be unique: one actor can take what another gave up, and be applied first.
+                if (database.Tables.FirstOrDefault(t => t.Table.Text == table.Text)?.Uniques.FirstOrDefault() is { } unique)
+                {
+                    analysis.ReportError(file, table.Span,
+                        $"{name} writes {table.Text}, which can't have a 'unique' ('{string.Join(", ", unique.Columns)}'): events of different actors are applied in no " +
+                        "promised order, so a row can be there before the one that had its value has given it up.");
+                }
             }
 
             // A handler uses only the projection's own tables: a rebuild empties those and makes them again, so any other

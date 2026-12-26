@@ -385,6 +385,19 @@ public class ProjectionTests
         Assert.Contains(result.Diagnostics, d => d.Message.Contains($"Stocked writes {table}, which can't be in a foreign key ('Levels' refers to 'Shelves')"));
     }
 
+    /// <summary>One actor can take what another gave up, and have its events applied first.</summary>
+    [Fact]
+    public void A_table_a_projection_writes_cant_have_a_unique()
+    {
+        var program = Declared.Replace("table Levels: Level key sku;", "table Levels: Level key sku unique quantity;") + """
+            projection Stocked from Product into Views(Levels) { ignore Received, Sold, Counted; }
+            fn Main() {}
+            """;
+        var result = Compilation.Compile([new SourceText(program, "main.piper")],
+            new CompilationOptions { Plugins = Plugins.Value.Plugins, References = Plugins.Value.References });
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains("Stocked writes Levels, which can't have a 'unique' ('quantity')"));
+    }
+
     [Fact]
     public void A_projection_is_checked_against_its_actor_and_database()
     {
