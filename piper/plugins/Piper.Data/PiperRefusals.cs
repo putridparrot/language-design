@@ -13,10 +13,10 @@ namespace Piper.Data;
 /// <summary>
 /// What a <c>database</c>'s <c>TrySaveChanges</c> and <c>TrySaveChangesAsync</c> call: a save the database refuses for a
 /// reason the declaration has (a <c>unique</c> or <c>key</c> taken, a <c>foreign key</c>'s row missing or in use, a row
-/// gone) is an <c>Err</c> of the program's own enum. Anything else still throws.
+/// gone, or changed since its <c>version</c> was read) is an <c>Err</c> of the program's own enum. Anything else still throws.
 /// <para>
 /// The program's function makes its error from the reason and a detail: <c>Taken Projects code</c>, <c>Taken Projects</c>
-/// (its key), <c>Missing Issues projectId</c>, <c>InUse Projects</c> (and by which table) or <c>Gone Projects</c>; None for
+/// (its key), <c>Missing Issues projectId</c>, <c>InUse Projects</c> (and by which table), <c>Changed Projects</c> or <c>Gone Projects</c>; None for
 /// one it doesn't declare, such as one of Piper's own tables'.
 /// </para>
 /// </summary>
@@ -52,10 +52,24 @@ public static class PiperRefusals
     {
         if (ex is DbUpdateConcurrencyException)
         {
-            // With a concurrency token (a .NET type's), the row may be there, changed by someone else.
-            return ex.Entries is [var entry, ..] && !entry.Metadata.GetProperties().Any(p => p.IsConcurrencyToken)
-                ? ($"Gone {entry.Metadata.GetTableName()}", entry.Metadata.GetTableName()!)
-                : null;
+            if (ex.Entries is not [var entry, ..] || entry.Metadata.GetTableName() is not { } table)
+                return null;
+            var gone = ($"Gone {table}", table);
+            // With a version, the row may be there, changed by someone else: only the database can say.
+            if (entry.Metadata.FindAnnotation(PiperModel.VersionAnnotation) is not null)
+            {
+                var key = entry.Metadata.FindPrimaryKey()!.Properties;
+                try
+                {
+                    return await Exists(db, [], entry.Metadata, key, Values(entry, key), async, cancellation).ConfigureAwait(false) ? ($"Changed {table}", "") : gone;
+                }
+                catch (DbException)
+                {
+                    return null;   // it can't be asked: the save's own exception says why
+                }
+            }
+            // So it may with a concurrency token of a .NET type's own, which the declaration doesn't have.
+            return entry.Metadata.GetProperties().Any(p => p.IsConcurrencyToken) ? null : gone;
         }
         if (ex.InnerException is not DbException cause)
             return null;

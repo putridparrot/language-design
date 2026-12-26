@@ -427,6 +427,7 @@ public class DataPluginTests
         record Comment(id: int, issueId: IssueId);
         record Seat(row: int, number: int);
         record Ticket(id: int, row: int, number: int);
+        record Note(id: int, issueId: IssueId, text: string, revision: long);
 
         database Tracker {
             table Projects: Project key id unique code;
@@ -436,6 +437,7 @@ public class DataPluginTests
             table Comments: Comment key id foreign key issueId references Issues;
             table Seats: Seat key (row, number);
             table Tickets: Ticket foreign key (row, number) references Seats;
+            table Notes: Note key id version revision foreign key issueId references Issues on delete cascade;
         }
 
         fn Explain(refusal: TrackerRefusal) => string = match refusal {
@@ -453,6 +455,9 @@ public class DataPluginTests
             SeatsInUse(by) => $"seat used by {by}",
             TicketsKeyTaken => "ticket id taken",
             TicketsRowNumberMissing => "no such seat",
+            NotesIdTaken => "note id taken",
+            NotesIssueIdMissing => "no such issue for a note",
+            NotesChanged => "note changed by someone else",
             RowGone(table) => $"gone from {table}",
         };
 
@@ -505,6 +510,32 @@ public class DataPluginTests
             await Try("a removal of nothing", db => { db.Seats.Remove(Seat(9, 9)); });
             {
                 using let db = Open();
+                for text in ["one", "two", "three"] {
+                    db.Notes.Add(Note(0, IssueId(1), text, 0L));
+                    let _ = await db.SaveChangesAsync();
+                }
+            }
+            await Try("a note", db => { db.Notes.Update(Note(1, IssueId(1), "first", 0L)); });
+            await Try("it, changed since", db => { db.Notes.Update(Note(1, IssueId(1), "late", 0L)); });
+            await Try("it, read again", db => { db.Notes.Update(Note(1, IssueId(1), "second", 1L)); });
+            await Try("removing it, changed since", db => { db.Notes.Remove(Note(1, IssueId(1), "first", 1L)); });
+            await Try("one of several notes changed since", db => { for n in 1..3 { db.Notes.Update(Note(n, IssueId(1), "all", 0L)); } });
+            await Try("a note that's gone", db => { db.Notes.Update(Note(99, IssueId(1), "none", 0L)); });
+            await Try("removing a note that's gone", db => { db.Notes.Remove(Note(99, IssueId(1), "none", 0L)); });
+            await Try("a note of no issue", db => { db.Notes.Update(Note(2, IssueId(99), "lost", 0L)); });
+            {
+                using let db = Open();
+                using let transaction = await db.Database.BeginTransactionAsync();
+                db.Notes.Update(Note(1, IssueId(1), "late", 0L));
+                PrintLine($"a note in a transaction: {db.TrySaveChanges()}");
+                db.ChangeTracker.Clear();
+                db.Notes.Update(Note(1, IssueId(1), "third", 2L));
+                PrintLine($"then: {db.TrySaveChanges()}");
+                await transaction.CommitAsync();
+                PrintLine(string.Join(", ", db.Notes.AsNoTracking().OrderBy(n => n.id).Select(n => n.text + " " + n.revision.ToString())));
+            }
+            {
+                using let db = Open();
                 using let transaction = await db.Database.BeginTransactionAsync();
                 db.Issues.Add(NewIssue(99, "lost"));
                 PrintLine($"in a transaction: {db.TrySaveChanges()}");
@@ -526,6 +557,9 @@ public class DataPluginTests
         "a project whose issue is in use: issue used by Comments\nthat, all loaded: issue used by Comments\na removal, and no project: no such project\n" +
         "an issue in use, and a good comment: issue used by Comments\n" +
         "a change to nothing: gone from Projects\na removal of nothing: gone from Seats\n" +
+        "a note: 1\nit, changed since: note changed by someone else\nit, read again: 1\nremoving it, changed since: note changed by someone else\n" +
+        "one of several notes changed since: note changed by someone else\na note that's gone: gone from Notes\nremoving a note that's gone: gone from Notes\n" +
+        "a note of no issue: no such issue for a note\na note in a transaction: Err(NotesChanged)\nthen: Ok(1)\nthird 3, two 0, three 0\n" +
         "in a transaction: Err(IssuesProjectIdMissing)\nthen: Ok(1)\n3\ncancelled\n";
 
     [Fact]
