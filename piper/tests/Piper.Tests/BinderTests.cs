@@ -613,6 +613,45 @@ public class BinderTests
     [InlineData("PIP0334", "[System.Obsolete(\"gone\", true)] fn old() { } fn f() { old(); }")]
     public void Invalid_attributes_are_errors(string code, string program) => AssertSingleError(code, program);
 
+    /// <summary>.NET says these go on any class, but C# takes them only on an attribute's, so it was an internal compiler error.</summary>
+    [Theory]
+    [InlineData("[System.AttributeUsage(System.AttributeTargets.Class)] class A { }")]
+    [InlineData("[type: System.AttributeUsage(System.AttributeTargets.Class)] class A { }")]
+    [InlineData("[System.AttributeUsage(System.AttributeTargets.Class)] class A(): System.Exception() { }")]
+    [InlineData("[System.AttributeUsage(System.AttributeTargets.Class)] record A(x: int);")]
+    [InlineData("[System.AttributeUsage(System.AttributeTargets.Class)] enum A { X, Y(z: int) }")]
+    [InlineData("enum A { [System.AttributeUsage(System.AttributeTargets.Class)] X, Y(z: int) }")]
+    [InlineData("[System.AttributeUsage(System.AttributeTargets.Class)] newtype A = int;")]
+    [InlineData("[System.Diagnostics.Conditional(\"DEBUG\")] class A { }")]
+    public void An_attribute_classs_attributes_need_one(string program)
+    {
+        var error = Assert.Single(Compilation.Compile(program + " fn Main() { }").Diagnostics);
+        Assert.Equal("PIP0331", error.Code);
+        Assert.Contains("unless it's a class that derives from System.Attribute.", error.Message);
+    }
+
+    [Fact]
+    public void An_attribute_class_takes_an_attribute_usage()
+    {
+        var result = Compilation.Compile("""
+            using System;
+            using System.Diagnostics;
+            [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)] class Mark(): Attribute() { }
+            [AttributeUsage(AttributeTargets.Method), Conditional("DEBUG")] class Special(): Mark() { }
+            [Conditional("NOPE")] fn Log() { PrintLine("logged"); }
+            fn Main() {
+                for each in [typeof(Mark), typeof(Special)] {
+                    for usage in each.GetCustomAttributes(typeof(AttributeUsageAttribute), false) { PrintLine(((AttributeUsageAttribute)usage).ValidOn); }
+                }
+                Log();
+            }
+            """);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        var run = Runner.Run(result.Files);
+        Assert.Empty(run.Errors);
+        Assert.Equal(["Class", "Method"], run.Output.Trim().ReplaceLineEndings("\n").Split('\n'));
+    }
+
     [Fact]
     public void Using_an_obsolete_declaration_is_a_warning()
     {

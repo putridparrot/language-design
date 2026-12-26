@@ -27,7 +27,8 @@ public sealed partial class Binder
             if (declaration is null)
                 continue;
             InFile(FileOf(type));
-            type.Attributes = BindAttributeList(declaration.Attributes, type is TraitSymbol ? AttributeTargets.Interface : AttributeTargets.Class, "a type");
+            type.Attributes = BindAttributeList(declaration.Attributes, type is TraitSymbol ? AttributeTargets.Interface : AttributeTargets.Class, "a type",
+                isAttributeClass: type is ClassSymbol { ClrBase.Type: var clrBase } && typeof(Attribute).IsAssignableFrom(clrBase));
             if (type is ClassSymbol classType)
                 BindClassMemberAttributes(classType);
             if (type is EnumSymbol { Declaration: { } enumSyntax } variantsOf)
@@ -109,7 +110,8 @@ public sealed partial class Binder
     /// Where the attributes go in C#. A field allows several: its attribute goes on the record's property if it applies to
     /// properties, otherwise its backing field, otherwise its constructor parameter.
     /// </param>
-    private ImmutableArray<BoundAttribute> BindAttributeList(ImmutableArray<AttributeSyntax> syntax, AttributeTargets targets, string what)
+    /// <param name="isAttributeClass">Whether they're on a class deriving from <see cref="Attribute"/>, the only type some can go on.</param>
+    private ImmutableArray<BoundAttribute> BindAttributeList(ImmutableArray<AttributeSyntax> syntax, AttributeTargets targets, string what, bool isAttributeClass = false)
     {
         var attributes = ImmutableArray.CreateBuilder<BoundAttribute>();
         foreach (var attribute in syntax)
@@ -146,6 +148,12 @@ public sealed partial class Binder
             {
                 _diagnostics.ReportAttributeTarget(attribute.Name.Span, bound.Type.Name,
                     written == AttributeTargets.ReturnValue ? "a return value" : what, usage.ValidOn);
+                continue;
+            }
+            // Their own usage says any class; that it has to be an attribute's is C#'s rule.
+            if (target == AttributeTargets.Class && !isAttributeClass && (type == typeof(AttributeUsageAttribute) || type == typeof(System.Diagnostics.ConditionalAttribute)))
+            {
+                _diagnostics.ReportNotAnAttributeClass(attribute.Name.Span, bound.Type.Name, what);
                 continue;
             }
             var csharpTarget = CSharpTarget(target.Value, targets);

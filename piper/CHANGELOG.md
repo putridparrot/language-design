@@ -23,6 +23,8 @@
 - Fixed: an attribute on a class's constructor parameter was dropped, so `class Shop([FromKeyedServices("fast")] cache: Cache)` was given
   no keyed service. So were those on its other constructors', an indexer's and a local function's parameters. As they weren't
   checked either, one that was misspelt, or can't go on a parameter, is now an error.
+- Fixed: `[AttributeUsage(…)]` or `[Conditional("…")]` on a type that isn't an attribute class was an internal compiler error. It says
+  now that the type has to derive from `System.Attribute`.
 
 ## 0.3.0
 
