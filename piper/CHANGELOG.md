@@ -9,6 +9,9 @@
   where it was `p.name`, which threw or gave a null when there was no person. A function passed by name takes a `Person?`
   too. The same goes for any .NET method that says its lambda may be given null for its own type parameter.
 - New: `RightJoin` by an optional column in a query.
+- New warning (PIP0427): a `LeftJoin` or `RightJoin` to values rather than rows, such as a `List<int>`. A missing one is 0,
+  as if it were found, and in a query can throw.
+- New warning (PIP0428): `DefaultIfEmpty()` on rows, which gives a null typed as a row. Use `LeftJoin`, or give the default.
 - Fixed: a mistake inside a lambda such as `people.Select(p => p.nmae)` is reported as what it is. It was "No overload of
   'Select' accepts arguments (List<Person>, Delegate)".
 

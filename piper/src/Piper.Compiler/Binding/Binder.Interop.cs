@@ -568,7 +568,46 @@ public sealed partial class Binder
         }).ToImmutableArray();
         var names = arguments.Any(a => a.Name is not null) ? arguments.Select(a => a.Name).ToImmutableArray() : [];
         CheckInterpolatedSql(chosen.Member, members, [.. arguments.Select(a => a.Bound ?? new BoundErrorExpression())], chosenPositions);
+        CheckMissingRows(chosen, arguments, chosenPositions, span);
         return new ResolvedClrCall(chosen, converted, names);
+    }
+
+    /// <summary>
+    /// Warns of the two ways a join has a row that isn't there and doesn't say so: <c>LeftJoin</c> to values, which have no null
+    /// to read as None, and LINQ's <c>DefaultIfEmpty()</c>, whose rows are typed as if none could be null.
+    /// </summary>
+    private void CheckMissingRows(ClrCandidate chosen, List<ClrArgument> arguments, int[]? positions, TextSpan span)
+    {
+        if (chosen.Member is not MethodInfo { IsGenericMethod: true } method)
+            return;
+        var parameters = method.GetParameters();
+        if (method is { Name: "DefaultIfEmpty", DeclaringType.Namespace: "System.Linq" } && parameters.Length == 1 &&
+            chosen.TypeArguments is [var row] && ClrTypes.IsNullableAtBoundary(row))
+        {
+            _diagnostics.ReportNullIfEmpty(span, row);
+        }
+        for (int i = 0; i < arguments.Count; i++)
+        {
+            int position = positions?[i] ?? i;
+            if (position >= parameters.Length || MayBeNull(parameters[position], method) is not (not 0 and var nulls) ||
+                DelegateSignature(LambdaTarget(chosen.Parameters[position].Type)) is not { } signature)
+            {
+                continue;
+            }
+            var given = LambdaTarget(parameters[position].ParameterType).GetMethod("Invoke")!.GetParameters();
+            for (int p = 0; p < signature.Parameters.Length; p++)
+            {
+                var type = signature.Parameters[p];
+                var name = arguments[i].Lambda?.Parameters[p];
+                // An optional that's missing is None. One that isn't from a sequence, such as a state passed along, isn't missing.
+                if ((nulls & (1 << p)) != 0 && !ClrTypes.IsNullableAtBoundary(type) && !type.IsOption && type != TypeSymbol.Error && name?.Name.Text != "_" &&
+                    parameters.Any(s => s.ParameterType.IsGenericType && !s.ParameterType.IsSubclassOf(typeof(Delegate)) &&
+                        s.ParameterType.GetGenericArguments() is [var element] && element == given[p].ParameterType))
+                {
+                    _diagnostics.ReportMissingValue(name?.Span ?? arguments[i].Span, type);
+                }
+            }
+        }
     }
 
     /// <summary>

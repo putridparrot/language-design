@@ -1030,8 +1030,7 @@ Server-side HTML belongs with [UI](#ui) (htmx over plain endpoints), not Razor.
   `piper db migrate` writing reviewed SQL scripts from it; see [plugins](plugins.md#migrations-a-databases-shape-and-the-sql-that-changes-it)).
   So are ~~relationships between tables~~ (`foreign key`; see [its design](#relationships-between-tables-a-design)).
   So is ~~comparing an optional column with an optional variable in a query~~, or a list of them, and joining by one,
-  and so is ~~a `LeftJoin`'s other row typed as optional~~ (see [its design](#a-row-that-may-be-missing-a-design)). Still
-  to come: its two warnings.
+  and so is ~~a `LeftJoin`'s other row typed as optional~~ (see [its design](#a-row-that-may-be-missing-a-design)).
 - ~~**Background work**~~ in a `server`, done: `hosted Mailer;` (`AddHostedService`), and `worker` handlers whose
   parameters are services, run for the app's life or `every` period (apps/auction's clock is one), and in a `host` too.
 - **Composition and testing:** a `services` block including another (a library's), and replacing a registration in a
@@ -1600,9 +1599,10 @@ on all three. They cover a row's own columns, its optional ones, the whole row, 
 **What it doesn't cover:**
 
 - **A join to values rather than rows,** `LeftJoin(db.People.Select(p => p.id), …)`. A missing `int` is 0 in .NET, and can't be told from a
-  real 0. The mark means nothing for a value type, so it can't be optional. It'd be a warning, saying to join the rows.
+  real 0; in a query it can also throw (`Nullable object must have a value`). The mark means nothing for a value type, so it can't
+  be optional. It's a warning (PIP0427), saying to join the rows. Joining to optionals is fine, as a missing one is None.
 - **`DefaultIfEmpty()`,** the older way to write a left join, gives a sequence with a null in it. That's a mark inside a
-  result's type, which would need every element converted. It'd be a warning, saying to use `LeftJoin` or to give the
+  result's type, which would need every element converted. It's a warning (PIP0428), saying to use `LeftJoin` or to give the
   default. With value types it's fine, and isn't warned of.
 
 **It's a breaking change.** `p.name` in a `LeftJoin` stops compiling, as does a function passed by name that takes a
@@ -1616,7 +1616,8 @@ throws, or gives a null, once a row is missing.
 2. ~~`LeftJoin`'s and `RightJoin`'s row is optional~~, done, in memory and in queries, and `RightJoin` by an optional column.
    A function kept in a variable can't be passed for the lambda, as its type is a delegate given the row itself. A
    mistake inside any lambda whose result decides a call's type is now reported as itself, where it was "No overload".
-3. **The two warnings.**
+3. ~~The two warnings~~, done: PIP0427 and PIP0428. The first is only for a value from a sequence the method is given, as
+   the three marked methods that aren't joins are given a state, which isn't missing.
 
 **Left for later:** reading the mark inside a result's type, which would make `DefaultIfEmpty()` right rather than warned
 of; `match` on an optional in a query; and `ExecuteUpdate` setting an optional column from a row's own value.
