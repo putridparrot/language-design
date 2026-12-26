@@ -4,6 +4,9 @@
 
 - New: a class that dependency injection can't make, as it needs itself through the constructors of what it takes, is an error
   in a `server` or `host`: `Billing can't be made, as it needs itself: Billing → Orders → Billing`. It failed as it ran.
+- New: a `services` block is checked for that too, and for a singleton that takes a scoped service, whether or not a `server` or
+  `host` uses it. They're errors at the registration to change, rather than at the `server`. .NET runs a singleton keeping a scoped
+  service without a word, so a console program that did has a new error: make the scoped service a singleton, which is what it had.
 
 ## 0.2.0
 

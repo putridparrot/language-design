@@ -1014,7 +1014,8 @@ Server-side HTML belongs with [UI](#ui) (htmx over plain endpoints), not Razor.
 ### Services
 
 - **Checking the dependency graph at compile time,** done for a `server` and a `host`: a dependency nothing registers, a
-  singleton depending on a scoped service (a captive dependency), and a cycle. Still to come: for a `services` block alone.
+  singleton depending on a scoped service (a captive dependency), and a cycle. A `services` block alone is checked for the last two. Still to
+  come: what's missing where a program builds the provider itself (see [the design](#checking-a-services-block-a-design)).
 - **Several implementations of a service,** resolved as `IEnumerable<T>`, which the duplicate check now forbids; an
   explicit form (`many Handler => AuditHandler;`) keeps that check for mistakes.
 - **Keyed services** (`singleton Cache["fast"] => MemoryCache;`, injected with `[FromKeyedServices("fast")]`) and
@@ -1630,6 +1631,91 @@ of; `match` on an optional in a query; and `ExecuteUpdate` setting an optional c
    `i.assignee ?? "nobody"` is wanted more often.
 4. **A warning for a join to values,** rather than leaving 0 unsaid.
 5. **A warning for `DefaultIfEmpty()`** on rows, rather than leaving it until it can be made right.
+
+### Checking a `services` block: a design
+
+**Status:** agreed. What is done is marked in the order below.
+
+**The problem.** A `server` and a `host` are checked, as they compile, for a service nothing registers, a singleton that keeps a
+scoped service, and a service that needs itself. A `services` block used without either isn't, though it's the same words:
+
+```piper
+class Session() { }
+class Cache(session: Session) { }
+
+services AppServices {
+    scoped Session;
+    singleton Cache;                 // keeps the first scope's Session for every other
+}
+
+fn Main() {
+    let provider = AppServices(ServiceCollection()).BuildServiceProvider();
+    let cache = provider.GetRequiredService<Cache>();
+}
+```
+
+**What happens as it runs,** with .NET 10's container, for a provider built as above:
+
+| Mistake | `BuildServiceProvider()` | Asked for | With `ValidateOnBuild` and `ValidateScopes` |
+|---|---|---|---|
+| A class takes a service nothing registers | fine | throws | throws as it's built |
+| A service needs itself | fine | throws | throws as it's built |
+| A singleton takes a scoped service | fine | **works, with one instance shared by every scope** | throws as it's built |
+
+The last is the worst, as nothing ever says so. The first two show an important difference from a server: **services are made only
+when asked for,** so one that can't be made does no harm until then.
+
+**A block on its own can't be told what's missing.** It's often part of a whole: samples/webapp's is passed `builder.Services`, which
+has more in it, and a library's leaves services for the program to register. A cycle or a kept scoped service is different: if
+both ends are in the block, it's wrong wherever it's used. So there are two checks, in two places.
+
+**1. In the block: cycles, and singletons that keep a scoped service.** An error at the registration, whoever uses the block:
+
+> Cache is a singleton, but takes Session, which is scoped: it would keep the first scope's for every other.
+
+If a `server` uses the block, the mistake is reported here and not again at the server, which reports only what takes both to go
+wrong (a singleton of its own taking the block's scoped service). It's the better place to be told: at the line to change.
+
+**2. Where a provider is built: what's missing.** At `BuildServiceProvider()`, when the same function makes the
+`ServiceCollection()`, everything registered can be seen: the blocks it's passed to, the program's own functions, and .NET's `Add…`
+methods. Then:
+
+- **`provider.GetRequiredService<Reminder>()` in that function,** where `Reminder`, or something it needs, isn't registered, is an
+  error at the call. It can only throw.
+- **Another registered class that needs a missing service** is a warning at `BuildServiceProvider()`, as it only fails if it's asked
+  for somewhere else.
+- **In a `test`,** only the first. A test may well build part of a program's services, for the one it's testing.
+
+A function given its `IServiceCollection` isn't checked, as what's in it already can't be seen. As in a server, only the program's
+own classes, traits and records are looked for, and where a registration could be out of sight an error becomes a warning.
+
+**What it doesn't cover:**
+
+- **A factory's needs,** `singleton Cache = provider => Cache(provider.GetRequiredService<Session>())`, as in a server.
+- **`GetService<T>()`,** which gives a `T?`: None is an answer, not a mistake.
+- **A scoped service asked for from the provider itself** rather than a scope: `provider.GetRequiredService<Session>()`. .NET gives one
+  instance for the whole program unless it's told to validate scopes. A small console program may mean that.
+
+**How it fits.** Both use the code the `server` and `host` share (`plugins/Shared/ServiceChecks.cs`), called from the services
+plugin's `Analyze`. A server checks each block it uses by itself first, and leaves out what that finds, so a mistake is reported once, and where it's
+written.
+Neither needs a change to the compiler.
+
+**In order:**
+
+1. ~~In the block~~, done, with the server and host no longer repeating it.
+2. **Where a provider is built.**
+
+**Decided:**
+
+1. **An error in the block** for a cycle and a kept scoped service, though .NET lets the second run, as a `server`
+   does. A program that means it can make the scoped service a singleton, which is what it has.
+2. **Reported at the block, not the server using it.** It moves the message from where it was.
+3. **What's missing: an error only where it's asked for,** and a warning otherwise, rather than an error for both, as in a
+   `server`, where every handler is certain to ask.
+4. **Tests are checked only for what they ask for.**
+5. **A scoped service from the provider itself is left alone,** for now. A warning would be right for a program that
+   makes scopes, and noise for one that doesn't.
 
 ## Cloud and distributed
 
