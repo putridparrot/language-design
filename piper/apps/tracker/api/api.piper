@@ -77,13 +77,18 @@ endpoints Api: TrackerApi "/api" authorize idempotent {
 }
 
 async fn AddProject(db: TrackerDb, request: NewProject) => Task<Result<Project, _>> {
-    if await db.Projects.AnyAsync(p => p.code == request.code) {
-        return Err(IssueError.Invalid($"There's already a project {request.code}."));
-    }
     let project = Project(ProjectId(0), request.code, request.name.Trim());
     db.Projects.Add(project);
-    await db.SaveChangesAsync();
-    Ok(project)
+    match await db.TrySaveChangesAsync() {
+        Ok(_) => Ok(project),
+        Err(refusal) => {
+            db.Projects.Remove(project);                          // or the next save would try it again
+            match refusal {
+                ProjectsCodeTaken => Err(IssueError.Invalid($"There's already a project {request.code}.")),
+                other => throw InvalidOperationException($"The project wasn't saved: {other}"),
+            }
+        },
+    }
 }
 
 async fn SearchViews(db: TrackerDb, projectId: ProjectId, status: string?, text: string?) => Task<Result<List<IssueView>, _>> {

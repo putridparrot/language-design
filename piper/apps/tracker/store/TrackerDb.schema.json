@@ -22,7 +22,7 @@
           "stored": "string"
         }
       },
-      "indexes": [
+      "unique": [
         [
           "code"
         ]

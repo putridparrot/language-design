@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Piper.Messaging;
 
 database TrackerDb {
-    table Projects: Project key id index code;
+    table Projects: Project key id unique code;
     // A project with issues can't be removed; removing an issue removes its comments, which mean nothing without it.
     table Issues: Issue key id index projectId index (projectId, status)
         foreign key projectId references Projects;
@@ -33,13 +33,18 @@ async fn FindIssue(db: TrackerDb, id: IssueId) => Task<Issue?> =
     await db.Issues.FirstOrDefaultAsync(i => i.id == id);
 
 async fn AddIssue(db: TrackerDb, projectId: ProjectId, request: NewIssue, now: DateTime) => Task<Result<Issue, _>> {
-    if !await db.Projects.AnyAsync(p => p.id == projectId) {
-        return Err(IssueError.NoProject(projectId));
-    }
     let issue = Create(IssueId(0), projectId, request, now);      // 0: the database numbers it
     db.Issues.Add(issue);
-    await db.SaveChangesAsync();
-    Ok(issue)
+    match await db.TrySaveChangesAsync() {
+        Ok(_) => Ok(issue),
+        Err(refusal) => {
+            db.Issues.Remove(issue);                              // or the next save would try it again
+            match refusal {
+                IssuesProjectIdMissing => Err(IssueError.NoProject(projectId)),
+                other => throw InvalidOperationException($"The issue wasn't saved: {other}"),
+            }
+        },
+    }
 }
 
 /// Moves an issue through its workflow, and saves it, with the `IssueChanged` that tells of it in the same transaction
@@ -67,13 +72,18 @@ async fn Search(db: TrackerDb, projectId: ProjectId, status: WorkflowState?, tex
 }
 
 async fn AddComment(db: TrackerDb, issueId: IssueId, author: string, text: string, now: DateTime) => Task<Result<Comment, _>> {
-    if !await db.Issues.AnyAsync(i => i.id == issueId) {
-        return Err(IssueError.NoIssue(issueId));
-    }
     let comment = Comment(CommentId(0), issueId, author, text, now);
     db.Comments.Add(comment);
-    await db.SaveChangesAsync();
-    Ok(comment)
+    match await db.TrySaveChangesAsync() {
+        Ok(_) => Ok(comment),
+        Err(refusal) => {
+            db.Comments.Remove(comment);
+            match refusal {
+                CommentsIssueIdMissing => Err(IssueError.NoIssue(issueId)),
+                other => throw InvalidOperationException($"The comment wasn't saved: {other}"),
+            }
+        },
+    }
 }
 
 async fn CommentsOn(db: TrackerDb, issueId: IssueId) => Task<List<Comment>> =
