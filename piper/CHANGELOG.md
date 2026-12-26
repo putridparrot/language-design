@@ -6,6 +6,8 @@
   each one saved, and refuses a change or removal of a row that someone else has changed since it was read:
   `TrySaveChangesAsync` gives `IssuesChanged`, a 409, and `SaveChangesAsync` throws. It works the same on SQLite, PostgreSQL and SQL Server. It's in the recorded shape and
   migrations, and adding one to a table already there is a breaking change.
+- Fixed: when a `starting` hook fails, the host is stopping before `PiperHost.WhenStarted` throws. Code waiting on it could
+  find the host still running.
 
 ## 0.1.8
 
