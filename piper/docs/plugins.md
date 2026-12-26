@@ -1686,8 +1686,9 @@ database TrackerDb {
   leaves out issues with no owner. `LeftJoin` keeps them, and `GroupJoin` gives each row all of its matches. None never
   matches None in a join, as in SQL. In a `LeftJoin` the other row may be missing, so it's an optional:
   `db.Issues.LeftJoin(db.People, i => i.ownerId, p => Some(p.id), (i, p) => i.title + ": " + (p?.name ?? "nobody"))`, and
-  `p == None` is one with no owner. In a `RightJoin` it's the first row that may be. Join to rows, not to values: a missing
-  `int` is 0. A class can have a list
+  `p == None` is one with no owner. In a `RightJoin` it's the first row that may be. Join to rows, not to values such as
+  `db.People.Select(p => p.id)`: a value can't say that it's missing, so that's a warning (PIP0427), as is
+  `DefaultIfEmpty()` on rows (PIP0428), the older way to write a left join. A class can have a list
   of them, which the foreign key fills when a query asks: `public let issues: List<Issue> = [];` with
   `db.Projects.Include(p => p.issues)`. Without `Include` it's empty, as if there were none. A list no foreign key is
   declared for is a warning: EF Core makes a cascading one of its own, which migrations leave out. So is a list by a

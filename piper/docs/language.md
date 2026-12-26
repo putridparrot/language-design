@@ -1041,6 +1041,10 @@ points.Add(Point(1, 2));                   // and can hold Piper values
     `RightJoin` may not find: `issues.LeftJoin(people, i => i.ownerId, p => Some(p.id), (i, p) => p?.name ?? "nobody")`. A
     function passed by name takes a `Person?` for it, and one kept in a variable can't be passed there. A value type has no
     null, so a missing `int` is 0, as in C#.
+  - **A row that's missing and doesn't say so** is a warning. A `LeftJoin` to values, such as a `List<int>`, gives 0 where
+    nothing matches, and in a database's query can throw (PIP0427): join to the rows, or in memory to optionals
+    (`ids.Select(n => Some(n))`). LINQ's `DefaultIfEmpty()` on rows gives a null typed as one (PIP0428): use `LeftJoin`, or
+    say what to give, `people.DefaultIfEmpty(nobody)`. On values it gives 0, and isn't warned of.
 - **`extend` on .NET types:** a non-generic .NET type can be extended like a builtin, e.g. `extend StringBuilder { fn Line(s: string) { this.AppendLine(s); } }`, but not with a member name it already has.
 - **Generic and extension methods:** type arguments are inferred from the arguments, including lambdas, and extension methods from imported namespaces apply, so LINQ works: `numbers.Where(n => n > 2).Select(n => n * 10).ToList()`.
 - **Indexers and setters:** `list[0]`, `ages["Ada"] = 36`, `ages["Ada"] += 1` and `builder.Length = 0` use .NET indexers, arrays and property setters.

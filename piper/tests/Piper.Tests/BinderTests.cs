@@ -1891,6 +1891,8 @@ public class BinderTests
                 Show(ps.RightJoin(xs, p => Some(p.id), i => i.who, (p, i) => i.id.ToString() + (p?.name ?? "-")));
                 // A value has no null: .NET gives its default, as in C#.
                 Show(xs.LeftJoin([1, 5], i => i.id, n => n, (i, n) => n + 1));
+                Show(xs.LeftJoin([Some(1)], i => Some(i.id), n => n, (i, n) => n));
+                PrintLine(ps.Where(p => p.id > 5).Select(p => Some(p)).DefaultIfEmpty().Count(p => p == None));
                 Show(xs.LeftJoin(["ada"], i => i.id, n => 1, (i, n) => n ?? "none"));
                 PrintLine(Missing([1, 2], ps, p => p.id));
                 PrintLine(xs.AsQueryable().LeftJoin(ps, i => i.who, p => Some(p.id), (i, p) => p?.name ?? "-").Expression.ToString().Contains("(i, p) => IIF((p != null), p.name, \"-\")"));
@@ -1900,7 +1902,7 @@ public class BinderTests
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
         var run = Runner.Run(result.Files, references: result.References);
         Assert.Empty(run.Errors);
-        Assert.Equal("ada,-\nSome(ada),None\nFalse,True\nada,-\nada,-\nada,nobody\nada,later\n1,1\n1ada,2-\n2,1\nada,none\nFalse,True\nTrue\nTrue\n",
+        Assert.Equal("ada,-\nSome(ada),None\nFalse,True\nada,-\nada,-\nada,nobody\nada,later\n1,1\n1ada,2-\n2,1\nSome(1),None\n1\nada,none\nFalse,True\nTrue\nTrue\n",
             run.Output.Replace("\r\n", "\n"));
     }
 
@@ -1929,6 +1931,52 @@ public class BinderTests
         Assert.Equal(code, error.Code);
         Assert.Contains(message, error.Message);
     }
+
+    /// <summary>A join to values, which can't be None, and a null among rows typed as if there were none, are warned of.</summary>
+    [Theory]
+    [InlineData("xs.LeftJoin(ids, i => i.id, n => n, (i, n) => n + 1)", "PIP0427", "no 'int' to give this", "n")]
+    [InlineData("xs.AsQueryable().LeftJoin(ids, i => i.id, n => n, (i, n) => n)", "PIP0427", "or a query throws", "n")]
+    [InlineData("ids.RightJoin(xs, n => n, i => i.id, (n, i) => n)", "PIP0427", "Join to the rows", "n")]
+    [InlineData("xs.LeftJoin(ps.Select(p => (p.id, p.name)), i => i.id, t => t.id, (i, t) => t.id)", "PIP0427", "no '(id: int, name: string)'", "t")]
+    [InlineData("xs.LeftJoin(ps.Select(p => Key(p.id)), i => Key(i.id), k => k, (i, k) => k)", "PIP0427", "no 'Key'", "k")]
+    [InlineData("xs.LeftJoin(ids, i => i.id, n => n, Sum)", "PIP0427", "no 'int'", "Sum")]
+    [InlineData("ps.DefaultIfEmpty()", "PIP0428", "as if it were a 'P'", null)]
+    [InlineData("ps.AsQueryable().DefaultIfEmpty()", "PIP0428", "Use 'LeftJoin'", null)]
+    [InlineData("Enumerable.DefaultIfEmpty(ps)", "PIP0428", "'DefaultIfEmpty(…)'", null)]
+    [InlineData("xs.SelectMany(i => ps.Where(p => p.id == i.id).DefaultIfEmpty(), (i, p) => i.id)", "PIP0428", "'P'", null)]
+    public void A_missing_row_that_cannot_say_so_is_a_warning(string call, string code, string message, string? at)
+    {
+        var warning = Assert.Single(Missing(call));
+        Assert.Equal((code, DiagnosticSeverity.Warning), (warning.Code, warning.Severity));
+        Assert.Contains(message, warning.Message);
+        if (at is not null)
+            Assert.Equal(at, MissingProgram(call).Substring(warning.Span.Start, warning.Span.Length));
+    }
+
+    [Theory]
+    [InlineData("xs.LeftJoin(ps, i => i.id, p => p.id, (i, p) => p?.id ?? 0)")]
+    [InlineData("xs.LeftJoin(ids, i => i.id, n => n, (i, _) => i.id)")]
+    [InlineData("xs.LeftJoin(ids.Select(n => Some(n)), i => Some(i.id), n => n, (i, n) => n ?? 0)")]
+    [InlineData("xs.Join(ids, i => i.id, n => n, (i, n) => n)")]
+    [InlineData("xs.GroupJoin(ids, i => i.id, n => n, (i, ns) => ns.Count())")]
+    [InlineData("ids.DefaultIfEmpty()")]
+    [InlineData("ps.DefaultIfEmpty(P(0, \"nobody\"))")]
+    [InlineData("ps.Select(p => Some(p)).DefaultIfEmpty()")]
+    public void A_join_that_can_say_a_row_is_missing_is_not_warned_of(string call) => Assert.Empty(Missing(call));
+
+    private static ImmutableArray<Diagnostic> Missing(string call) => [.. Compilation.Compile(MissingProgram(call)).Diagnostics];
+
+    private static string MissingProgram(string call) => Joined + $$"""
+        newtype Key = int;
+        fn Sum(i: I, n: int) => int = i.id + n;
+        fn Main() {
+            let ps = [P(1, "ada")];
+            let xs = [I(1, Some(1)), I(2, None)];
+            let ids = [1, 5];
+            PrintLine(Name(xs[0], None) + Plain(xs[0], ps[0]) + Missing(ids, ps, p => p.id) + Sum(xs[0], 1).ToString());
+            PrintLine({{call}}.Count());
+        }
+        """;
 
     /// <summary>
     /// `??` and `?.` in an expression tree are one condition, without the temporaries they have elsewhere, and a chain of them

@@ -618,6 +618,13 @@ public sealed class DiagnosticBag : IEnumerable<Diagnostic>
     public void ReportMayBeMissing(TextSpan span, TypeSymbol function) =>
         Error("PIP0274", span, $"A '{function}' can't be passed here, as what it's given may be missing. Write a lambda instead, whose parameter for that is optional.");
 
+    public void ReportMissingValue(TextSpan span, TypeSymbol type) =>
+        Warning("PIP0427", span, $"Where nothing matches there's no '{type}' to give this, and it has no null to say so: it's the default, such as 0, as if that were found, or a query throws. " +
+            "Join to the rows the values come from: the lambda is given an optional row, so 'row?.id' is optional too.");
+
+    public void ReportNullIfEmpty(TextSpan span, TypeSymbol type) =>
+        Warning("PIP0428", span, $"With nothing in it, this gives a null as if it were a '{type}'. Use 'LeftJoin', which gives its lambda an optional row, or say what to give: 'DefaultIfEmpty(…)'.");
+
     public void ReportNoApplicableOverload(TextSpan span, string member, IEnumerable<TypeSymbol> arguments) =>
         Error("PIP0274", span, $"No overload of '{member}' accepts arguments ({string.Join(", ", arguments)}).");
 
