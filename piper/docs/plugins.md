@@ -656,8 +656,26 @@ A program calls them as `AppServices(builder.Services)` and `Api(app)`.
   has a `mut` field, or holds a `List` or another value that isn't safe to share, is a warning, here and in a
   `server` or `host`, unless the field is private and only used inside a `lock` (see [shared
   state](language.md#threads-and-locks)): `ListLog is a singleton, one instance used by every request and worker at
-  once, but its 'lines' holds a List<string>, which two of them could change at once.` A scoped or transient service
+  once, but its 'lines' holds a List<string>, which two of them could change at once.` An `IEnumerable` DI gives is as
+  shareable as what's in it. A scoped or transient service
   isn't shared, and isn't reported, nor is a class marked `[Shareable]`, safe by means the compiler can't see.
+- **Several implementations** of one service each say `many`, after their lifetime. What uses them takes an
+  `IEnumerable`, which .NET gives every one, in the order they're registered:
+
+  ```piper
+  services AppServices {
+      singleton many Handler => AuditHandler;
+      singleton many Handler => MailHandler;
+      singleton Bus;                              // class Bus(handlers: IEnumerable<Handler>)
+  }
+  ```
+
+  Each can have its own lifetime, and they can come from several blocks, and a `server`'s or `host`'s own clauses. A
+  service registered twice without `many` is an error, as the later would replace the earlier, and so is one
+  registered both with it and without. So is a class or handler taking a plain `Handler`, or `GetRequiredService<Handler>()`: .NET
+  would give the last registered, so what a program does would depend on the order of its lines (`Handler is registered with
+  'many', so there can be several: take an IEnumerable<Handler>`). The checks below follow an `IEnumerable<Handler>` to every
+  handler; when none is registered it's empty, which isn't reported.
 - **What's wrong wherever it's used** is an error at the registration to change: a singleton whose class takes a scoped
   service of the same block (`Cache is a singleton, but takes Session, which is scoped: it would keep the first scope's for every
   other`), which .NET allows without a word unless it's asked to validate, and a class that needs itself, through the
@@ -1132,7 +1150,8 @@ async fn Main() => Task = await TrackerServer(Load(), SystemClock()).RunAsync();
   workers with the app.
 - **`hosted Mailer;`:** a .NET hosted service, a class implementing `IHostedService` (such as a `BackgroundService`),
   started and stopped with the app: `AddHostedService`.
-- **Checks:** a clause given twice that can only be given once (`urls`, `health`…), an endpoints block mapped twice, a
+- **Checks:** a clause given twice that can only be given once (`urls`, `health`…), a service its own clauses register
+  twice (unless each says `many`; one that replaces what a `services` block registers is fine), an endpoints block mapped twice, a
   server mapping no endpoints, and an unknown clause are errors. A server mapping endpoints that use policy words
   without a `policies` clause is a warning, as they'd be answered without the middleware they need.
 - **What it needs, checked against what it registers.** Once the program is type-checked, the server is checked for
@@ -1144,8 +1163,10 @@ async fn Main() => Task = await TrackerServer(Load(), SystemClock()).RunAsync();
     registers, or a singleton taking a scoped service: a captive dependency, where one request's instance (a database
     context) would be kept for every other;
   - a class DI makes that needs itself, through the constructors of what it takes: `Billing can't be made, as it needs
-    itself: Billing → Orders → Billing`. A service made by a factory (`= provider => …`) isn't followed. This and a captive
-    dependency are reported in a `services` block when it registers all that's involved;
+    itself: Billing → Orders → Billing`. What takes an `IEnumerable<Handler>` needs what
+    every handler does. A service made by a factory (`= provider => …`) isn't followed. This and a captive dependency are
+    reported in a `services` block when it registers all that's involved;
+  - a handler or a class taking one of a service's several implementations (`many`) as if it were the only one;
   - endpoints using `authorize` in a server that adds no authentication scheme (`AddCookie`, `AddJwtBearer`,
     `AddScheme<…>`), which ASP.NET Core would only refuse at the first such request.
 
@@ -1406,7 +1427,7 @@ async fn Main(args: string[]) => Task = await WorkerNode(await StartNode(), Opti
   warning). So a program moves
   between the two by changing the word and adding or removing the web's clauses. Both call Piper.Hosting, which comes
   with each plugin.
-- **Checks:** a clause given twice that can only be given once, an unknown clause and a handler parameter without a
+- **Checks:** a clause given twice that can only be given once, a service its own clauses register twice, an unknown clause and a handler parameter without a
   type are errors. As a server's are, its workers' and stopping hooks' services are checked against what it
   registers: one nothing registers, a class DI makes needing one or needing itself, and a singleton taking a scoped service are errors
   (warnings where a registration could be out of sight).

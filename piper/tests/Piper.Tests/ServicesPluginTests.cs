@@ -144,6 +144,98 @@ public class ServicesPluginTests
             AssertPluginError(text, at!, message);
     }
 
+    private const string Handlers = Types + """
+
+        trait Handler { fn Name() => string; }
+        class Audit(): Handler { fn Name() => string = "audit"; }
+        class Mail(clock: Clock): Handler { fn Name() => string = $"mail at {clock.Now()}"; }
+        class Bus(handlers: System.Collections.Generic.IEnumerable<Handler>) {
+            fn Names() => string = string.Join(", ", System.Linq.Enumerable.Select(handlers, h => h.Name()));
+        }
+
+        """;
+
+    /// <summary>With `many`, a service has several implementations, from any number of blocks, taken as an IEnumerable in order.</summary>
+    [Fact]
+    public void A_service_can_have_many_implementations()
+    {
+        var result = Compile("using Microsoft.Extensions.DependencyInjection;\n" + Handlers + """
+            class Other(): Handler { fn Name() => string = "other"; }
+            services Basics { singleton Clock = FixedClock("noon"); singleton many Handler => Audit; singleton Bus; }
+            services More { transient many Handler => Mail; scoped many Handler = Other(); }
+            services None { singleton Bus; }
+            fn Main() {
+                using let provider = More(Basics(ServiceCollection())).BuildServiceProvider();
+                using let scope = provider.CreateScope();
+                PrintLine(string.Join(", ", System.Linq.Enumerable.Select(scope.ServiceProvider.GetServices<Handler>(), h => h.Name())));
+                using let basic = Basics(ServiceCollection()).BuildServiceProvider();
+                PrintLine(basic.GetRequiredService<Bus>().Names());
+                using let none = None(ServiceCollection()).BuildServiceProvider();
+                PrintLine($"[{none.GetRequiredService<Bus>().Names()}]");
+            }
+            """);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        // Nor is Bus, a singleton, warned about for the IEnumerable it's given.
+        Assert.Empty(result.Diagnostics);
+        var run = Runner.Run(result.Files, references: result.References);
+        Assert.Empty(run.Errors);
+        Assert.Equal(["audit, mail at noon, other", "audit", "[]"], run.Output.Trim().ReplaceLineEndings("\n").Split('\n'));
+    }
+
+    /// <summary>The checks follow an IEnumerable to every implementation, and one taken as if it were the only one is an error.</summary>
+    [Theory]
+    [InlineData("singleton many Handler => Audit; transient many Handler => Mail; singleton Bus;", null, null)]
+    [InlineData("scoped many Handler => Kept; singleton Wrong = Wrong(Audit()); scoped Session; scoped Bus;", null, null)]
+    [InlineData("singleton many Handler => Audit; singleton Wrong;", "singleton Wrong", "Wrong takes a Handler. Handler is registered with 'many', so there can be several: take an IEnumerable<Handler>.")]
+    [InlineData("singleton many Handler => Audit; scoped many Handler => Kept; singleton Bus;", "singleton Bus", "Bus is a singleton, but takes every Handler, and Kept is scoped: it would keep the first scope's for every other. Make Bus scoped, or Kept a singleton.")]
+    [InlineData("scoped many Handler = Audit(); singleton Bus;", "singleton Bus", "takes every Handler, and one of them is scoped: it would keep the first scope's for every other. Make Bus scoped, or that one a singleton.")]
+    [InlineData("scoped Session; singleton many Handler => Audit; singleton many Handler => Kept;", "singleton many Handler => Kept", "Kept is a singleton, but takes Session, which is scoped: it would keep the first scope's for every other. Make Kept scoped, or Session a singleton.")]
+    [InlineData("singleton Bus; singleton many Handler => Audit; singleton many Handler => Loop;", "singleton Bus", "Bus can't be made, as it needs itself: Bus → Handler (Loop) → Bus.")]
+    [InlineData("singleton many Handler => Audit; singleton many Handler => All;", "singleton many Handler => All", "Handler can't be made, as it needs itself: Handler (All) → Handler (All).")]
+    [InlineData("singleton many Handler => Audit; singleton Handler => Kept;", "Handler => Kept", "'Handler' is registered both with 'many' and without: write it in each, or in none.")]
+    [InlineData("singleton Handler => Audit; scoped Handler => Kept;", "Handler => Kept", "'Handler' is already registered (as singleton); a later registration would replace it. To have several, write 'many' in each: 'scoped many Handler'.")]
+    [InlineData("singleton many;", null, null)]
+    [InlineData("singleton many = many(); singleton many Handler => Audit;", null, null)]
+    public void Many_implementations_are_checked(string registrations, string? at, string? message)
+    {
+        var text = Handlers + $$"""
+            class Session() { }
+            class Kept(session: Session): Handler { fn Name() => string = "kept"; }
+            class Loop(bus: Bus): Handler { fn Name() => string = "loop"; }
+            class All(handlers: System.Collections.Generic.IEnumerable<Handler>): Handler { fn Name() => string = "all"; }
+            class Wrong(handler: Handler) { }
+            class many() { }
+            services Registrations { {{registrations}} }
+            fn Main() {}
+            """;
+        if (message is null)
+            Assert.Empty(Compile(text).Diagnostics);
+        else
+            AssertPluginError(text, at!, message);
+    }
+
+    /// <summary>What .NET gives a singleton isn't changed, but what's in it must be safe to share too; and one it's given otherwise may be changed.</summary>
+    [Theory]
+    [InlineData("singleton Board; singleton Bus2; singleton many Counter;", new[] { "Board is a singleton", "Counter is a singleton" })]
+    [InlineData("singleton Bus; singleton Outer2;", new string[0])]
+    [InlineData("singleton Listed = Listed(System.Collections.Generic.List<string>());", new[] { "its 'names' holds a IEnumerable<string>" })]
+    public void An_injected_enumerable_is_as_shareable_as_whats_in_it(string registrations, string[] messages)
+    {
+        var result = Compile(Handlers + $$"""
+            class Counter() { mut count = 0; fn Add() { count += 1; } }
+            class Board(counters: System.Collections.Generic.IEnumerable<Counter>) { }
+            class Bus2(handlers: System.Collections.Generic.IEnumerable<Handler>) { }
+            class Outer2(bus: Bus) { }
+            class Listed(names: System.Collections.Generic.IEnumerable<string>) { }
+            services Registrations { {{registrations}} }
+            fn Main() {}
+            """);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        Assert.Equal(messages.Length, result.Diagnostics.Length);
+        foreach (var (message, diagnostic) in messages.Zip(result.Diagnostics.OrderBy(d => d.Span.Start)))
+            Assert.Contains(message, diagnostic.Message);
+    }
+
     private const string Providers = Types + """
 
         class Store() { }
@@ -155,6 +247,9 @@ public class ServicesPluginTests
         class Keyed([FromKeyedServices("early")] clock: Clock) { fn Text() => string = clock.Now(); }
         class Outer(services: IServiceCollection) { fn Add() { services.AddSingleton<Store>(); } }
         services Lacking { singleton Report; singleton Top; singleton Left; }
+        class Every(clocks: System.Collections.Generic.IEnumerable<Clock>) { }
+        class Late(store: Store): Clock { fn Now() => string = "late"; }
+        services Several { singleton many Clock = FixedClock("noon"); singleton many Clock => Late; singleton Every; }
         services Clocks { singleton Clock = FixedClock("noon"); singleton Store; }
         fn Use(provider: IServiceProvider) { }
         fn Extra(services: IServiceCollection) { services.AddSingleton<Clock>(FixedClock("noon")); }
@@ -172,6 +267,8 @@ public class ServicesPluginTests
     [InlineData("let s = ServiceCollection(); s.AddTransient<Report>(); let _ = s.BuildServiceProvider().GetRequiredService<Report>();", "Report>();", "Report can't be made, so asking for it throws: Report → Clock, which nothing registers.")]
     [InlineData("let s = ServiceCollection(); s.AddTransient<Top>().AddTransient<Left>(); let p = s.BuildServiceProvider(); let get = () => p.GetRequiredService<Top>(); let _ = get();", "Top>();", "Top → Left → Store, which nothing registers.")]
     [InlineData("let s = ServiceCollection(); s.AddSingleton<Uses<int>>(); s.AddSingleton<Repo<string>>(); let _ = s.BuildServiceProvider().GetRequiredService<Uses<int>>();", "Uses<int>>();", "Uses<int> can't be made, so asking for it throws: Uses<int> → Repo<int>, which nothing registers.")]
+    [InlineData("let p = Several(ServiceCollection()).BuildServiceProvider(); let _ = p.GetRequiredService<Every>();", "Every>()", "Every can't be made, so asking for it throws: Every → Clock (Late) → Store, which nothing registers.")]
+    [InlineData("let p = Several(ServiceCollection()).AddSingleton<Store>().BuildServiceProvider(); let _ = p.GetRequiredService<Clock>();", "Clock>()", "Clock is registered with 'many', so there can be several: ask for them all, with GetServices<Clock>().")]
     public void A_service_that_cant_be_made_is_an_error_where_its_asked_for(string body, string at, string message)
     {
         foreach (var test in new[] { false, true })
@@ -196,6 +293,10 @@ public class ServicesPluginTests
         Assert.Equal(["Left can't be made by this provider, and throws if it's asked for: Left → Store, which nothing registers. (services)",
             "Report can't be made by this provider, and throws if it's asked for: Report → Clock, which nothing registers. (services)"], warnings.Select(d => d.Message));
         Assert.Empty(CompileProvider(Body, test: true).Diagnostics);
+        Assert.Equal(["Clock can't be made by this provider, and throws if it's asked for: Clock (Late) → Store, which nothing registers. (services)"],
+            CompileProvider("Use(Several(ServiceCollection()).BuildServiceProvider());").Diagnostics.Select(d => d.Message));
+        Assert.Contains("Clock can't be made, so asking for it throws: Clock (Late) → Store",
+            Assert.Single(CompileProvider("let _ = Several(ServiceCollection()).BuildServiceProvider().GetServices<Clock>();").Diagnostics).Message);
         // One asked for is an error, and not a warning too.
         Assert.Equal(["PIP0503", "PIP0505"], CompileProvider(Body + " let _ = p.GetRequiredService<Top>();").Diagnostics.Select(d => d.Code).Order());
     }
@@ -206,6 +307,7 @@ public class ServicesPluginTests
     [InlineData("let s = ServiceCollection(); s.AddSingleton<Uses<int>>(); s.AddSingleton<Repo<int>>(); let _ = s.BuildServiceProvider().GetRequiredService<Uses<int>>();")]
     [InlineData("let s = ServiceCollection(); s.AddSingleton<Greeting>(); let _ = s.BuildServiceProvider().GetRequiredService<Greeting>();")]
     [InlineData("let p = Clocks(ServiceCollection()).BuildServiceProvider(); PrintLine(p.GetService<Report>() is None);")]
+    [InlineData("let p = Several(ServiceCollection()).AddSingleton<Store>().BuildServiceProvider(); let _ = p.GetRequiredService<Every>(); let _ = p.GetServices<Clock>(); let _ = p.GetServices<Report>();")]
     [InlineData("let made = (s: IServiceCollection) => s.BuildServiceProvider().GetRequiredService<Report>(); let _ = made(Clocks(ServiceCollection()));")]
     public void A_provider_that_can_make_what_its_asked_for_reports_nothing(string body) => Assert.Empty(CompileProvider(body).Diagnostics);
 

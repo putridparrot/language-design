@@ -73,7 +73,7 @@ public sealed partial class WebPlugin
     ///         | hostClause ;
     /// hostClause (shared with `host`, see HostClauses)
     ///         = "logging" "off" ";" | "services" IDENT [ arguments ] ";" | "config" [ IDENT ":" ] IDENT ";"
-    ///         | ( "singleton" | "scoped" | "transient" ) type [ "=>" type | "=" expression ] ";" | "configure" block
+    ///         | ( "singleton" | "scoped" | "transient" ) [ "many" ] type [ "=>" type | "=" expression ] ";" | "configure" block
     ///         | "hosted" type ";" | "worker" [ "every" duration ] handler | "starting" handler | "drain" duration ";"
     ///         | "stopping" handler | "shutdown" duration ";" ;
     /// </summary>
