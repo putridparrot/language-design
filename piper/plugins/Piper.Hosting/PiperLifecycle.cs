@@ -80,8 +80,9 @@ public sealed class PiperLifecycle : IHostedLifecycleService
             StartingFailure = e;
             Console.Error.WriteLine($"A 'starting' hook failed, so it's stopping: {e}");
             Environment.ExitCode = 1;
-            _started.TrySetResult(false);
+            // Stopping before anyone waiting is told it failed, so none sees it failed and still running.
             _lifetime.StopApplication();
+            _started.TrySetResult(false);
         }
     }
 
