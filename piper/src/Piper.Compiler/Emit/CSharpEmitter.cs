@@ -629,7 +629,7 @@ public sealed partial class CSharpEmitter
         // empty one. So does one whose base constructor sets the required members it inherits, to say it does too.
         var parameters = @class.Parameters.IsEmpty && @class.BaseArguments.IsEmpty && @class.Constructors.IsEmpty && !@class.SetsRequiredMembers
             ? ""
-            : $"({string.Join(", ", @class.Parameters.Select(p => $"{TypeName(p.Type)} {Escape(p.Name)}{DefaultValue(p.Default)}"))})";
+            : $"({string.Join(", ", @class.Parameters.Select(p => $"{InlineAttributes(p)}{TypeName(p.Type)} {Escape(p.Name)}{DefaultValue(p.Default)}"))})";
         _names = new NameAllocator(@class.Parameters.Select(p => p.Name));
 
         var bases = new List<string>();
@@ -786,7 +786,7 @@ public sealed partial class CSharpEmitter
         _thisName = "this";
         EmitAttributes(indexer);
         _names = NewNameAllocator(indexer.Getter);
-        var parameters = string.Join(", ", indexer.Parameters.Select(p => $"{TypeName(p.Type)} {Escape(_names.Get(p))}"));
+        var parameters = string.Join(", ", indexer.Parameters.Select(p => $"{InlineAttributes(p)}{TypeName(p.Type)} {Escape(_names.Get(p))}"));
         var header = $"{AccessorModifiers(indexer.Getter)}{TypeName(indexer.Type)} this[{parameters}]";
         EmitAccessors(header, indexer.Getter, indexer.Setter);
     }
@@ -848,7 +848,7 @@ public sealed partial class CSharpEmitter
         _names = NewNameAllocator(method);
         _thisName = "this";
         var access = method.IsPrivate ? "private " : method.IsProtected ? "protected " : "public ";
-        var parameters = string.Join(", ", method.Parameters.Select(p => $"{(p.IsParams ? "params " : "")}{TypeName(p.Type)} {Escape(_names.Get(p))}{DefaultValue(p.Default)}"));
+        var parameters = string.Join(", ", method.Parameters.Select(p => $"{InlineAttributes(p)}{(p.IsParams ? "params " : "")}{TypeName(p.Type)} {Escape(_names.Get(p))}{DefaultValue(p.Default)}"));
         EmitDocumentation(method, method.Parameters);
         EmitAttributes(method);
         if (@class.SetsRequiredMembers)

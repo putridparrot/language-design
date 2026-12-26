@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: an attribute on a class's constructor parameter was dropped, so `class Shop([FromKeyedServices("fast")] cache: Cache)` was given
+  no keyed service. So were those on its other constructors', an indexer's and a local function's parameters. As they weren't
+  checked either, one that was misspelt, or can't go on a parameter, is now an error.
+
 ## 0.3.0
 
 - **Breaking:** a `services` block is checked for a singleton that takes a scoped service, whether or not a `server` or `host` uses

@@ -2115,6 +2115,7 @@ public sealed partial class Binder
         info.Symbol.Namespace = file.Namespace;
         BindContracts([], [info]);
         (_scope, _file, _diagnostics.CurrentSource) = (scope, file, file.Source);
+        BindFunctionAttributes(info.Symbol, declaration);
 
         Record(declaration.Name, info.Symbol, declaration: true);
         if (!declaration.Name.IsMissing && !_scope.TryDeclare(info.Symbol))

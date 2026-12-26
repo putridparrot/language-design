@@ -1019,7 +1019,8 @@ Server-side HTML belongs with [UI](#ui) (htmx over plain endpoints), not Razor.
 - **Several implementations of a service,** resolved as `IEnumerable<T>`, which the duplicate check now forbids; an
   explicit form (`many Handler => AuditHandler;`) keeps that check for mistakes.
 - **Keyed services** (`singleton Cache["fast"] => MemoryCache;`, injected with `[FromKeyedServices("fast")]`) and
-  **open generics** (`scoped Repository<> => SqlRepository<>;`).
+  **open generics** (`scoped Repository<> => SqlRepository<>;`). These and several implementations have
+  [a design](#more-ways-to-register-a-service-a-design).
 - **Configuration and options:** typed configuration is done (the `config` plugin), and a `server` registers one with
   `config Smtp;` (as `IOptions<Smtp>` too), and so does a `host`, for programs without a web server. Still to come:
   reloading it when appsettings.json changes.
@@ -1719,6 +1720,104 @@ Neither needs a change to the compiler.
 4. **Tests are checked only for what they ask for.**
 5. **A scoped service from the provider itself is left alone,** for now. A warning would be right for a program that
    makes scopes, and noise for one that doesn't.
+
+### More ways to register a service: a design
+
+**Status:** agreed. What is done is marked in the order below.
+
+**The problem.** A `services` block, `server` or `host` registers one implementation of one type at a time. .NET's container does three
+more things that programs commonly use, and none can be said here: several implementations of one service, services told apart by a
+key, and one registration for a generic type whatever its arguments. A program can register the first two by hand, but then Piper's
+checks don't understand them.
+
+**What happened,** registering them by hand, with .NET 10's container:
+
+| Tried | Result |
+|---|---|
+| `Handler` registered twice, a class takes `IEnumerable<Handler>` | it gets both, in the order registered |
+| the same, and a class takes a plain `Handler` | it gets **the last one registered,** without a word |
+| a handler that needs, in turn, what takes them all | "A circular dependency was detected" as it runs; **not reported** by Piper |
+| a singleton takes `IEnumerable<Handler>`, and a handler is scoped | it keeps the first scope's; **not reported** by Piper |
+| any singleton taking an `IEnumerable<Handler>` | a **false warning** that two threads could change it at once |
+| `class Shop([FromKeyedServices("fast")] cache: Cache)`, with the right key | **throws:** Piper drops the attribute, which it keeps on a record |
+| a mistyped key | throws as it runs; not reported |
+| `typeof(Repository<>)`, which .NET needs to register an open generic | a compile error: Piper has no such type |
+
+**1. Several implementations: `many`.**
+
+```piper
+services AppServices {
+    singleton many Handler => AuditHandler;
+    singleton many Handler => MailHandler;
+    singleton Bus;                              // class Bus(handlers: IEnumerable<Handler>)
+}
+```
+
+- **The word keeps today's check.** Registering a service twice without it is still an error, as it's usually a mistake. One service
+  registered both with and without `many` is an error too.
+- **A class taking a plain `Handler` is an error:** `Handler has several implementations, so take an IEnumerable<Handler>`. .NET would give
+  the last registered, so moving a line would change what the program does.
+- **They can come from several blocks,** so each part of a program can add its own.
+- **The checks follow it.** What takes an `IEnumerable<Handler>` needs everything each handler needs: for what's missing, for a singleton
+  keeping a scoped service, and for a cycle. Taking one when no `many Handler` is registered isn't reported, as having none is an answer.
+- **The false warning goes:** what .NET injects is never changed, so it's what's in it that has to be safe to share.
+
+**2. Keyed services.**
+
+```piper
+services AppServices {
+    singleton Cache["fast"] => MemoryCache;
+    singleton Cache["big"] => DiskCache;
+    singleton Shop;                             // class Shop([FromKeyedServices("fast")] cache: Cache)
+}
+```
+
+- **Taken as in .NET,** with its own attribute on a class's or a handler's parameter, or `provider.GetRequiredKeyedService<Cache>("fast")`.
+- **A key is a constant `string`,** written out or a `const`, so it can be checked: `No Cache is registered as "fats"; there are "big" and
+  "fast"`. The same key twice for a service is an error.
+- **A keyed service isn't a plain one.** Taking a `Cache` with no key, when all have keys, is an error that lists them.
+- A worker's or hook's parameters are found by Piper.Hosting itself, which has to learn the attribute.
+
+**3. Open generics.**
+
+```piper
+services AppServices {
+    scoped Repository<> => SqlRepository<>;     // any Repository<T> is a SqlRepository<T>
+}
+```
+
+- **`Repository<>` is C#'s,** with a comma for each further argument (`Map<,>`). It's a type only in `typeof(…)` and a registration.
+- **Checked as it compiles:** `SqlRepository<T>` has to be a `Repository<T>`, with the same parameters in the same order. .NET takes two
+  plain `Type`s, and finds out as it runs.
+- **The checks follow it.** A class taking a `Repository<Order>` has one, made as a `SqlRepository<Order>`, whose own needs are followed.
+
+All three are for a `server` and `host` too, which read registrations with the same code.
+
+**Found on the way.** A `server` or `host` that registers the same service twice in its own clauses says nothing, though a `services`
+block refuses. It should refuse too. One that registers what a block it uses already does is replacing it, and stays allowed.
+
+**What it doesn't cover:** `TryAdd…`, a service wrapped by another of the same type (a decorator), and `many` or an open generic with a
+key.
+
+**In order:**
+
+1. ~~An attribute on a class's parameter reaches .NET~~, done: a bug whatever else is done, and keyed services need it. So do those
+   on its other constructors', an indexer's and a local function's parameters. Each was dropped without being checked.
+2. **`many`,** the checks following `IEnumerable<…>`, and a service registered twice in a `server` or `host`.
+3. **Keyed services.**
+4. **`typeof(Repository<>)`** in the compiler, then open generics.
+
+**Decided:**
+
+1. **`many` after the lifetime,** a line for each: `singleton many Handler => AuditHandler;`. A list,
+   `singleton Handler => [AuditHandler, MailHandler];`, is shorter but keeps them all in one block, with one lifetime.
+2. **A plain `Handler` is an error when there are `many`,** though .NET gives the last, as what a program does shouldn't
+   depend on the order it's written in.
+3. **.NET's attribute to take a keyed service,** rather than new syntax. It's what C# programmers know, and ASP.NET
+   Core reads it on an endpoint's handler already.
+4. **Only constant `string` keys.** .NET takes any object, but a key that isn't constant can't be checked.
+5. **The same service twice in a `server` or `host` is an error,** as in a block. It could break a program that has
+   one, where the first line does nothing today.
 
 ## Cloud and distributed
 

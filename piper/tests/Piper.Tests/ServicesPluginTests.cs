@@ -152,6 +152,7 @@ public class ServicesPluginTests
         class Repo<T>() { }
         class Uses<T>(repo: Repo<T>) { }
         class Greeting(text: string = "hello") { }
+        class Keyed([FromKeyedServices("early")] clock: Clock) { fn Text() => string = clock.Now(); }
         class Outer(services: IServiceCollection) { fn Add() { services.AddSingleton<Store>(); } }
         services Lacking { singleton Report; singleton Top; singleton Left; }
         services Clocks { singleton Clock = FixedClock("noon"); singleton Store; }
@@ -218,6 +219,23 @@ public class ServicesPluginTests
         var result = CompileProvider($"let s = ServiceCollection(); s.AddSingleton<Left>(); {hides} let p = s.BuildServiceProvider(); Use(p); let _ = p.GetRequiredService<Report>();");
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
         Assert.Contains("Nothing registers Report", Assert.Single(result.Diagnostics).Message);
+    }
+
+    /// <summary>.NET's attribute on what a class takes says which of several it's given: registered by hand, until a block can.</summary>
+    [Fact]
+    public void A_class_can_take_a_keyed_service()
+    {
+        var result = CompileProvider("""
+            let s = ServiceCollection();
+            s.AddKeyedSingleton<Clock>("late", FixedClock("midnight"));
+            s.AddKeyedSingleton<Clock>("early", FixedClock("dawn"));
+            s.AddSingleton<Keyed>();
+            PrintLine(s.BuildServiceProvider().GetRequiredService<Keyed>().Text());
+            """);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        var run = Runner.Run(result.Files, references: result.References);
+        Assert.Empty(run.Errors);
+        Assert.Equal("dawn", run.Output.Trim());
     }
 
     [Fact]
