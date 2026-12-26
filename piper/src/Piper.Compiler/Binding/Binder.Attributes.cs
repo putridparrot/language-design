@@ -62,10 +62,16 @@ public sealed partial class Binder
     /// <summary>
     /// A class's field, property and indexer attributes. A public field or an automatic property is a C# property with a
     /// backing field, so an attribute goes on the property if it applies to properties, otherwise on the field
-    /// (<c>[field: …]</c>); a property with accessors has no field; a private or protected field is a C# field.
+    /// (<c>[field: …]</c>); a property with accessors has no field; a private or protected field is a C# field. Its
+    /// constructor's parameters are plain ones, whose attributes .NET reads there (<c>[FromKeyedServices("fast")]</c>).
     /// </summary>
     private void BindClassMemberAttributes(ClassSymbol @class)
     {
+        foreach (var syntax in @class.Declaration.Parameters.Where(p => !p.Attributes.IsEmpty))
+        {
+            if (@class.Parameters.FirstOrDefault(p => p.Name == syntax.Name.Text) is { } parameter)
+                parameter.Attributes = BindAttributeList(syntax.Attributes, AttributeTargets.Parameter, "a parameter");
+        }
         foreach (var syntax in @class.Declaration.Fields.Where(f => !f.Attributes.IsEmpty))
         {
             if (syntax.IsIndexer)

@@ -650,6 +650,40 @@ public class BinderTests
         Assert.Contains("[global::System.Diagnostics.CodeAnalysis.StringSyntaxAttribute(\"Regex\")] string p", result.CSharp);
     }
 
+    /// <summary>Wherever a parameter is, its attribute is there in C#, where .NET (dependency injection, say) looks for it.</summary>
+    [Fact]
+    public void A_parameters_attribute_is_emitted_wherever_the_parameter_is()
+    {
+        var result = Compilation.Compile("""
+            using System.ComponentModel;
+            using System.Linq;
+            class A([Description("primary")] a: int, [param: Description("named")] n: int = 1) {
+                public A([Description("second")] a: int, b: string) : this(a) {}
+                fn M([Description("method")] a: int) => int = a;
+                prop this[[Description("indexer")] a: int] => int = a;
+            }
+            trait T { fn R([Description("required")] a: int) => int; }
+            fn Top([Description("top")] a: int) => int = a;
+            fn Main() {
+                fn Local([Description("local")] a: int) => int = a;
+                let made = typeof(A).GetConstructors().SelectMany(c => c.GetParameters()).SelectMany(p => p.GetCustomAttributes(typeof(DescriptionAttribute), false));
+                PrintLine(made.Count() + Local(0) + Top(0));
+            }
+            """);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        foreach (var (text, parameter) in new[] { ("primary", "int a"), ("named", "int n"), ("second", "int a"), ("method", "int a"), ("indexer", "int a"), ("required", "int a"), ("top", "int a"), ("local", "int a") })
+            Assert.Contains($"[global::System.ComponentModel.DescriptionAttribute(\"{text}\")] {parameter}", result.CSharp);
+        var run = Runner.Run(result.Files);
+        Assert.Empty(run.Errors);
+        Assert.Equal("3", run.Output.Trim());
+    }
+
+    [Theory]
+    [InlineData("PIP0329", "class A([Nope] a: int) { }")]
+    [InlineData("PIP0329", "fn Main() { fn Local([Nope] a: int) => int = a; PrintLine(Local(1)); }")]
+    [InlineData("PIP0331", "class A([System.Serializable] a: int) { }")]
+    public void A_parameters_attribute_is_checked(string code, string program) => AssertSingleError(code, program);
+
     [Theory]
     [InlineData("fn Main() { let type = 1; }")]
     [InlineData("fn Main() { mut class = 1; }")]
