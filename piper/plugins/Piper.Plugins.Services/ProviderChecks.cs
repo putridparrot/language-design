@@ -56,21 +56,23 @@ internal static class ProviderChecks
         {
             if (!IsFrom(asked.Receiver ?? asked.Arguments.FirstOrDefault(), builds, values) || asked.SourceSpan is not { } span)
                 continue;
-            var service = asked.TypeArguments[0];
+            if (RegisteredAs(asked) is not { } service)
+                continue;
             // `GetServices<Handler>()` asks for them all, as an IEnumerable<Handler> is.
-            if (asked.Member.Name == "GetServices")
-                service = ClrTypeSymbol.For(typeof(IEnumerable<>)).Construct([service]);
+            if (asked.Member.Name is "GetServices" or "GetKeyedServices")
+                service = service with { Type = ClrTypeSymbol.For(typeof(IEnumerable<>)).Construct([service.Type]) };
             else if (registered.Many.Contains(service))
             {
-                Report(analysis, registered, file, span, $"{service.Name} is registered with 'many', so there can be several: ask for them all, with GetServices<{service.Name}>().");
+                Report(analysis, registered, file, span, $"{service.Text} is registered with 'many', so there can be several: ask for them all, with GetServices<{service.Text}>().");
                 continue;
             }
             if (MissingFor(service, registered) is not { } path)
                 continue;
             reported.UnionWith(path.Select(s => s.Made).OfType<Made>());
             Report(analysis, registered, file, span, path.Count == 1
-                ? $"Nothing registers {path[0].Service.Name}, so asking for it throws. Add 'singleton {path[0].Service.Name};' (or scoped, or transient) to a services block this uses."
-                : $"{path[0].Service.Name} can't be made, so asking for it throws: {string.Join(" → ", path.Select(s => s.Text))}, which nothing registers.");
+                ? OtherKeys(service, registered, key => $"GetRequiredKeyedService<{service.Type.Name}>({key})") ??
+                  $"Nothing registers {path[0].Service.Text}, so asking for it throws. Add 'singleton {path[0].Service.Text};' (or scoped, or transient) to a services block this uses."
+                : $"{path[0].Service.Text} can't be made, so asking for it throws: {string.Join(" → ", path.Select(s => s.Text))}, which nothing registers.{Keys(path[^1].Service, registered)}");
         }
 
         // Where a registration may be out of sight, that one is missing and that it's asked for are both guesses.
@@ -78,14 +80,17 @@ internal static class ProviderChecks
             return;
         // Only the class that takes what's missing, not each that needs it in turn.
         foreach (var (made, missing) in Lacking(registered).Where(l => !reported.Contains(l.Made)))
-            analysis.ReportWarning(file, at, $"{made.Service.Name} can't be made by this provider, and throws if it's asked for: {made.Text} → {missing.Name}, which nothing registers.");
+            analysis.ReportWarning(file, at, $"{made.Service.Text} can't be made by this provider, and throws if it's asked for: {made.Text} → {missing.Text}, which nothing registers.{Keys(missing, registered)}");
     }
+
+    private static string Keys(Service missing, Registrations registered) => OtherKeys(missing, registered) is { } keys ? " " + keys : "";
 
     private static bool IsBuild(BoundClrInvocationExpression call) =>
         call.Member is { Name: "BuildServiceProvider", DeclaringType.Name: "ServiceCollectionContainerBuilderExtensions" };
 
     private static bool IsAsk(BoundClrInvocationExpression call) =>
-        call.Member is { Name: "GetRequiredService" or "GetServices", DeclaringType.Name: "ServiceProviderServiceExtensions" } && call.TypeArguments.Length == 1;
+        call.Member is { Name: "GetRequiredService" or "GetServices", DeclaringType.Name: "ServiceProviderServiceExtensions" }
+            or { Name: "GetRequiredKeyedService" or "GetKeyedServices", DeclaringType.Name: "ServiceProviderKeyedServiceExtensions" } && call.TypeArguments.Length == 1;
 
     /// <summary>Whether a service collection starts as a new one: <c>AppServices(ServiceCollection())</c>, or a variable holding it.</summary>
     private static bool IsMadeHere(BoundExpression? collection, Dictionary<VariableSymbol, BoundExpression> values) => collection switch

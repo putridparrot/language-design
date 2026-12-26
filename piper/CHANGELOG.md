@@ -9,6 +9,10 @@
   the first did nothing. Remove it, or write `many` in each. Registering again what a block it uses registers still replaces it.
 - **Breaking:** the checks follow an `IEnumerable<Handler>` to every `Handler` registered, however it is: a singleton that would keep a
   scoped one, and one that needs what takes them all, are errors. `GetServices<Handler>()` is checked for what's missing.
+- A service can have a key: `singleton Cache["fast"] => MemoryCache;`, in a `services` block, a `server` or a `host`, taken with .NET's
+  `[FromKeyedServices("fast")]` on a class's or a handler's parameter. A key nothing is registered with is an error that lists those there are.
+- A lambda's parameters can have attributes, and so an endpoint's, a worker's or another handler's: `([FromHeader] page: int) => …`.
+- **Breaking:** taking a plain `Cache` when it's registered only with keys, by hand too, is an error, where it threw as the program ran.
 - Fixed: a singleton that DI gives an `IEnumerable` of services that are safe to share was warned about.
 - Fixed: an attribute on a class's constructor parameter was dropped, so `class Shop([FromKeyedServices("fast")] cache: Cache)` was given
   no keyed service. So were those on its other constructors', an indexer's and a local function's parameters. As they weren't

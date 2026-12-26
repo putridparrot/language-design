@@ -110,6 +110,9 @@ public sealed partial class Binder
                 _diagnostics.ReportNotInExpressionTree(span, what);
         }
 
+        foreach (var attribute in lambda.Parameters.SelectMany(p => p.Attributes))
+            Report(attribute.Span, "an attribute");
+
         foreach (var node in SyntaxWalker.DescendantsAndSelf(lambda.Body))
         {
             switch (node)
@@ -205,6 +208,7 @@ public sealed partial class Binder
             if (parameterTypes is not null && annotated is not null && annotated != type && annotated != TypeSymbol.Error)
                 _diagnostics.ReportLambdaParameterType(parameter.Span, parameter.Name.Text, type, annotated);
             parameters.Add(Declared(new VariableSymbol(parameter.Name.Text, type, isMutable: false, VariableKind.Parameter), parameter.Name));
+            parameters[^1].Attributes = BindAttributeList(parameter.Attributes, AttributeTargets.Parameter, "a parameter");
             if (mayBeMissing)
                 optional.Add(parameters[^1]);
         }

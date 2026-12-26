@@ -137,7 +137,7 @@ recordSpread    = "{" "..." expression { "," IDENT { "." IDENT | "[" expression 
 typeArguments   = "<" type { "," type } ">" ;               (* only where C#'s rule allows; see below *)
 tuple           = "(" [ IDENT ":" ] expression "," [ IDENT ":" ] expression { "," [ IDENT ":" ] expression } ")" ;
 lambda          = [ "async" ] ( IDENT | "(" [ lambdaParam { "," lambdaParam } [ "," ] ] ")" ) "=>" ( block | expression ) ;
-lambdaParam     = IDENT [ ":" type ] ;                        (* types may come from the expected function type *)
+lambdaParam     = attributes IDENT [ ":" type ] ;             (* types may come from the expected function type *)
 collection      = "[" [ element { "," element } [ "," ] ] "]" ;
 element         = "..." expression | expression [ ":" expression ] ;   (* ...xs spreads a sequence: [0, ...xs]; "a": 1 makes a dictionary *)
 if              = "if" expression block [ "else" ( block | if ) ] ;
@@ -2735,7 +2735,7 @@ Version 1.0 includes everything above, and also:
 
 - **Tooling:** debugging in VS Code (breakpoints and stepping in `.piper` files, through the C# extension's debugger), and signature help, inlay hints, semantic highlighting and quick fixes ("add missing match arms", "add the missing `using`", "change `..` to `...`") in the language server.
 - **Patterns:** list patterns (`[first, ...rest]`), property patterns (`Point { x: 0 }`, `{ Length: > 5 }`) and relational patterns (`< 0`).
-- **Attributes:** .NET attributes on declarations, fields and parameters, with `[Obsolete]` warnings for Piper declarations and .NET members.
+- **Attributes:** .NET attributes on declarations, fields and parameters (a lambda's too), with `[Obsolete]` warnings for Piper declarations and .NET members.
 - **Tests:** `test "name" { … }` blocks with `Assert` and `AssertEqual`, run by `piper test`.
 - **Operators:** `operator +` and the other arithmetic operators on records and enums, as C# operators.
 - **Preconditions and invariants:** `requires` clauses on functions, methods and records, checked at run time and, for constant arguments or what the code around a call knows, at compile time.

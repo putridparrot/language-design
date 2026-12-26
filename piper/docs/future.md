@@ -1017,8 +1017,8 @@ Server-side HTML belongs with [UI](#ui) (htmx over plain endpoints), not Razor.
   singleton depending on a scoped service (a captive dependency), and a cycle. A `services` block alone is checked for the last two, and a
   provider the program builds itself for the first (see [the design](#checking-a-services-block-a-design)).
 - **Several implementations of a service,** done: `singleton many Handler => AuditHandler;`, taken as an `IEnumerable<Handler>`.
-- **Keyed services** (`singleton Cache["fast"] => MemoryCache;`, injected with `[FromKeyedServices("fast")]`) and
-  **open generics** (`scoped Repository<> => SqlRepository<>;`), to come, as
+- **Keyed services,** done: `singleton Cache["fast"] => MemoryCache;`, taken with `[FromKeyedServices("fast")]`.
+- **Open generics** (`scoped Repository<> => SqlRepository<>;`), to come, as
   [designed](#more-ways-to-register-a-service-a-design).
 - **Configuration and options:** typed configuration is done (the `config` plugin), and a `server` registers one with
   `config Smtp;` (as `IOptions<Smtp>` too), and so does a `host`, for programs without a web server. Still to come:
@@ -1804,7 +1804,7 @@ key.
    on its other constructors', an indexer's and a local function's parameters. Each was dropped without being checked.
 2. ~~`many`~~, done, with the checks following `IEnumerable<…>`, and a service registered twice in a `server` or `host`. A program that
    builds its own provider is checked too: `GetRequiredService<Handler>()` is an error, and `GetServices<Handler>()` is what to ask for.
-3. **Keyed services.**
+3. ~~Keyed services~~, done. A lambda's parameters couldn't have attributes, which a handler's need, so now they can.
 4. **`typeof(Repository<>)`** in the compiler, then open generics.
 
 **Decided:**

@@ -489,7 +489,7 @@ internal static class HostClauses
             return null;
         }
         var start = p.Current.Span.Start;
-        var parameters = p.ParseLambdaParameters();
+        var parameters = p.ParseLambdaParameters(attributes: true);
         foreach (var parameter in parameters.Where(parameter => parameter.Type is null))
             p.Report(parameter.Span, $"Give '{parameter.Name.Text}' a type, such as ({parameter.Name.Text}: Db); it's the service it's given.");
         p.Expect(TokenKind.FatArrow);

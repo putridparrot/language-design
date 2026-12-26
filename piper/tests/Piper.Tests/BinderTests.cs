@@ -655,6 +655,7 @@ public class BinderTests
     public void A_parameters_attribute_is_emitted_wherever_the_parameter_is()
     {
         var result = Compilation.Compile("""
+            using System;
             using System.ComponentModel;
             using System.Linq;
             class A([Description("primary")] a: int, [param: Description("named")] n: int = 1) {
@@ -664,14 +665,17 @@ public class BinderTests
             }
             trait T { fn R([Description("required")] a: int) => int; }
             fn Top([Description("top")] a: int) => int = a;
+            fn Use(run: Func<int, int>) => int = run(1);
             fn Main() {
+                let typed = ([Description("lambda")] a: int, [Description("another")] b: int) => a + b;
+                let _ = typed(1, 2) + Use(([Description("inferred")] a) => a) + Use { ([Description("closure")] a) => a };
                 fn Local([Description("local")] a: int) => int = a;
                 let made = typeof(A).GetConstructors().SelectMany(c => c.GetParameters()).SelectMany(p => p.GetCustomAttributes(typeof(DescriptionAttribute), false));
                 PrintLine(made.Count() + Local(0) + Top(0));
             }
             """);
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
-        foreach (var (text, parameter) in new[] { ("primary", "int a"), ("named", "int n"), ("second", "int a"), ("method", "int a"), ("indexer", "int a"), ("required", "int a"), ("top", "int a"), ("local", "int a") })
+        foreach (var (text, parameter) in new[] { ("primary", "int a"), ("named", "int n"), ("second", "int a"), ("method", "int a"), ("indexer", "int a"), ("required", "int a"), ("top", "int a"), ("local", "int a"), ("lambda", "int a"), ("another", "int b"), ("inferred", "int a"), ("closure", "int a") })
             Assert.Contains($"[global::System.ComponentModel.DescriptionAttribute(\"{text}\")] {parameter}", result.CSharp);
         var run = Runner.Run(result.Files);
         Assert.Empty(run.Errors);
@@ -682,6 +686,9 @@ public class BinderTests
     [InlineData("PIP0329", "class A([Nope] a: int) { }")]
     [InlineData("PIP0329", "fn Main() { fn Local([Nope] a: int) => int = a; PrintLine(Local(1)); }")]
     [InlineData("PIP0331", "class A([System.Serializable] a: int) { }")]
+    [InlineData("PIP0329", "fn Main() { let f = ([Nope] a: int) => a; PrintLine(f(1)); }")]
+    [InlineData("PIP0331", "fn Main() { let f = ([System.Serializable] a: int) => a; PrintLine(f(1)); }")]
+    [InlineData("PIP0397", "using System; using System.Linq.Expressions; using System.ComponentModel; fn Main() { let f: Expression<Func<int, int>> = ([Description(\"x\")] a: int) => a; PrintLine(f); }")]
     public void A_parameters_attribute_is_checked(string code, string program) => AssertSingleError(code, program);
 
     [Theory]

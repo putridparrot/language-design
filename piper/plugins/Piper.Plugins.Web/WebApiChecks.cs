@@ -119,7 +119,8 @@ public sealed partial class WebPlugin
         }
         foreach (var (parameter, type) in parameters)
         {
-            if (call.Symbol.Parameters.Any(p => !IsCancellation(p.Type) && p.Name.Equals(parameter.Name.Text, StringComparison.OrdinalIgnoreCase)) || type.IsOption)
+            if (call.Symbol.Parameters.Any(p => !IsCancellation(p.Type) && p.Name.Equals(parameter.Name.Text, StringComparison.OrdinalIgnoreCase)) || type.IsOption ||
+                From(parameter) is "Services" or "KeyedServices")
                 continue;
             // A service, the user or the request is the server's own; a value or a body would have to come from the client.
             var message = $"This handler takes '{parameter.Name.Text}' ({type}), which {name} doesn't send: add it to the call, or make it optional.";

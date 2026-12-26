@@ -53,6 +53,7 @@ public sealed class ServicesPlugin : IPiperPlugin
             if (analysis.Program.Functions.FirstOrDefault(f => expansion.Result.Any(r => ReferenceEquals(r, f.Symbol.Declaration))) is { } function)
             {
                 SingletonChecks.Check(analysis, expansion, function);
+                ServiceChecks.CheckKeys(analysis, expansion, function);
                 ServiceChecks.CheckBlock(analysis, expansion, function);
             }
         }

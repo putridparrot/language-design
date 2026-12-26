@@ -142,6 +142,15 @@ public static class PiperHost
     }
 
     /// <summary>
+    /// What a handler's parameter is given: the service registered for its type, with the key its <c>[FromKeyedServices("fast")]</c>
+    /// says, if it has one.
+    /// </summary>
+    private static object Service(IServiceProvider services, ParameterInfo parameter) =>
+        parameter.GetCustomAttribute<FromKeyedServicesAttribute>() is { Key: { } key }
+            ? services.GetRequiredKeyedService(parameter.ParameterType, key)
+            : services.GetRequiredService(parameter.ParameterType);
+
+    /// <summary>
     /// Calls <paramref name="handler"/> with its parameters from a new scope's services (a CancellationToken is
     /// <paramref name="cancellation"/>), awaiting it if it returns a task; what it returned, or null.
     /// </summary>
@@ -150,7 +159,7 @@ public static class PiperHost
         await using var scope = services.CreateAsyncScope();
         var arguments = handler.Method.GetParameters()
             .Skip(handler.Target is not null && handler.Method.IsStatic ? 1 : 0)
-            .Select(p => p.ParameterType == typeof(CancellationToken) ? cancellation : scope.ServiceProvider.GetRequiredService(p.ParameterType))
+            .Select(p => p.ParameterType == typeof(CancellationToken) ? cancellation : Service(scope.ServiceProvider, p))
             .ToArray();
         object? result;
         try

@@ -271,7 +271,7 @@ public sealed partial class WebPlugin : IPiperPlugin
         // The handler's query values (`get Search "/search" (q: string?, page: int?, …)`) follow the route's, required
         // ones first, then optional ones, which default to None and are left out of the link.
         var query = handler.Parameters
-            .Where(p => p.Type is { } type && !taken.Contains(p.Name.Text) && IsQueryValue(type))
+            .Where(p => p.Type is { } type && !taken.Contains(p.Name.Text) && IsQueryValue(type) && From(p) is null)
             .OrderBy(p => p.Type is OptionalTypeSyntax)
             .ToList();
         if (query.Count > 0)
@@ -302,6 +302,15 @@ public sealed partial class WebPlugin : IPiperPlugin
         type is NamedTypeSyntax { Qualifier.IsEmpty: true, TypeArguments.IsEmpty: true, Name.Text: var name } && SimpleTypes.Contains(name);
 
     /// <summary>
+    /// Where ASP.NET Core's attribute says a parameter comes from: <c>KeyedServices</c>, of <c>[FromKeyedServices("fast")]</c>, or
+    /// <c>Header</c>; null without one, where its type says.
+    /// </summary>
+    private static string? From(LambdaParameterSyntax parameter) =>
+        parameter.Attributes.Select(a => a.Name.Parts[^1].Text).FirstOrDefault(name => name.StartsWith("From", StringComparison.Ordinal)) is { } name
+            ? (name.EndsWith("Attribute", StringComparison.Ordinal) ? name[..^"Attribute".Length] : name)["From".Length..]
+            : null;
+
+    /// <summary>
     /// A handler: <c>(id: int) => users.Find(id);</c>, <c>async (id: int) => { … }</c>. Its parameters need types, since
     /// ASP.NET Core takes it as a plain Delegate and reads them to bind the request. Null after a syntax error.
     /// </summary>
@@ -314,7 +323,7 @@ public sealed partial class WebPlugin : IPiperPlugin
             return null;
         }
         var start = p.Current.Span.Start;
-        var parameters = p.ParseLambdaParameters();
+        var parameters = p.ParseLambdaParameters(attributes: true);
         foreach (var parameter in parameters.Where(parameter => parameter.Type is null))
             p.Report(parameter.Span, $"Give '{parameter.Name.Text}' a type, such as ({parameter.Name.Text}: int); ASP.NET Core reads it to bind the request.");
         p.Expect(TokenKind.FatArrow);

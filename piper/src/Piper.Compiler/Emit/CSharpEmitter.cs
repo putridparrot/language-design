@@ -2083,11 +2083,11 @@ public sealed partial class CSharpEmitter
             if (lambda.OptionsMayBeLeftOut && parameter.Type.IsOption)
             {
                 var type = TypeName(parameter.Type);
-                parameters.Add($"{type}? {name}");
+                parameters.Add($"{InlineAttributes(parameter)}{type}? {name}");
                 unwrapped.Add($"{type} {Escape(_names.Declare(parameter))} = {name} ?? default;");
             }
             else
-                parameters.Add($"{TypeName(parameter.Type)} {name}");
+                parameters.Add($"{InlineAttributes(parameter)}{TypeName(parameter.Type)} {name}");
         }
         // Not on one made an expression tree, which C# won't let have attributes.
         bool isExpressionTree = lambda.Type is ClrTypeSymbol { Definition.Type: var definition } && definition == typeof(System.Linq.Expressions.Expression<>);

@@ -28,6 +28,7 @@ public sealed partial class WebPlugin
             if (FunctionOf(analysis, expansion) is not { } function)
                 continue;
             SingletonChecks.Check(analysis, expansion, function);
+            CheckKeys(analysis, expansion, function);
             var registered = RegisteredBy(analysis.Program, function);
 
             // Endpoints' handlers take services of the program's own (classes, traits) by type; a record is the request's body.
@@ -39,12 +40,12 @@ public sealed partial class WebPlugin
                 var data = (EndpointsData)mapped.Data!;
                 foreach (var (syntax, lambda) in Pair(data.Handlers, HandlerLambdas(map.Body, IsMapping)))
                 {
-                    foreach (var (parameter, type) in Parameters(syntax, lambda))
+                    foreach (var (parameter, service) in Services(syntax, lambda))
                     {
-                        if (registered.Many.Contains(type))
-                            Report(analysis, registered, mapped.File, parameter.Span, OneOfMany(type));
-                        else if (IsOwnService(type) && !registered.Services.ContainsKey(type))
-                            Report(analysis, registered, mapped.File, parameter.Span, Missing(server.Name, type, "this handler takes it"));
+                        if (registered.Many.Contains(service))
+                            Report(analysis, registered, mapped.File, parameter.Span, OneOfMany(service));
+                        else if ((IsOwnService(service.Type) || service.Key is not null && IsOwnType(service.Type)) && !registered.Has(service))
+                            Report(analysis, registered, mapped.File, parameter.Span, Missing(server.Name, service, registered, "this handler takes it"));
                     }
                 }
                 if (!data.Words.IsEmpty && data.Words.Any(w => w.Text == "authorize") && !registered.HasAuthenticationScheme)

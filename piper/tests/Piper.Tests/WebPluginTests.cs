@@ -945,6 +945,7 @@ public class WebPluginTests
     [InlineData("services App { singleton many Clock => SystemClock; } server S { services App; scoped Db; scoped Store; endpoints Api; }", "clock: Clock", "web", "Clock is registered with 'many', so there can be several: take an IEnumerable<Clock>.")]
     [InlineData("class Bus(clocks: System.Collections.Generic.IEnumerable<Clock>) {} services App { singleton Bus; } server S { services App; singleton Clock => SystemClock; scoped Db; scoped Store; configure { Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped<Clock, SystemClock>(builder.Services); } endpoints Api; }", "S {", "web", "Bus is a singleton, but takes every Clock, and SystemClock is scoped: it would keep the first request's")]
     [InlineData("services App { singleton Clock => SystemClock; scoped Db; scoped Store; } server S { services App; singleton Clock => SystemClock; endpoints Api; }", null, "web", "")]
+    [InlineData("services App { singleton Clock[\"a\"] => SystemClock; scoped Db; scoped Store; } server S { services App; endpoints Api; }", "clock: Clock", "web", "Clock is registered only with a key, \"a\": say which, with [FromKeyedServices(\"a\")].")]
     [InlineData("server S { singleton Clock => SystemClock; scoped Db; scoped Store; scoped Clock => SystemClock; endpoints Api; }", "Clock => SystemClock; e", "web", "'Clock' is already registered (as singleton)")]
     public void A_mistake_in_a_services_block_is_reported_once(string program, string? at, string plugin, string message, string? at2 = null, string? message2 = null)
     {
@@ -966,6 +967,51 @@ public class WebPluginTests
         Assert.Contains(message, error.Message);
         Assert.EndsWith($"({plugin})", error.Message);
         Assert.Equal(text.LastIndexOf(at, StringComparison.Ordinal), error.Span.Start);
+    }
+
+    /// <summary>ASP.NET Core and Piper.Hosting both give a handler the service with the key its attribute says.</summary>
+    [Fact]
+    public void A_handler_can_take_a_keyed_service()
+    {
+        var result = Compilation.Compile([new SourceText("""
+            using System.Threading.Tasks;
+            using Microsoft.AspNetCore.Mvc;
+            using Microsoft.Extensions.DependencyInjection;
+            using Piper.Web;
+            trait Cache { fn Name() => string; }
+            class Memory(): Cache { fn Name() => string = "memory"; }
+            class Disk(): Cache { fn Name() => string = "disk"; }
+            services Caches { singleton Cache["fast"] => Memory; }
+            endpoints Api {
+                get Both "/both" ([FromKeyedServices("fast")] fast: Cache, [FromKeyedServices("big")] big: Cache) => fast.Name() + big.Name();
+                get Sent "/sent" ([FromHeader(Name = "X-Page")] page: int, q: string?) => $"{page}{q ?? "none"}";
+            }
+            server Shop(seen: TaskCompletionSource<string>) {
+                logging off;
+                services Caches;
+                singleton Cache["big"] => Disk;
+                endpoints Api;
+                health "/h" { check "cache" ([FromKeyedServices("big")] cache: Cache) => cache.Name() == "disk"; }
+                worker ([FromKeyedServices("fast")] cache: Cache) => { seen.SetResult(cache.Name()); };
+            }
+            fn Main() {}
+            async test "each is given its own" {
+                let seen = TaskCompletionSource<string>();
+                using let shop = await TestClient.Start(() => Shop(seen));
+                AssertEqual("memorydisk", await shop.GetStringAsync(ApiRoutes.Both()));
+                AssertEqual("Healthy", await shop.GetStringAsync("/h"));
+                AssertEqual("memory", await seen.Task.WaitAsync(System.TimeSpan.FromSeconds(30)));
+                shop.DefaultRequestHeaders.Add("X-Page", "7");
+                AssertEqual("7none", await shop.GetStringAsync(ApiRoutes.Sent()));
+            }
+            """, "main.piper")],
+            new CompilationOptions(LineDirectives: true, IncludeTests: true) { Plugins = Web.Value.Plugins, References = Web.Value.References });
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        Assert.Empty(result.Diagnostics);
+        var run = Runner.RunTests(result.Files, references: result.References);
+        Assert.Empty(run.Errors);
+        Assert.True(run.Results.All(r => r.Passed), string.Join("\n", run.Results.Select(r => $"{r.Name}: {r.Failure}")));
+        Assert.Single(run.Results);
     }
 
     /// <summary>Endpoints, checks and workers take a service's many implementations, from a block and the server's own clauses, in order.</summary>

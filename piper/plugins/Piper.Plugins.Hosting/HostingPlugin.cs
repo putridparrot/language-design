@@ -59,6 +59,7 @@ public sealed class HostingPlugin : IPiperPlugin
             if (ServiceChecks.FunctionOf(analysis, expansion) is not { } function)
                 continue;
             SingletonChecks.Check(analysis, expansion, function);
+            ServiceChecks.CheckKeys(analysis, expansion, function);
             var hooks = ServiceChecks.HandlerLambdas(function.Body, call => ServiceChecks.IsHostCall(call, "OnStarting") || ServiceChecks.IsHostCall(call, "OnStopping"));
             var workers = ServiceChecks.HandlerLambdas(function.Body, call => ServiceChecks.IsHostCall(call, "Worker"));
             ServiceChecks.CheckServices(analysis, expansion.File, host.Name, ServiceChecks.RegisteredBy(analysis.Program, function),
@@ -80,7 +81,7 @@ public sealed class HostingPlugin : IPiperPlugin
     /// <summary>
     /// host   = "host" IDENT [ lambdaParameters ] "{" { clause } "}" ;
     /// clause = "logging" "off" ";" | "services" IDENT [ arguments ] ";" | "config" [ IDENT ":" ] IDENT ";"
-    ///        | ( "singleton" | "scoped" | "transient" ) [ "many" ] type [ "=>" type | "=" expression ] ";" | "configure" block
+    ///        | ( "singleton" | "scoped" | "transient" ) [ "many" ] type [ "[" expression "]" ] [ "=>" type | "=" expression ] ";" | "configure" block
     ///        | "hosted" type ";" | "worker" [ "every" duration ] handler | "starting" handler | "drain" duration ";"
     ///        | "stopping" handler | "shutdown" duration ";" ;
     /// </summary>
