@@ -12,11 +12,17 @@ namespace Piper.Data;
 /// </summary>
 public static class PiperModel
 {
-    /// <summary>From <c>OnConfiguring</c>: queries comparing Options translate (see <see cref="PiperQueries"/>).</summary>
+    /// <summary>
+    /// From <c>OnConfiguring</c>: queries comparing Options translate (see <see cref="PiperQueries"/>), and removing a row
+    /// others refer to is refused as it's saved (see <see cref="PiperStateManager"/>).
+    /// </summary>
+#pragma warning disable EF1001
     public static void Configuring(DbContextOptionsBuilder options) =>
         options.AddInterceptors(PiperQueries.Instance)
             .ReplaceService<Microsoft.EntityFrameworkCore.Query.IEvaluatableExpressionFilter, PiperEvaluatableFilter>()
-            .ReplaceService<Microsoft.EntityFrameworkCore.Migrations.IMigrationsModelDiffer, PiperModelDiffer>();
+            .ReplaceService<Microsoft.EntityFrameworkCore.Migrations.IMigrationsModelDiffer, PiperModelDiffer>()
+            .ReplaceService<Microsoft.EntityFrameworkCore.ChangeTracking.Internal.IStateManager, PiperStateManager>();
+#pragma warning restore EF1001
 
     /// <summary>
     /// From <c>ConfigureConventions</c>: the converters, for Options of the types EF Core stores, and for the Piper enums

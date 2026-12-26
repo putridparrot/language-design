@@ -5,6 +5,11 @@
 - New: `unique code`, or `unique (projectId, title)`, on a `database`'s table. The database refuses a second row with the
   same values, though any number can have None, on SQL Server too. It's in the recorded shape and migrations. Adding one
   to columns already there is a breaking change, and a migration stopped by duplicates gives a query that finds them.
+- New: `db.TrySaveChangesAsync()` (and `TrySaveChanges`) gives a refused save as an `Err` rather than throwing, of an enum
+  made from the `database`: `ProjectsCodeTaken`, `IssuesProjectIdMissing`, `ProjectsInUse(by)`, `RowGone(table)`. It's the
+  same on SQLite, PostgreSQL and SQL Server.
+- Changed: `Remove` no longer throws when rows EF Core is tracking still refer to the one removed: saving does. Tracked rows
+  that `on delete cascade` removes are marked as removed by the save, not by `Remove`.
 
 ## 0.1.7
 

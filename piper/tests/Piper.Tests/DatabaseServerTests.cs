@@ -437,6 +437,32 @@ public class DatabaseServerTests(DatabaseServers servers, ITestOutputHelper outp
         Assert.Equal("0001-baseline\nTrue\n1\n0002-items-unique\nTrue\n" + tried + tried, Run(result));
     }
 
+    /// <summary>Each kind of refusal is the same error as on SQLite, on SQL Server whatever language it answers in.</summary>
+    [Theory]
+    [InlineData("postgres", "")]
+    [InlineData("sqlserver", "")]
+    [InlineData("sqlserver", ";Current Language=German")]
+    public void A_refused_save_is_the_same_error_on_every_server(string provider, string options)
+    {
+        if (Server(provider) is not { } server)
+            return;
+        using var folder = new Folder();
+        var result = Compile(folder, $$"""
+            using System;
+            using System.Linq;
+            using System.Threading.Tasks;
+            using Microsoft.EntityFrameworkCore;
+
+            fn Open() => Tracker {
+                let db = Piper.Data.PiperDatabase.Factory<Tracker>("{{provider}}", "{{server}};Database={{Database()}}{{options}}")();
+                let _ = db.Database.EnsureCreated();
+                db
+            }
+
+            """ + DataPluginTests.Refusals);
+        Assert.Equal(DataPluginTests.Refused, Run(result));
+    }
+
     [Theory]
     [InlineData("postgres")]
     [InlineData("sqlserver")]

@@ -415,6 +415,181 @@ public class DataPluginTests
                      "remove the note: saved\nthen the book: saved\n0 pages\n", output);
     }
 
+    /// <summary>
+    /// Every kind of refusal, on a database <c>Open()</c> makes: DatabaseServerTests runs it on PostgreSQL and SQL Server,
+    /// which say what they refused in ways of their own, and it answers the same.
+    /// </summary>
+    internal const string Refusals = """
+        newtype ProjectId = int;
+        newtype IssueId = int;
+        record Project(id: ProjectId, code: string);
+        record Issue(id: IssueId, projectId: ProjectId, title: string, parentId: IssueId?, badge: int?);
+        record Comment(id: int, issueId: IssueId);
+        record Seat(row: int, number: int);
+        record Ticket(id: int, row: int, number: int);
+
+        database Tracker {
+            table Projects: Project key id unique code;
+            table Issues: Issue key id unique (projectId, title) unique badge
+                foreign key projectId references Projects on delete cascade
+                foreign key parentId references Issues;
+            table Comments: Comment key id foreign key issueId references Issues;
+            table Seats: Seat key (row, number);
+            table Tickets: Ticket foreign key (row, number) references Seats;
+        }
+
+        fn Explain(refusal: TrackerRefusal) => string = match refusal {
+            ProjectsIdTaken => "project id taken",
+            ProjectsCodeTaken => "code taken",
+            IssuesIdTaken => "issue id taken",
+            IssuesProjectIdTitleTaken => "title taken",
+            IssuesBadgeTaken => "badge taken",
+            IssuesProjectIdMissing => "no such project",
+            IssuesParentIdMissing => "no such parent",
+            IssuesInUse(by) => $"issue used by {by}",
+            CommentsIdTaken => "comment id taken",
+            CommentsIssueIdMissing => "no such issue",
+            SeatsRowNumberTaken => "seat taken",
+            SeatsInUse(by) => $"seat used by {by}",
+            TicketsKeyTaken => "ticket id taken",
+            TicketsRowNumberMissing => "no such seat",
+            RowGone(table) => $"gone from {table}",
+        };
+
+        async fn Try(what: string, change: Action<Tracker>) => Task {
+            using let db = Open();
+            change(db);
+            match await db.TrySaveChangesAsync() {
+                Ok(rows) => PrintLine($"{what}: {rows}"),
+                Err(refusal) => PrintLine($"{what}: {Explain(refusal)}"),
+            }
+        }
+
+        fn NewIssue(project: int, title: string, parent: IssueId? = null, badge: int? = null) => Issue =
+            Issue(IssueId(0), ProjectId(project), title, parent, badge);
+
+        async fn Main() => Task {
+            {
+                using let db = Open();
+                db.Projects.Add(Project(ProjectId(0), "WEB"));
+                let _ = await db.SaveChangesAsync();
+                db.Projects.Add(Project(ProjectId(0), "API"));
+                let _ = await db.SaveChangesAsync();
+                db.Issues.Add(NewIssue(1, "crash", null, Some(7)));
+                let _ = await db.SaveChangesAsync();
+                db.Comments.Add(Comment(0, IssueId(1)));
+                db.Seats.Add(Seat(1, 1));
+                db.Seats.Add(Seat(1, 2));
+                db.Tickets.Add(Ticket(0, 1, 1));
+                let _ = await db.SaveChangesAsync();
+            }
+            await Try("a taken code", db => { db.Projects.Add(Project(ProjectId(0), "WEB")); });
+            await Try("one of several", db => { for n in 1..6 { db.Projects.Add(Project(ProjectId(0), $"P{n}")); } db.Projects.Add(Project(ProjectId(0), "API")); });
+            await Try("a code naming another index", db => { db.Projects.Add(Project(ProjectId(0), "IX_Issues_projectId_title")); db.Projects.Add(Project(ProjectId(0), "IX_Issues_projectId_title")); });
+            await Try("a taken title", db => { db.Issues.Add(NewIssue(1, "crash")); });
+            await Try("a taken badge", db => { db.Issues.Add(NewIssue(2, "slow", null, Some(7))); });
+            await Try("no badge, twice", db => { db.Issues.Add(NewIssue(2, "slow")); db.Issues.Add(NewIssue(2, "late")); });
+            await Try("a taken seat", db => { db.Seats.Add(Seat(1, 1)); });
+            await Try("no project", db => { db.Issues.Add(NewIssue(99, "lost")); });
+            await Try("no project, one of several", db => { db.Issues.Add(NewIssue(1, "a")); db.Issues.Add(NewIssue(99, "b")); db.Issues.Add(NewIssue(1, "c")); });
+            await Try("no parent", db => { db.Issues.Add(NewIssue(1, "lost", Some(IssueId(99)))); });
+            await Try("no seat", db => { db.Tickets.Add(Ticket(0, 1, 9)); });
+            await Try("a seat in use", db => { db.Seats.Remove(Seat(1, 1)); });
+            await Try("an issue in use", db => { db.Issues.Remove(db.Issues.AsNoTracking().Single(i => i.id == IssueId(1))); });
+            await Try("an issue in use, its comment loaded", db => { let _ = db.Comments.ToList(); db.Issues.Remove(db.Issues.Single(i => i.id == IssueId(1))); });
+            await Try("a project whose issue is in use", db => { db.Projects.Remove(Project(ProjectId(1), "WEB")); });
+            await Try("that, all loaded", db => { let _ = db.Comments.ToList(); let _ = db.Issues.ToList(); db.Projects.Remove(db.Projects.Single(p => p.id == ProjectId(1))); });
+            await Try("a removal, and no project", db => { db.Seats.Remove(Seat(1, 2)); db.Issues.Add(NewIssue(99, "lost")); });
+            await Try("an issue in use, and a good comment", db => { db.Issues.Remove(db.Issues.AsNoTracking().Single(i => i.id == IssueId(1))); db.Comments.Add(Comment(0, db.Issues.AsNoTracking().First(i => i.id != IssueId(1)).id)); });
+            await Try("a change to nothing", db => { db.Projects.Update(Project(ProjectId(99), "GONE")); });
+            await Try("a removal of nothing", db => { db.Seats.Remove(Seat(9, 9)); });
+            {
+                using let db = Open();
+                using let transaction = await db.Database.BeginTransactionAsync();
+                db.Issues.Add(NewIssue(99, "lost"));
+                PrintLine($"in a transaction: {db.TrySaveChanges()}");
+                db.ChangeTracker.Clear();
+                db.Projects.Add(Project(ProjectId(0), "NEW"));
+                PrintLine($"then: {db.TrySaveChanges()}");
+                await transaction.CommitAsync();
+                PrintLine(db.Projects.Count());
+                db.Comments.Add(Comment(0, IssueId(1)));
+                try { let _ = await db.TrySaveChangesAsync(System.Threading.CancellationToken(true)); } catch (e: OperationCanceledException) { PrintLine("cancelled"); }
+            }
+        }
+        """;
+
+    internal const string Refused =
+        "a taken code: code taken\none of several: code taken\na code naming another index: code taken\na taken title: title taken\na taken badge: badge taken\n" +
+        "no badge, twice: 2\na taken seat: seat taken\nno project: no such project\nno project, one of several: no such project\nno parent: no such parent\n" +
+        "no seat: no such seat\na seat in use: seat used by Tickets\nan issue in use: issue used by Comments\nan issue in use, its comment loaded: issue used by Comments\n" +
+        "a project whose issue is in use: issue used by Comments\nthat, all loaded: issue used by Comments\na removal, and no project: no such project\n" +
+        "an issue in use, and a good comment: issue used by Comments\n" +
+        "a change to nothing: gone from Projects\na removal of nothing: gone from Seats\n" +
+        "in a transaction: Err(IssuesProjectIdMissing)\nthen: Ok(1)\n3\ncancelled\n";
+
+    [Fact]
+    public void A_refused_save_is_an_error_naming_what_refused_it()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"piper-refusals-{Guid.NewGuid():N}.db").Replace('\\', '/');
+        try
+        {
+            Assert.Equal(Refused, Run("""
+                using System;
+                using System.Linq;
+                using System.Threading.Tasks;
+                using Microsoft.EntityFrameworkCore;
+
+                fn Open() => Tracker {
+                    let db = Tracker(DbContextOptionsBuilder<Tracker>().UseSqlite("Data Source=$FILE;Pooling=False").Options);
+                    let _ = db.Database.EnsureCreated();
+                    db
+                }
+
+                """.Replace("$FILE", file) + Refusals));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    /// <summary>What the declaration doesn't say, such as a column of SQL's own or Piper's tables, still throws.</summary>
+    [Fact]
+    public void A_save_refused_by_something_undeclared_still_throws()
+    {
+        var output = Run("""
+            using System;
+            using System.Linq;
+            using Microsoft.EntityFrameworkCore;
+
+            record Item(id: int, code: string, shelf: int);
+            database Shop { table Items: Item key id unique code; outbox; }
+
+            fn Main() {
+                using let db = Shop(DbContextOptionsBuilder<Shop>().UseSqlite("Data Source=:memory:").Options);
+                db.Database.OpenConnection();
+                let _ = db.Database.EnsureCreated();
+                let _ = db.Database.ExecuteSqlRaw("CREATE UNIQUE INDEX Mine ON Items (shelf); CREATE TRIGGER Full BEFORE INSERT ON Items WHEN NEW.id > 5 BEGIN SELECT RAISE(ABORT, 'full'); END");
+                db.Items.Add(Item(1, "tea", 1));
+                PrintLine(db.TrySaveChanges());
+                for item in [Item(2, "jam", 1), Item(6, "oats", 2)] {
+                    db.ChangeTracker.Clear();
+                    db.Items.Add(item);
+                    try { PrintLine(db.TrySaveChanges()); } catch (e: DbUpdateException) { PrintLine(e.InnerException?.Message ?? ""); }
+                }
+            }
+            """);
+        Assert.Equal("Ok(1)\nSQLite Error 19: 'UNIQUE constraint failed: Items.shelf'.\nSQLite Error 19: 'full'.\n", output);
+    }
+
+    [Fact]
+    public void Two_refusals_of_one_name_are_an_error()
+    {
+        var error = Assert.Single(Compile("record Item(id: int, a: int, bC: int, aB: int, c: int);\ndatabase Shop { table Items: Item key id unique (a, bC) unique (aB, c); }\nfn Main() { }\n").Diagnostics);
+        Assert.StartsWith("'ShopRefusal.ItemsABCTaken' would be both table Items's unique (a, bC) and table Items's unique (aB, c): rename a table or a column.", error.Message);
+    }
+
     /// <summary>No two rows have the same values, but any number have None in one of the columns.</summary>
     [Fact]
     public void A_unique_column_refuses_a_second_row_with_its_value()

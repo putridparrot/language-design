@@ -209,6 +209,8 @@ public sealed class DataPlugin : IPiperPlugin
             model.Add(p.Template.Statement("Piper.Data.PiperProjections.Configure(model);"));
         holes.Add(("model", model));
         holes.Add(("migrations", Migrations(p, name)));
+        var error = $"{name.Text}Refusal";
+        var (refusals, arms) = Refusals.Of(p, error, tables);
 
         return p.Template.Declarations($$"""
             class $name(options: {{EF}}.DbContextOptions<$name>): {{EF}}.DbContext(options) {
@@ -227,6 +229,19 @@ public sealed class DataPlugin : IPiperPlugin
                     Piper.Data.PiperModel.Configuring(builder);
                 }
 
+                /// Saves as `SaveChanges` does, giving the number of rows written, or why the database refused.
+                fn TrySaveChanges() => Result<int, {{error}}> =
+                    Piper.Data.PiperRefusals.TrySave<{{error}}>(this, __Refused);
+
+                /// Saves as `SaveChangesAsync` does, giving the number of rows written, or why the database refused.
+                async fn TrySaveChangesAsync(cancellation: System.Threading.CancellationToken? = null) => System.Threading.Tasks.Task<Result<int, {{error}}>> =
+                    await Piper.Data.PiperRefusals.TrySaveAsync<{{error}}>(this, __Refused, cancellation ?? System.Threading.CancellationToken.None);
+
+                private static fn __Refused(reason: string, detail: string) => {{error}}? = match reason {
+                    {{arms}}
+                    _ => None,
+                };
+
                 /// The scripts `piper db migrate` wrote for this database, for each provider, in order.
                 prop Migrations => System.Collections.Generic.List<Piper.Data.PiperMigration> = [$migrations];
 
@@ -236,6 +251,14 @@ public sealed class DataPlugin : IPiperPlugin
 
                 /// Each migration for this database's provider, and whether it's applied.
                 fn MigrationStatus() => System.Collections.Generic.IReadOnlyList<Piper.Data.PiperMigrationStatus> = Piper.Data.PiperMigrations.Status(this, Migrations);
+            }
+
+            /// Why `{{name.Text}}` refused a save.
+            [Piper.Web.Status(409)]
+            enum {{error}} {
+                {{refusals}}
+                /// A row updated or removed that isn't there.
+                [Piper.Web.Status(404)] RowGone(table: string),
             }
             """, [.. holes]);
     }
