@@ -56,8 +56,8 @@ public sealed partial class WebPlugin
         var registered = (servers.Count > 0 ? servers : [.. analysis.Program.Functions])
             .Select(function => RegisteredBy(analysis.Program, function)).ToList();
         // A server that doesn't register it reads it from the body, whatever another does.
-        var types = registered.SelectMany(r => r.Services.Keys).Where(type => servers.Count == 0 || registered.All(r => r.Services.ContainsKey(type)));
-        return ([.. types], registered.Any(r => r.MayBeHidden));
+        var services = registered.SelectMany(r => r.Services.Keys).Where(s => s.Key is null && (servers.Count == 0 || registered.All(r => r.Services.ContainsKey(s))));
+        return ([.. services.Select(s => s.Type)], registered.Any(r => r.MayBeHidden));
     }
 
     private static void Endpoint(StringBuilder text, EndpointDoc endpoint, BoundLambdaExpression? lambda, HashSet<TypeSymbol> services)
@@ -83,6 +83,12 @@ public sealed partial class WebPlugin
             var value = $"`{parameter.Name.Text}: {type}`";
             if (routeValues.Contains(parameter.Name.Text))
                 yield return $"{value} in the route";
+            else if (From(parameter) is { } from)
+            {
+                // Said by ASP.NET Core's attribute; a service's says it isn't the caller's to send.
+                if (from switch { "Query" => "in the query", "Header" => "in a header", "Form" => "in a form", "Body" => "as the JSON body", _ => null } is { } where)
+                    yield return $"{value} {where}{(type.IsOption ? ", optional" : "")}";
+            }
             else if (type.IsOption || IsQueryValue(parameter.Type!))
                 yield return $"{value} in the query{(type.IsOption ? ", optional" : "")}";
             else if (!services.Contains(type) && (type.OriginalDefinition is RecordSymbol || type.OriginalDefinition is EnumSymbol && !type.IsResult))

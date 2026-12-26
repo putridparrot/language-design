@@ -323,7 +323,105 @@ public class ServicesPluginTests
         Assert.Contains("Nothing registers Report", Assert.Single(result.Diagnostics).Message);
     }
 
-    /// <summary>.NET's attribute on what a class takes says which of several it's given: registered by hand, until a block can.</summary>
+    private const string Caches = "using System;\nusing System.Collections.Generic;\nusing Microsoft.Extensions.DependencyInjection;\n" + Types + """
+
+        trait Cache { fn Name() => string; }
+        class MemoryCache(): Cache { fn Name() => string = "memory"; }
+        class DiskCache(path: string): Cache { fn Name() => string = $"disk at {path}"; }
+        class Session() { }
+        class SessionCache(session: Session): Cache { fn Name() => string = "session"; }
+        class LoopCache(shop: Shop): Cache { fn Name() => string = "loop"; }
+        class Shop([FromKeyedServices("fast")] cache: Cache) { fn Name() => string = cache.Name(); }
+        class Plain(cache: Cache) { }
+        class All([FromKeyedServices("fast")] caches: IEnumerable<Cache>) { }
+        class Counter() { mut count = 0; fn Add() { count += 1; } }
+        const Big: string = "big";
+
+        """;
+
+    /// <summary>A service has a key in brackets, told apart from others of its type, and from one with none.</summary>
+    [Fact]
+    public void A_service_can_have_a_key()
+    {
+        var result = Compile(Caches + """
+            services App {
+                singleton Cache["fast"] => MemoryCache;
+                singleton Cache[Big] = DiskCache("d");
+                scoped Cache["made"] = provider => DiskCache(provider.GetRequiredKeyedService<Cache>("fast").Name());
+                singleton MemoryCache["itself"];
+                singleton Cache = DiskCache("plain");
+                singleton Shop;
+            }
+            fn Main() {
+                using let provider = App(ServiceCollection()).BuildServiceProvider();
+                using let scope = provider.CreateScope();
+                PrintLine(provider.GetRequiredService<Shop>().Name());
+                PrintLine(provider.GetRequiredKeyedService<Cache>("big").Name());
+                PrintLine(scope.ServiceProvider.GetRequiredKeyedService<Cache>("made").Name());
+                PrintLine(provider.GetRequiredKeyedService<MemoryCache>("itself").Name());
+                PrintLine(provider.GetRequiredService<Cache>().Name());
+            }
+            """);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        Assert.Empty(result.Diagnostics);
+        var run = Runner.Run(result.Files, references: result.References);
+        Assert.Empty(run.Errors);
+        Assert.Equal(["memory", "disk at d", "disk at memory", "memory", "disk at plain"], run.Output.Trim().ReplaceLineEndings("\n").Split('\n'));
+    }
+
+    [Theory]
+    [InlineData("singleton Cache[\"fast\"] => MemoryCache; singleton Cache[Big] = DiskCache(\"d\"); singleton Shop; singleton All;", null, null)]
+    [InlineData("scoped Cache[\"big\"] = DiskCache(\"d\"); singleton Cache[\"fast\"] => MemoryCache; singleton Shop;", null, null)]
+    [InlineData("singleton Cache[\"fast\"] => MemoryCache; scoped Cache[\"fast\"] = DiskCache(\"d\");", "scoped Cache", "'Cache[\"fast\"]' is already registered; a later registration would replace it.")]
+    [InlineData("singleton Cache[Big] => MemoryCache; scoped Cache[\"big\"] = DiskCache(\"d\");", "scoped Cache", "'Cache[\"big\"]' is already registered")]
+    [InlineData("singleton Cache[5] => MemoryCache;", "5] => M", "A service's key is a constant string, written out or a 'const'")]
+    [InlineData("singleton Cache[Guid.NewGuid().ToString()] => MemoryCache;", "Guid.New", "A service's key is a constant string")]
+    [InlineData("singleton many Cache[\"fast\"] => MemoryCache;", "Cache[\"fast\"] =>", "A service registered with 'many' can't have a key")]
+    [InlineData("scoped Session; scoped Cache[\"fast\"] => SessionCache; singleton Shop;", "singleton Shop", "Shop is a singleton, but takes Cache[\"fast\"], which is scoped: it would keep the first scope's for every other. Make Shop scoped, or Cache[\"fast\"] a singleton.")]
+    [InlineData("scoped Session; scoped Cache[\"fast\"] => SessionCache; singleton All;", "singleton All", "All is a singleton, but takes every Cache[\"fast\"], and SessionCache is scoped")]
+    [InlineData("scoped Session; singleton Cache[\"slow\"] = DiskCache(\"d\"); singleton Cache[\"fast\"] => SessionCache;", "singleton Cache[\"fast\"]", "SessionCache is a singleton, but takes Session, which is scoped")]
+    [InlineData("singleton Cache[\"fast\"] => LoopCache; singleton Shop;", "singleton Cache[\"fast\"]", "Cache[\"fast\"] can't be made, as it needs itself: Cache[\"fast\"] (LoopCache) → Shop → Cache[\"fast\"] (LoopCache).")]
+    [InlineData("singleton Cache[\"slow\"] => LoopCache; singleton Shop;", null, null)]
+    public void Keyed_services_are_checked(string registrations, string? at, string? message)
+    {
+        var text = Caches + $"services Registrations {{ {registrations} }}\nfn Main() {{}}";
+        if (message is null)
+        {
+            Assert.Empty(Compile(text).Diagnostics);
+            return;
+        }
+        var error = Assert.Single(Compile(text).Diagnostics);
+        Assert.Equal("PIP0503", error.Code);
+        Assert.Contains(message, error.Message);
+        Assert.Equal(text.LastIndexOf(at!, StringComparison.Ordinal), error.Span.Start);
+    }
+
+    [Fact]
+    public void A_keyed_singleton_that_isnt_shareable_is_warned_about() =>
+        Assert.Contains("Counter is a singleton, one instance", Assert.Single(Compile(Caches + "services Registrations { singleton Counter[\"a\"]; }\nfn Main() {}").Diagnostics).Message);
+
+    /// <summary>A provider is asked with the right key, or none where there's none, as what a class takes is.</summary>
+    [Theory]
+    [InlineData("let _ = provider.GetRequiredKeyedService<Cache>(\"fats\");", "No Cache is registered as \"fats\"; there are \"big\" and \"slow\".")]
+    [InlineData("let _ = provider.GetRequiredService<Cache>();", "Cache is registered only with a key, \"big\" or \"slow\": say which, with GetRequiredKeyedService<Cache>(\"big\").")]
+    [InlineData("let _ = provider.GetRequiredService<Shop>();", "Shop can't be made, so asking for it throws: Shop → Cache[\"fast\"], which nothing registers. No Cache is registered as \"fast\"; there are \"big\" and \"slow\".")]
+    [InlineData("let _ = provider.GetRequiredKeyedService<Clock>(\"noon\");", "No Clock is registered as \"noon\"; there is one with no key.")]
+    [InlineData("let _ = provider.GetRequiredKeyedService<Cache>(\"big\"); let _ = provider.GetKeyedServices<Cache>(\"none\");", null)]
+    [InlineData("let key = Console.ReadLine() ?? \"\"; let _ = provider.GetRequiredKeyedService<Cache>(key);", null)]
+    public void A_provider_is_asked_with_a_key_it_has(string body, string? message)
+    {
+        var result = Compile(Caches + $$"""
+            services Registrations { singleton Cache["slow"] => MemoryCache; singleton Cache[Big] => MemoryCache; singleton Clock = FixedClock("noon"); transient Shop; }
+            fn Main() { let provider = Registrations(ServiceCollection()).BuildServiceProvider(); {{body}} }
+            """);
+        var errors = result.Diagnostics.Where(d => d.Code == "PIP0503").ToList();
+        if (message is null)
+            Assert.Empty(errors);
+        else
+            Assert.Contains(message, Assert.Single(errors).Message);
+    }
+
+    /// <summary>.NET's attribute on what a class takes says which of several it's given, registered by hand too.</summary>
     [Fact]
     public void A_class_can_take_a_keyed_service()
     {

@@ -287,6 +287,7 @@ public class HostingPluginTests
         class Billing(orders: Orders) { }
         class LoggingClock(clock: Clock) : Clock { fn Now() => string = "at " + clock.Now(); }
         class FixedClock2() : Clock { fn Now() => string = "noon"; }
+        class Keyed([Microsoft.Extensions.DependencyInjection.FromKeyedServices("a")] clock: Clock) { }
         class Dated(store: Store) : Clock { fn Now() => string = "dated"; }
         class Timed(session: Session) : Clock { fn Now() => string = "timed"; }
         class Bus(clocks: System.Collections.Generic.IEnumerable<Clock>) { }
@@ -319,6 +320,12 @@ public class HostingPluginTests
     [InlineData("host H { singleton Clock => FixedClock2; singleton Store; singleton Clock => Dated; }", "Clock => Dated", "'Clock' is already registered (as singleton); a later registration would replace it.")]
     [InlineData("host H { singleton Clock => FixedClock2; singleton many Clock => FixedClock2; }", "Clock => FixedClock2", "'Clock' is registered both with 'many' and without")]
     [InlineData("host H { scoped Session; singleton Bus; configure { Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped<Clock, Timed>(builder.Services); } }", "H {", "Bus is a singleton, but takes every Clock, and Timed is scoped: it would keep the first request's")]
+    [InlineData("host H { singleton Clock[\"a\"] => FixedClock2; singleton Keyed; worker ([Microsoft.Extensions.DependencyInjection.FromKeyedServices(\"a\")] clock: Clock, keyed: Keyed) => {}; }", null, null)]
+    [InlineData("host H { singleton Clock[\"a\"] => FixedClock2; worker ([Microsoft.Extensions.DependencyInjection.FromKeyedServices(\"b\")] clock: Clock) => {}; }", "clock:", "No Clock is registered as \"b\"; there is \"a\".")]
+    [InlineData("host H { singleton Clock[\"a\"] => FixedClock2; worker (clock: Clock) => {}; }", "clock:", "Clock is registered only with a key, \"a\": say which, with [FromKeyedServices(\"a\")].")]
+    [InlineData("host H { singleton Clock[\"b\"] => FixedClock2; singleton Keyed; }", "H {", "Keyed (registered for Keyed) takes a Clock[\"a\"], which H doesn't register. No Clock is registered as \"a\"; there is \"b\".")]
+    [InlineData("host H { singleton Clock[\"b\"] => FixedClock2; singleton Clock[\"b\"] => FixedClock2; }", "singleton Clock", "'Clock[\"b\"]' is already registered")]
+    [InlineData("host H { singleton Keyed; configure { let key = System.Guid.NewGuid().ToString(); Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<Clock, FixedClock2>(builder.Services, key); } }", null, null)]
     public void A_hosts_handlers_need_services_it_registers(string host, string? at, string? message)
     {
         var text = Services + host;

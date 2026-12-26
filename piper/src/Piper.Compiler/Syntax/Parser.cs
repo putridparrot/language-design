@@ -2389,7 +2389,7 @@ public sealed partial class Parser
         if ((Current.Kind == TokenKind.Identifier && Peek(1).Kind == TokenKind.FatArrow) ||
             (Current.Kind == TokenKind.OpenParen && IsParenthesizedLambda()))
         {
-            parameters = ParseLambdaParameters();
+            parameters = ParseLambdaParameters(attributes: true);
             Expect(TokenKind.FatArrow);
         }
 
@@ -2788,12 +2788,12 @@ public sealed partial class Parser
 
     /// <summary>
     /// lambda          = ( IDENT | "(" [ lambdaParameter { "," lambdaParameter } [ "," ] ] ")" ) "=>" ( block | expression ) ;
-    /// lambdaParameter = IDENT [ ":" type ] ;
+    /// lambdaParameter = attributes IDENT [ ":" type ] ;
     /// </summary>
     private LambdaExpressionSyntax ParseLambda(bool isAsync = false)
     {
         var first = Current;
-        var parameters = ParseLambdaParameters();
+        var parameters = ParseLambdaParameters(attributes: true);
         Expect(TokenKind.FatArrow);
         // A lambda's `yield` doesn't make the enclosing function an iterator (it's reported: lambdas can't be iterators),
         // and its `await` doesn't make an enclosing trailing closure async.
@@ -2805,7 +2805,8 @@ public sealed partial class Parser
     }
 
     /// <summary>lambdaParameters = IDENT | "(" [ lambdaParameter { "," lambdaParameter } [ "," ] ] ")" ;</summary>
-    internal ImmutableArray<LambdaParameterSyntax> ParseLambdaParameters()
+    /// <param name="attributes">Whether each can have attributes; false for what isn't a lambda's, which would lose them.</param>
+    internal ImmutableArray<LambdaParameterSyntax> ParseLambdaParameters(bool attributes = false)
     {
         if (Current.Kind == TokenKind.Identifier)
         {
@@ -2816,6 +2817,7 @@ public sealed partial class Parser
         Expect(TokenKind.OpenParen);
         var parameters = ParseSeparatedList(() =>
         {
+            var written = attributes ? NoDecorators(ParseAttributes(), "a parameter") : [];
             var name = Expect(TokenKind.Identifier);
             TypeSyntax? type = null;
             if (Current.Kind == TokenKind.Colon)
@@ -2823,7 +2825,7 @@ public sealed partial class Parser
                 NextToken();
                 type = ParseType();
             }
-            return new LambdaParameterSyntax(SpanFrom(name), name, type);
+            return new LambdaParameterSyntax(SpanFrom(name), name, type) { Attributes = written };
         }, TokenKind.CloseParen);
         Expect(TokenKind.CloseParen);
         return parameters;

@@ -188,7 +188,8 @@ public sealed class ParallelPlugin : IPiperPlugin
     plugin's own keyword is. Read them with these, not `NextToken`. It also gives Piper's parser for the
   pieces: `ParseExpression`, `ParseExpressionBeforeBlock` (where a `{` follows), `ParseBlock`, `ParseAsyncBlock`
   (for a block the rewritten code runs in async code, so it can `await`), `ParseType`, `ParsePattern`,
-  `ParseLambdaParameters`, `ParseVariableDeclaration` and `ParseDeclaration`. Like Piper's parser, these never throw:
+  `ParseLambdaParameters` (with `attributes: true` for a handler that stays a lambda, whose attributes .NET reads),
+  `ParseVariableDeclaration` and `ParseDeclaration`. Like Piper's parser, these never throw:
   a missing token is reported and synthesized, so the plugin can carry on.
 - **Errors:** `p.Report(span, message)` reports an error in the construct (PIP0503), followed by the plugin's name.
 - **Writing the result:** `p.Template` builds syntax from Piper source with `$name` holes:
@@ -676,6 +677,21 @@ A program calls them as `AppServices(builder.Services)` and `Api(app)`.
   would give the last registered, so what a program does would depend on the order of its lines (`Handler is registered with
   'many', so there can be several: take an IEnumerable<Handler>`). The checks below follow an `IEnumerable<Handler>` to every
   handler; when none is registered it's empty, which isn't reported.
+- **Keyed services** tell several of one service apart by a key, and each is taken by its own, with .NET's attribute:
+
+  ```piper
+  services AppServices {
+      singleton Cache["fast"] => MemoryCache;
+      singleton Cache["big"] = DiskCache("/var/cache");
+      singleton Shop;                             // class Shop([FromKeyedServices("fast")] cache: Cache)
+  }
+  ```
+
+  The attribute goes on a class's parameter or a handler's: an endpoint's, a worker's, a hook's or a health check's
+  (`worker ([FromKeyedServices("big")] cache: Cache) => …`). A provider is asked with `GetRequiredKeyedService<Cache>("fast")`. A key is a
+  constant string, written out or a `const`, so a `server`, a `host` or a provider the program builds is checked for it: `No Cache is
+  registered as "fats"; there are "big" and "fast"`. The same key twice for a service is an error. A keyed service isn't a plain
+  one: taking a `Cache` with no key, when all have keys, is an error that lists them. `many` can't have a key.
 - **What's wrong wherever it's used** is an error at the registration to change: a singleton whose class takes a scoped
   service of the same block (`Cache is a singleton, but takes Session, which is scoped: it would keep the first scope's for every
   other`), which .NET allows without a word unless it's asked to validate, and a class that needs itself, through the
@@ -1166,6 +1182,7 @@ async fn Main() => Task = await TrackerServer(Load(), SystemClock()).RunAsync();
     itself: Billing → Orders → Billing`. What takes an `IEnumerable<Handler>` needs what
     every handler does. A service made by a factory (`= provider => …`) isn't followed. This and a captive dependency are
     reported in a `services` block when it registers all that's involved;
+  - a key nothing is registered with (`[FromKeyedServices("fats")]`), or none where every one has a key;
   - a handler or a class taking one of a service's several implementations (`many`) as if it were the only one;
   - endpoints using `authorize` in a server that adds no authentication scheme (`AddCookie`, `AddJwtBearer`,
     `AddScheme<…>`), which ASP.NET Core would only refuse at the first such request.

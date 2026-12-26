@@ -7,8 +7,10 @@ namespace Piper.Plugins.Shared;
 /// Reads the registrations a <c>services</c> block, a <c>server</c> or a <c>host</c> writes, and reports a service one of
 /// them registers twice, as .NET would give the later without a word:
 /// <code>
-/// registration = ( "singleton" | "scoped" | "transient" ) [ "many" ] type [ "=>" type | "=" expression ] ";" ;
+/// registration = ( "singleton" | "scoped" | "transient" ) [ "many" ] type [ "[" expression "]" ] [ "=>" type | "=" expression ] ";" ;
 /// </code>
+/// A key in brackets, <c>singleton Cache["fast"] =&gt; MemoryCache;</c>, tells several of a service apart, each taken by its own with
+/// <c>[FromKeyedServices("fast")]</c>. Its value is known once the program is bound: see ServiceChecks.CheckKeys.
 /// With <c>many</c>, a service has as many implementations as are written, taken as an <c>IEnumerable&lt;Handler&gt;</c>.
 /// <paramref name="services"/> is the service collection in the code written. This file is compiled into the three plugins.
 /// </summary>
@@ -41,13 +43,28 @@ internal sealed class RegistrationClauses(string services)
         var method = Lifetimes[lifetime.Text];
         // A type can be called `many` too: then what follows it isn't another.
         bool isMany = p.AtWord(Many) &&
-            p.Peek(1).Kind is not (TokenKind.FatArrow or TokenKind.Equals or TokenKind.Semicolon or TokenKind.Less or TokenKind.Dot);
+            p.Peek(1).Kind is not (TokenKind.FatArrow or TokenKind.Equals or TokenKind.Semicolon or TokenKind.Less or TokenKind.Dot or TokenKind.OpenBracket);
         if (isMany)
             p.ReadWord();
 
         var service = p.ParseType();
         var key = TypeText(service);
-        if (!_registered.TryGetValue(key, out var first))
+        // `Cache["fast"]`: read here, as `Cache[]` is an array type.
+        ExpressionSyntax? serviceKey = null;
+        if (p.Current.Kind == TokenKind.OpenBracket)
+        {
+            p.NextToken();
+            serviceKey = p.ParseExpression();
+            p.Expect(TokenKind.CloseBracket);
+            method = method.Replace("Add", "AddKeyed", StringComparison.Ordinal);
+        }
+
+        if (serviceKey is not null)
+        {
+            if (isMany)
+                p.Report(service.Span, "A service registered with 'many' can't have a key: 'many' is for taking them all, and a key for taking one.");
+        }
+        else if (!_registered.TryGetValue(key, out var first))
             _registered[key] = (lifetime, isMany);
         else if (first.IsMany != isMany)
             p.Report(service.Span, $"'{key}' is registered both with 'many' and without: write it in each, or in none.");
@@ -56,26 +73,35 @@ internal sealed class RegistrationClauses(string services)
 
         string call;
         var parts = new List<(string, object)> { ("service", service) };
+        var given = services;
+        if (serviceKey is not null)
+        {
+            parts.Add(("key", serviceKey));
+            given += ", $key";
+        }
         if (p.Current.Kind == TokenKind.FatArrow)
         {
             // `singleton Clock => SystemClock;`: the service, and the type that implements it.
             p.NextToken();
             parts.Add(("implementation", p.ParseType()));
-            call = $"{Registrations}.{method}<$service, $implementation>({services})";
+            call = $"{Registrations}.{method}<$service, $implementation>({given})";
         }
         else if (p.Current.Kind == TokenKind.Equals)
         {
             // `singleton Greeter = Greeter("Hello");` (made when first needed), or a factory taking the service provider.
             p.NextToken();
             var value = p.ParseExpression();
-            parts.Add(("factory", value is LambdaExpressionSyntax { Parameters.Length: 1 }
-                ? value
-                : p.Template.Expression("$provider => $value", ("provider", p.FreshName("provider")), ("value", value))));
-            call = $"{Registrations}.{method}<$service>({services}, $factory)";
+            var factory = value is LambdaExpressionSyntax { Parameters.Length: 1 } written
+                ? written
+                : (LambdaExpressionSyntax)p.Template.Expression("$provider => $value", ("provider", p.FreshName("provider")), ("value", value));
+            // .NET gives a keyed service's factory its key too, which is written beside it.
+            parts.Add(("factory", serviceKey is null ? factory
+                : factory with { Parameters = factory.Parameters.Add(new LambdaParameterSyntax(factory.Parameters[0].Span, p.FreshName("key"), null)) }));
+            call = $"{Registrations}.{method}<$service>({given}, $factory)";
         }
         else
         {
-            call = $"{Registrations}.{method}<$service>({services})";
+            call = $"{Registrations}.{method}<$service>({given})";
         }
 
         // .NET keeps every registration, so `many` changes only what's checked: the variable's name tells the checks,

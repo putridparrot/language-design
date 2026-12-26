@@ -167,6 +167,25 @@ public class OperatorDocTests
         Assert.Contains("### POST /orders/{id}\n\n- **Takes:** `id: int` in the route; `order: Order` as the JSON body\n", page);
     }
 
+    /// <summary>ASP.NET Core's attribute says where a parameter comes from, whatever its type.</summary>
+    [Fact]
+    public void An_attribute_says_where_a_parameter_comes_from()
+    {
+        var page = Document("""
+            using Microsoft.AspNetCore.Mvc;
+            using Microsoft.Extensions.DependencyInjection;
+
+            record Settings(limit: int);
+            endpoints Shop {
+                get "/" ([FromKeyedServices("a")] settings: Settings, [FromHeader] page: int, [FromQuery] q: string?) => page;
+            }
+            server Web { singleton Settings["a"] = Settings(5); endpoints Shop; }
+            fn Main() { }
+            """).Pages["endpoints.md"];
+
+        Assert.Contains("- **Takes:** `page: int` in a header; `q: string?` in the query, optional\n", page);
+    }
+
     /// <summary>What one server registers doesn't matter to endpoints another answers.</summary>
     [Fact]
     public void A_record_another_server_registers_is_still_the_body()

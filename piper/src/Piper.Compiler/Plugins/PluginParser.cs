@@ -129,6 +129,12 @@ public sealed class PluginParser
     /// <summary>A lambda's parameters: <c>x</c> or <c>(a: int, b)</c>.</summary>
     public ImmutableArray<LambdaParameterSyntax> ParseLambdaParameters() => _parser.ParseLambdaParameters();
 
+    /// <summary>
+    /// The same, where each can have attributes (<c>([FromKeyedServices("fast")] cache: Cache)</c>): for a handler that stays a
+    /// lambda, whose attributes .NET reads. Without <paramref name="attributes"/>, one is an error.
+    /// </summary>
+    public ImmutableArray<LambdaParameterSyntax> ParseLambdaParameters(bool attributes) => _parser.ParseLambdaParameters(attributes);
+
     public DeclarationSyntax? ParseDeclaration() => _parser.ParseDeclaration();
 
     /// <summary>Attributes, <c>[Retry(3)] [Timeout(2s)]</c>, or none when there's no <c>[</c>: for a plugin's own declarations' members.</summary>

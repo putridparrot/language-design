@@ -715,7 +715,10 @@ public sealed record LambdaExpressionSyntax(TextSpan Span, ImmutableArray<Lambda
 /// <summary>`await task`: waits for an awaitable value (a Task, ValueTask, or anything with C#'s `GetAwaiter` pattern).</summary>
 public sealed record AwaitExpressionSyntax(TextSpan Span, Token Keyword, ExpressionSyntax Operand) : ExpressionSyntax(Span);
 
-public sealed record LambdaParameterSyntax(TextSpan Span, Token Name, TypeSyntax? Type) : SyntaxNode(Span);
+public sealed record LambdaParameterSyntax(TextSpan Span, Token Name, TypeSyntax? Type) : SyntaxNode(Span)
+{
+    public ImmutableArray<AttributeSyntax> Attributes { get; init; } = [];
+}
 
 /// <summary><c>target[index]</c>: an array element, a string's character or a .NET indexer.</summary>
 public sealed record IndexExpressionSyntax(TextSpan Span, ExpressionSyntax Target, ImmutableArray<ExpressionSyntax> Arguments)

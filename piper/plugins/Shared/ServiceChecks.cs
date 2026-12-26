@@ -22,30 +22,41 @@ internal static class ServiceChecks
 {
     public enum Lifetime { Singleton, Scoped, Transient, Unknown }
 
-    /// <summary>A class DI makes itself (not a factory), and the types its constructor takes, which must be services too.</summary>
-    public sealed record Made(TypeSymbol Service, TypeSymbol Implementation, Lifetime Lifetime, ImmutableArray<TypeSymbol> Takes)
+    /// <summary>What's registered, and asked for: a type, and its key where it has one (`Cache["fast"]`), which make a service of their own.</summary>
+    public readonly record struct Service(TypeSymbol Type, string? Key = null)
+    {
+        public string Text => Key is null ? Type.Name : $"{Type.Name}[\"{Key}\"]";
+
+        public override string ToString() => Key is null ? $"{Type}" : $"{Type}[\"{Key}\"]";
+    }
+
+    /// <summary>A class DI makes itself (not a factory), and what its constructor takes, which must be services too.</summary>
+    public sealed record Made(Service Service, TypeSymbol Implementation, Lifetime Lifetime, ImmutableArray<Service> Takes)
     {
         /// <summary>`Clock`, or `Clock (LoggingClock)` where the class made isn't the service asked for.</summary>
-        public string Text => Implementation == Service ? Service.Name : $"{Service.Name} ({Implementation.Name})";
+        public string Text => Implementation == Service.Type ? Service.Text : $"{Service.Text} ({Implementation.Name})";
     }
 
     /// <summary>One registration of a service: with <c>many</c>, or not; and the function whose own clause it is, if it's one.</summary>
-    public sealed record Registration(TypeSymbol Service, TypeSymbol? Implementation, Lifetime Lifetime, bool IsMany, BoundFunction? Clause);
+    public sealed record Registration(Service Service, TypeSymbol? Implementation, Lifetime Lifetime, bool IsMany, BoundFunction? Clause);
 
     public sealed class Registrations
     {
-        public Dictionary<TypeSymbol, Lifetime> Services { get; } = [];
+        public Dictionary<Service, Lifetime> Services { get; } = [];
+
+        /// <summary>Types registered with a key that isn't a string this can read, so what's missing of them isn't known.</summary>
+        public HashSet<TypeSymbol> UnknownKeys { get; } = [];
 
         public List<Made> Made { get; } = [];
 
-        /// <summary>Every registration whose lifetime is known, but for those with a key: what an <c>IEnumerable</c> of its service holds.</summary>
+        /// <summary>Every registration whose lifetime is known: what an <c>IEnumerable</c> of its service holds.</summary>
         public List<Registration> All { get; } = [];
 
         /// <summary>Services registered with <c>many</c>, which are taken as an <c>IEnumerable</c>.</summary>
-        public HashSet<TypeSymbol> Many { get; } = [];
+        public HashSet<Service> Many { get; } = [];
 
         /// <summary>Services given as a value or made by a factory, whose own needs aren't seen.</summary>
-        public HashSet<TypeSymbol> Given { get; } = [];
+        public HashSet<Service> Given { get; } = [];
 
         public bool HasAuthenticationScheme { get; set; }
 
@@ -54,6 +65,9 @@ internal static class ServiceChecks
 
         /// <summary>A registration may be out of sight, so what's missing is a warning, not an error.</summary>
         public bool MayBeHidden { get; set; }
+
+        /// <summary>Whether something may register it: something does, or registers its type with a key that can't be read.</summary>
+        public bool Has(Service service) => Services.ContainsKey(service) || UnknownKeys.Contains(service.Type);
     }
 
     /// <summary>What <paramref name="function"/> registers, and the Piper functions it calls.</summary>
@@ -85,22 +99,22 @@ internal static class ServiceChecks
     {
         foreach (var (syntax, lambda) in handlers)
         {
-            foreach (var (parameter, type) in Parameters(syntax, lambda))
+            foreach (var (parameter, service) in Services(syntax, lambda))
             {
-                if (registered.Many.Contains(type))
-                    Report(analysis, registered, file, parameter.Span, OneOfMany(type));
-                else if (IsOwnType(type) && !registered.Services.ContainsKey(type))
-                    Report(analysis, registered, file, parameter.Span, Missing(owner, type, "it's given to this"));
+                if (registered.Many.Contains(service))
+                    Report(analysis, registered, file, parameter.Span, OneOfMany(service));
+                else if (IsOwnType(service.Type) && !registered.Has(service))
+                    Report(analysis, registered, file, parameter.Span, Missing(owner, service, registered, "it's given to this"));
             }
         }
 
         // What DI makes itself needs its constructor's services.
         foreach (var (service, implementation, _, takes) in registered.Made)
         {
-            foreach (var needed in takes.Where(t => IsOwnType(t) && !registered.Services.ContainsKey(t)))
+            foreach (var needed in takes.Where(t => IsOwnType(t.Type) && !registered.Has(t)))
             {
                 Report(analysis, registered, file, owner.Span,
-                    $"{implementation.Name} (registered for {service.Name}) takes a {needed.Name}, which {owner.Text} doesn't register.");
+                    $"{implementation.Name} (registered for {service.Text}) takes a {needed.Text}, which {owner.Text} doesn't register.{(OtherKeys(needed, registered) is { } keys ? " " + keys : "")}");
             }
         }
 
@@ -121,30 +135,61 @@ internal static class ServiceChecks
         {
             // From its lifetime's word to its end, as SingletonChecks finds it.
             var registration = BoundTreeWalker.DescendantsAndSelf(function.Body).OfType<BoundClrInvocationExpression>()
-                .Where(c => !c.TypeArguments.IsEmpty && c.TypeArguments[0] == mistake.Service && c.TypeArguments[^1] == mistake.Implementation && LifetimeOf(c.Member.Name) != Lifetime.Unknown)
-                .Select(c => c.SourceSpan).OfType<TextSpan>()
-                .Select(span => RegistrationClauses.LifetimeBefore(span.End, words) is { } word ? TextSpan.FromBounds(word.Span.Start, span.End) : span)
-                .Cast<TextSpan?>().FirstOrDefault();
+                .Where(c => !c.TypeArguments.IsEmpty && RegisteredAs(c) == mistake.Service && c.TypeArguments[^1] == mistake.Implementation && LifetimeOf(c.Member.Name) != Lifetime.Unknown)
+                .Select(c => ClauseSpan(c, words)).FirstOrDefault(s => s is not null);
             analysis.ReportError(expansion.File, registration ?? expansion.KeywordToken.Span, mistake.Message);
         }
     }
+
+    /// <summary>
+    /// The keys a declaration's own clauses give, which can be read only once the program is bound: each must be a constant
+    /// string, so that what takes it can be checked, and be given once for a service.
+    /// </summary>
+    public static void CheckKeys(PluginAnalysis analysis, PluginExpansion expansion, BoundFunction function)
+    {
+        var words = expansion.Words.OrderBy(w => w.Span.Start).ToList();
+        var seen = new HashSet<Service>();
+        foreach (var call in BoundTreeWalker.DescendantsAndSelf(function.Body).OfType<BoundClrInvocationExpression>()
+                     .Where(c => IsClause(c, function) && IsKeyed(c) && !c.TypeArguments.IsEmpty).OrderBy(c => c.SourceSpan!.Value.End))
+        {
+            var at = ClauseSpan(call, words) ?? expansion.KeywordToken.Span;
+            if (RegisteredAs(call) is not { } service)
+            {
+                if (KeyArgument(call) is { } key && key.Type != TypeSymbol.Error)
+                    analysis.ReportError(expansion.File, key.SourceSpan ?? at, "A service's key is a constant string, written out or a 'const', so that what takes it can be checked.");
+            }
+            else if (!seen.Add(service))
+            {
+                analysis.ReportError(expansion.File, at, $"'{service.Text}' is already registered; a later registration would replace it.");
+            }
+        }
+    }
+
+    /// <summary>What a registration's call spans as written, from its lifetime's word.</summary>
+    private static TextSpan? ClauseSpan(BoundClrInvocationExpression call, List<Token> words) =>
+        call.SourceSpan is not { } span ? null
+        : RegistrationClauses.LifetimeBefore(span.End, words) is { } word ? TextSpan.FromBounds(word.Span.Start, span.End) : span;
+
+    /// <summary>Whether a clause became this call: it spans from its declaration's keyword, unlike one the program writes.</summary>
+    private static bool IsClause(BoundClrInvocationExpression call, BoundFunction function) =>
+        call.SourceSpan is { } span && span.Start == function.Symbol.Declaration?.Span.Start;
 
     /// <summary>
     /// What's wrong whatever else is registered: a singleton keeping a scoped service, one of many taken as if it were the
     /// only one, a service registered both with <c>many</c> and without, and one that needs itself. <c>Key</c> tells whether
     /// two are the same mistake, and <c>Service</c> and <c>Implementation</c> are of the registration it's about.
     /// </summary>
-    private static IEnumerable<(string Key, TypeSymbol Service, TypeSymbol? Implementation, string Message)> Mistakes(Registrations registered, string scope)
+    private static IEnumerable<(string Key, Service Service, TypeSymbol? Implementation, string Message)> Mistakes(Registrations registered, string scope)
     {
         foreach (var made in registered.Made)
         {
             var (service, implementation, lifetime, takes) = made;
             foreach (var needed in takes.Distinct())
             {
-                var change = registered.Many.Contains(service) ? implementation.Name : service.Name;
+                var change = registered.Many.Contains(service) ? implementation.Name : service.Text;
                 if (registered.Many.Contains(needed))
                 {
-                    yield return ($"{service}:{implementation}:one {needed}", service, implementation, $"{implementation.Name} takes a {needed.Name}. {OneOfMany(needed)}");
+                    yield return ($"{service}:{implementation}:one {needed}", service, implementation, $"{implementation.Name} takes a {needed.Text}. {OneOfMany(needed)}");
                 }
                 else if (lifetime == Lifetime.Singleton && Each(needed, registered) is { } item)
                 {
@@ -152,15 +197,15 @@ internal static class ServiceChecks
                     foreach (var scoped in registered.All.Where(r => r.Service == item && r.Lifetime == Lifetime.Scoped).Select(r => r.Implementation?.Name ?? "one of them").Distinct())
                     {
                         yield return ($"{service}:{implementation}:{needed}:{scoped}", service, implementation,
-                            $"{implementation.Name} is a singleton, but takes every {item.Name}, and {scoped} is scoped: it would keep the first {scope}'s for every other. " +
+                            $"{implementation.Name} is a singleton, but takes every {item.Text}, and {scoped} is scoped: it would keep the first {scope}'s for every other. " +
                             $"Make {change} scoped, or {(scoped == "one of them" ? "that one" : scoped)} a singleton.");
                     }
                 }
-                else if (lifetime == Lifetime.Singleton && IsOwnType(needed) && registered.Services.GetValueOrDefault(needed, Lifetime.Unknown) == Lifetime.Scoped)
+                else if (lifetime == Lifetime.Singleton && IsOwnType(needed.Type) && registered.Services.GetValueOrDefault(needed, Lifetime.Unknown) == Lifetime.Scoped)
                 {
                     yield return ($"{service}:{implementation}:{needed}", service, implementation,
-                        $"{implementation.Name} is a singleton, but takes {needed.Name}, which is scoped: it would keep the first {scope}'s for every other. " +
-                        $"Make {change} scoped, or {needed.Name} a singleton.");
+                        $"{implementation.Name} is a singleton, but takes {needed.Text}, which is scoped: it would keep the first {scope}'s for every other. " +
+                        $"Make {change} scoped, or {needed.Text} a singleton.");
                 }
             }
         }
@@ -170,67 +215,67 @@ internal static class ServiceChecks
         {
             var clauses = registered.All.Where(r => r.Service == service && r.Clause is not null).ToList();
             if (clauses.Any(m => m.IsMany && clauses.Any(one => !one.IsMany && one.Clause != m.Clause)))
-                yield return ($"{service}:many", service, null, $"{service.Name} is registered both with 'many' and without: write it in each, or in none.");
+                yield return ($"{service}:many", service, null, $"{service.Text} is registered both with 'many' and without: write it in each, or in none.");
         }
 
         foreach (var cycle in Cycles(registered))
         {
             yield return (string.Join(",", cycle.Skip(1).Select(m => $"{m.Service}:{m.Implementation}").Order(StringComparer.Ordinal)), cycle[0].Service, cycle[0].Implementation,
-                $"{cycle[0].Service.Name} can't be made, as it needs itself: {string.Join(" → ", cycle.Select(m => m.Text))}. " +
+                $"{cycle[0].Service.Text} can't be made, as it needs itself: {string.Join(" → ", cycle.Select(m => m.Text))}. " +
                 "Take one of them out of a constructor: give it to the method that uses it, or move what both need to another class.");
         }
     }
 
     /// <summary>Why a parameter can't be one of a service registered with <c>many</c>: .NET would give the last registered.</summary>
-    public static string OneOfMany(TypeSymbol service) =>
-        $"{service.Name} is registered with 'many', so there can be several: take an IEnumerable<{service.Name}>.";
+    public static string OneOfMany(Service service) =>
+        $"{service.Text} is registered with 'many', so there can be several: take an IEnumerable<{service.Text}>.";
 
     /// <summary>
-    /// The service whose every registration <paramref name="type"/>, an <c>IEnumerable&lt;Handler&gt;</c>, is given; null if it's
-    /// another type, or registered itself.
+    /// The service whose every registration <paramref name="service"/>, an <c>IEnumerable&lt;Handler&gt;</c>, is given (those with its
+    /// key, if it's asked for with one); null if it's another type, or registered itself.
     /// </summary>
-    private static TypeSymbol? Each(TypeSymbol type, Registrations registered) =>
-        type is ClrTypeSymbol { Type: var definition } && definition == typeof(IEnumerable<>) && type.TypeArguments is [var item] &&
-        !registered.Services.ContainsKey(type) ? item : null;
+    private static Service? Each(Service service, Registrations registered) =>
+        service.Type is ClrTypeSymbol { Type: var definition } && definition == typeof(IEnumerable<>) && service.Type.TypeArguments is [var item] &&
+        !registered.Services.ContainsKey(service) ? new Service(item, service.Key) : null;
 
     /// <summary>
-    /// What DI makes to give a parameter of <paramref name="type"/>: every class registered for the service, for an
+    /// What DI makes to give a parameter that takes <paramref name="service"/>: every class registered for the service, for an
     /// <c>IEnumerable</c> of it, and one otherwise. Nothing for one registered in more than one way, as which is used depends
     /// on their order, which isn't known here; nor for one given as a value or made by a factory, whose needs aren't seen.
     /// </summary>
-    private static IEnumerable<Made> MadeFor(TypeSymbol type, Registrations registered)
+    private static IEnumerable<Made> MadeFor(Service service, Registrations registered)
     {
-        if (Each(type, registered) is { } item)
+        if (Each(service, registered) is { } item)
             return registered.Made.Where(m => m.Service == item);
-        var made = registered.Made.Where(m => m.Service == type).ToList();
-        return IsOnlyWay(type, registered) ? made.Take(1) : [];
+        var made = registered.Made.Where(m => m.Service == service).ToList();
+        return IsOnlyWay(service, registered) ? made.Take(1) : [];
     }
 
-    private static bool IsOnlyWay(TypeSymbol service, Registrations registered) =>
+    private static bool IsOnlyWay(Service service, Registrations registered) =>
         !registered.Given.Contains(service) && registered.Made.Where(m => m.Service == service).Select(m => m.Implementation).Distinct().Count() == 1;
 
     /// <summary>A step on the way to what's missing: a class DI makes, or (<c>Made</c> null) the service nothing registers.</summary>
-    public sealed record Step(TypeSymbol Service, Made? Made)
+    public sealed record Step(Service Service, Made? Made)
     {
-        public string Text => Made?.Text ?? Service.Name;
+        public string Text => Made?.Text ?? Service.Text;
     }
 
     /// <summary>
-    /// What's missing before <paramref name="type"/> can be made, as the path to it: itself, if nothing registers it, or
+    /// What's missing before <paramref name="service"/> can be made, as the path to it: itself, if nothing registers it, or
     /// `Reminder, Clock` where it takes a Clock nothing does. Null if there's nothing missing that can be seen.
     /// </summary>
-    public static List<Step>? MissingFor(TypeSymbol type, Registrations registered)
+    public static List<Step>? MissingFor(Service service, Registrations registered)
     {
         var seen = new HashSet<Made>(ReferenceEqualityComparer.Instance);
-        return Find(type);
+        return Find(service);
 
-        List<Step>? Find(TypeSymbol wanted)
+        List<Step>? Find(Service wanted)
         {
             if (Each(wanted, registered) is null)
             {
-                if (!IsOwnType(wanted))
+                if (!IsOwnType(wanted.Type))
                     return null;
-                if (!registered.Services.ContainsKey(wanted))
+                if (!registered.Has(wanted))
                     return [new Step(wanted, null)];
             }
             return MadeFor(wanted, registered).Select(In).FirstOrDefault(p => p is not null);
@@ -244,12 +289,12 @@ internal static class ServiceChecks
     /// The classes DI makes, each with the first thing its own constructor takes that nothing registers; not one that
     /// another registration may be used instead of (see <see cref="MadeFor"/>).
     /// </summary>
-    public static IEnumerable<(Made Made, TypeSymbol Missing)> Lacking(Registrations registered)
+    public static IEnumerable<(Made Made, Service Missing)> Lacking(Registrations registered)
     {
         foreach (var made in registered.Made.DistinctBy(m => (m.Service, m.Implementation)).OrderBy(m => m.Text, StringComparer.Ordinal))
         {
             if ((registered.Many.Contains(made.Service) || IsOnlyWay(made.Service, registered)) &&
-                made.Takes.FirstOrDefault(t => IsOwnType(t) && !registered.Services.ContainsKey(t)) is { } missing)
+                made.Takes.Where(t => IsOwnType(t.Type) && !registered.Has(t)).ToList() is [var missing, ..])
                 yield return (made, missing);
         }
     }
@@ -262,7 +307,7 @@ internal static class ServiceChecks
     {
         var cycles = new List<List<Made>>();
         var path = new List<Made>();
-        var done = new HashSet<(TypeSymbol, TypeSymbol)>();
+        var done = new HashSet<(Service, TypeSymbol)>();
         // By name, as what's registered isn't in the order it's written.
         foreach (var made in registered.Made.OrderBy(m => m.Text, StringComparer.Ordinal))
             Follow(made);
@@ -298,8 +343,30 @@ internal static class ServiceChecks
             analysis.ReportError(file, span, message);
     }
 
-    public static string Missing(Token owner, TypeSymbol type, string why) =>
-        $"{owner.Text} registers no {type.Name}, but {why}: add 'singleton {type.Name};' (or scoped, or transient) to it, or to a services block it names.";
+    public static string Missing(Token owner, Service service, Registrations registered, string why) =>
+        OtherKeys(service, registered) ??
+        $"{owner.Text} registers no {service.Text}, but {why}: add 'singleton {service.Text};' (or scoped, or transient) to it, or to a services block it names.";
+
+    /// <summary>
+    /// Where a service isn't registered as it's asked for, but its type is with other keys (a key misspelt, or left out), or with
+    /// none: which. <paramref name="saying"/> is how to ask for one with a key.
+    /// </summary>
+    public static string? OtherKeys(Service service, Registrations registered, Func<string, string>? saying = null)
+    {
+        var registeredAs = registered.Services.Keys.Where(s => s.Type == service.Type && s != service).ToList();
+        var keys = registeredAs.Where(s => s.Key is not null).Select(s => s.Key!).Order(StringComparer.Ordinal).ToList();
+        if (registeredAs.Count == 0)
+            return null;
+        if (service.Key is null)
+            return $"{service.Text} is registered only with a key, {List([.. keys.Select(Quoted)], "or")}: say which, with {(saying ?? (key => $"[FromKeyedServices({key})]"))(Quoted(keys[0]))}.";
+        var others = keys.Select(Quoted).ToList();
+        if (registeredAs.Count > keys.Count)
+            others.Add("one with no key");
+        return $"No {service.Type.Name} is registered as {Quoted(service.Key)}; there {(others.Count == 1 ? "is" : "are")} {List(others, "and")}.";
+
+        static string Quoted(string key) => $"\"{key}\"";
+        static string List(List<string> items, string last) => items.Count == 1 ? items[0] : $"{string.Join(", ", items[..^1])} {last} {items[^1]}";
+    }
 
     /// <summary>The function a declaration's expansion became.</summary>
     public static BoundFunction? FunctionOf(PluginAnalysis analysis, PluginExpansion expansion) =>
@@ -344,23 +411,32 @@ internal static class ServiceChecks
                     if (invocation.TypeArguments.IsEmpty)
                         break;
                     var lifetime = LifetimeOf(member.Name);
-                    foreach (var type in invocation.TypeArguments)
-                        registered.Services.TryAdd(type, lifetime);
-                    // Made by DI itself (no factory, no instance): AddSingleton<Store>() or AddSingleton<Clock, SystemClock>().
-                    if (lifetime != Lifetime.Unknown && invocation.Arguments.Length == 1 &&
-                        invocation.TypeArguments[^1].OriginalDefinition is ClassSymbol implementation)
-                        registered.Made.Add(new Made(invocation.TypeArguments[0], invocation.TypeArguments[^1], lifetime, Takes(invocation.TypeArguments[^1], implementation)));
-                    else if (lifetime != Lifetime.Unknown)
-                        registered.Given.Add(invocation.TypeArguments[0]);
-                    // One with a key isn't in an IEnumerable of the service, and a TryAdd… may add nothing.
-                    if (lifetime != Lifetime.Unknown && member.Name.StartsWith("Add", StringComparison.Ordinal) && !member.Name.Contains("Keyed", StringComparison.Ordinal))
+                    if (RegisteredAs(invocation) is not { } service)
                     {
-                        // What a clause becomes spans from its declaration's keyword, unlike a call the program writes.
-                        var clause = invocation.SourceSpan is { } span && span.Start == function.Symbol.Declaration?.Span.Start ? function : null;
-                        registered.All.Add(new Registration(invocation.TypeArguments[0],
-                            invocation.TypeArguments.Length > 1 || invocation.Arguments.Length == 1 ? invocation.TypeArguments[^1] : null, lifetime, many.Contains(invocation), clause));
+                        registered.UnknownKeys.Add(invocation.TypeArguments[0]);
+                        break;
+                    }
+                    if (service.Key is not null)
+                        registered.Services.TryAdd(service, lifetime);
+                    else
+                    {
+                        foreach (var type in invocation.TypeArguments)
+                            registered.Services.TryAdd(new Service(type), lifetime);
+                    }
+                    // Made by DI itself (no factory, no instance): AddSingleton<Store>() or AddSingleton<Clock, SystemClock>().
+                    bool isMade = invocation.Arguments.Length == (service.Key is null ? 1 : 2);
+                    if (lifetime != Lifetime.Unknown && isMade &&
+                        invocation.TypeArguments[^1].OriginalDefinition is ClassSymbol implementation)
+                        registered.Made.Add(new Made(service, invocation.TypeArguments[^1], lifetime, Takes(invocation.TypeArguments[^1], implementation)));
+                    else if (lifetime != Lifetime.Unknown)
+                        registered.Given.Add(service);
+                    // A TryAdd… may add nothing.
+                    if (lifetime != Lifetime.Unknown && member.Name.StartsWith("Add", StringComparison.Ordinal))
+                    {
+                        registered.All.Add(new Registration(service, invocation.TypeArguments.Length > 1 || isMade ? invocation.TypeArguments[^1] : null,
+                            lifetime, many.Contains(invocation), IsClause(invocation, function) ? function : null));
                         if (many.Contains(invocation))
-                            registered.Many.Add(invocation.TypeArguments[0]);
+                            registered.Many.Add(service);
                     }
                     break;
             }
@@ -369,10 +445,48 @@ internal static class ServiceChecks
 
     /// <summary>
     /// What a class's constructor takes, as the type made: `Uses<int>`, of a `class Uses<T>(repo: Repo<T>)`, takes a `Repo<int>`.
-    /// A parameter with a default isn't needed.
+    /// A parameter with a default isn't needed, and one whose key can't be read isn't known.
     /// </summary>
-    private static ImmutableArray<TypeSymbol> Takes(TypeSymbol made, ClassSymbol definition) =>
-        [.. definition.Parameters.Where(p => p.Default is null).Select(p => TypeSubstitution.Substitute(p.Type, TypeSubstitution.MapFor(made)))];
+    private static ImmutableArray<Service> Takes(TypeSymbol made, ClassSymbol definition) =>
+        [.. definition.Parameters.Where(p => p.Default is null).Select(p => Taken(p, TypeSubstitution.Substitute(p.Type, TypeSubstitution.MapFor(made)))).OfType<Service>()];
+
+    /// <summary>
+    /// What a parameter is given, with the key its <c>[FromKeyedServices("fast")]</c> says. Null where that isn't a string: with none,
+    /// it's the key of what takes it.
+    /// </summary>
+    private static Service? Taken(VariableSymbol parameter, TypeSymbol type)
+    {
+        if (parameter.Attributes.FirstOrDefault(a => a.Type.Name is "FromKeyedServicesAttribute" or "FromKeyedServices") is not { } keyed)
+            return new Service(type);
+        return keyed.Arguments is [var key] && ConstantString(key) is { } text ? new Service(type, text) : null;
+    }
+
+    private static string? ConstantString(BoundExpression expression) => expression switch
+    {
+        BoundConversionExpression conversion => ConstantString(conversion.Expression),
+        BoundLiteralExpression { Value: string text } => text,
+        _ => null,
+    };
+
+    /// <summary>What a generic call registers, or asks a provider for, with its key; null for a key that isn't a constant string.</summary>
+    public static Service? RegisteredAs(BoundClrInvocationExpression call) =>
+        !IsKeyed(call) ? new Service(call.TypeArguments[0])
+        : KeyArgument(call) is { } argument && ConstantString(argument) is { } key ? new Service(call.TypeArguments[0], key)
+        : null;
+
+    private static bool IsKeyed(BoundClrInvocationExpression call) => call.Member.Name.Contains("Keyed", StringComparison.Ordinal);
+
+    /// <summary>The argument given as .NET's <c>serviceKey</c>, as it's written.</summary>
+    private static BoundExpression? KeyArgument(BoundClrInvocationExpression call)
+    {
+        int index = call.Member is MethodInfo method ? Array.FindIndex(method.GetParameters(), p => p.Name == "serviceKey") : -1;
+        if (index < 0 || index >= call.Arguments.Length)
+            return null;
+        var argument = call.Arguments[index];
+        while (argument is BoundConversionExpression { Expression: var converted })
+            argument = converted;
+        return argument;
+    }
 
     /// <summary>Whether a function is what a <c>services</c> block became: the parameter it's given is the plugin's, not the program's.</summary>
     private static bool IsBlock(BoundFunction function) =>
@@ -426,6 +540,17 @@ internal static class ServiceChecks
         syntax.Parameters.Length == lambda.Parameters.Length
             ? syntax.Parameters.Zip(lambda.Parameters).Where(pair => pair.First.Name.Text == pair.Second.Name).Select(pair => (pair.First, pair.Second.Type))
             : [];
+
+    /// <summary>Each parameter as written, with the service it takes; not one whose key can't be read.</summary>
+    public static IEnumerable<(LambdaParameterSyntax Parameter, Service Service)> Services(LambdaExpressionSyntax syntax, BoundLambdaExpression lambda)
+    {
+        foreach (var (parameter, _) in Parameters(syntax, lambda))
+        {
+            var bound = lambda.Parameters.First(p => p.Name == parameter.Name.Text);
+            if (Taken(bound, bound.Type) is { } service)
+                yield return (parameter, service);
+        }
+    }
 
     /// <summary>A class or trait of the program's own, which a handler can only get from DI (a record is a request's body).</summary>
     public static bool IsOwnService(TypeSymbol type) => type.OriginalDefinition is ClassSymbol || type.IsTrait;
