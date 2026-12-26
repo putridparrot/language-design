@@ -913,6 +913,10 @@ public class WebPluginTests
         "PIP0503", "settings: Settings", "S registers no Settings, but it's given to this", null, null, null)]
     [InlineData("server S { configure { builder.Services.AddSingleton(typeof(Store)); } endpoints Api; }",
         "PIP0505", "clock: Clock", "S registers no Clock", "PIP0505", "store: Store", "S registers no Store")]
+    [InlineData("class Orders(billing: Billing) {} class Billing(tax: Tax) {} class Tax(orders: Orders) {} services Money { transient Billing; scoped Tax; } server S { singleton Clock => SystemClock; scoped Db; scoped Store; scoped Orders; services Money; endpoints Api; }",
+        "PIP0503", "S {", "Billing can't be made, as it needs itself: Billing → Tax → Orders → Billing.", null, null, null)]
+    [InlineData("class Orders(billing: Billing) {} class Billing(orders: Orders) {} server S { singleton Clock => SystemClock; scoped Db; scoped Store; scoped Orders; scoped Billing; configure { builder.Services.AddSingleton(typeof(Store)); } endpoints Api; }",
+        "PIP0505", "S {", "Billing → Orders → Billing", null, null, null)]
     public void What_a_server_needs_is_checked_against_what_it_registers(
         string server, string code1, string at1, string message1, string? code2, string? at2, string? message2)
     {

@@ -278,11 +278,17 @@ public class HostingPluginTests
         class Store() { }
         class Session() { }
         class Cache(session: Session) { }
+        class Orders(billing: Billing) { }
+        class Billing(orders: Orders) { }
+        class LoggingClock(clock: Clock) : Clock { fn Now() => string = "at " + clock.Now(); }
+        class Top(left: Left, right: Right) { }
+        class Left(store: Store) { }
+        class Right(store: Store) { }
         """;
 
     /// <summary>
     /// A host's workers and stopping hooks take services, which it's checked registers, as a server is: one nothing
-    /// registers, and a singleton DI makes needing a scoped service (a captive dependency), are errors where they're
+    /// registers, and a singleton DI makes needing a scoped service (a captive dependency), or one that needs itself (a cycle), are errors where they're
     /// written; registered ones are fine, and so is .NET's own (a CancellationToken).
     /// </summary>
     [Theory]
@@ -292,6 +298,10 @@ public class HostingPluginTests
     [InlineData("host H { singleton Clock => FixedClock; worker every 1 minute (clock: Clock) => {}; }", null, null)]
     [InlineData("host H { scoped Session; singleton Cache; worker (cache: Cache) => {}; }", "H {", "Cache is a singleton, but takes Session, which is scoped")]
     [InlineData("host H { singleton Cache; worker (cache: Cache) => {}; }", "H {", "Cache (registered for Cache) takes a Session, which H doesn't register")]
+    [InlineData("host H { singleton Orders; singleton Billing; worker (orders: Orders) => {}; }", "H {", "Billing can't be made, as it needs itself: Billing → Orders → Billing. Take one of them out")]
+    [InlineData("host H { singleton Clock => LoggingClock; worker (clock: Clock) => {}; }", "H {", "Clock can't be made, as it needs itself: Clock (LoggingClock) → Clock (LoggingClock).")]
+    [InlineData("host H { singleton Clock => LoggingClock; configure { Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<Clock>(builder.Services, provider => FixedClock()); } worker (clock: Clock) => {}; }", null, null)]
+    [InlineData("host H { singleton Top; singleton Left; singleton Right; singleton Store; worker (top: Top) => {}; }", null, null)]
     public void A_hosts_handlers_need_services_it_registers(string host, string? at, string? message)
     {
         var text = Services + host;
