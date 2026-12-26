@@ -1257,7 +1257,8 @@ It has two costs:
 
 ### Refused saves and `unique`: a design
 
-**Status:** agreed. Step 1, `unique`, is done (see [plugins](plugins.md#data-ef-core-databases)); steps 2 and 3 are next.
+**Status:** agreed. Steps 1 and 2, `unique` and `TrySaveChangesAsync`, are done (see
+[plugins](plugins.md#a-refused-save)); step 3, apps/tracker, is next.
 
 **The problem.** A database can refuse a save for reasons a program expects: a code that's taken, a project removed a
 moment ago. Today that's a `DbUpdateException`, whose cause is another exception, different for each provider. A program
@@ -1337,6 +1338,8 @@ enum TrackerDbRefusal {
 - **It works with error sets:** `(await db.TrySaveChangesAsync())?` in a function returning `Result<T, _>` adds it to the
   set, and an endpoint answers 409 or 404. The response names the variant, and so the table and column. A public API
   should turn it into an error of its own, as `AddProject` does.
+- **A table that doesn't declare its key** has `ProjectsKeyTaken`, as the plugin writes the enum before it knows the row's
+  fields.
 - **Two variants of one name** (`unique (a, bC)` and `unique (aB, c)`) are an error saying which clauses made them.
 
 **What isn't an `Err`:**
@@ -1357,11 +1360,12 @@ Server replying in German.
   are translated, but the name isn't.
 - **A foreign key:** Piper.Data asks the database which parent is missing, or which table still refers to the row. SQLite
   doesn't say, and the others say whether it's a missing parent or one in use only in words that are translated. It's a query or a few, only after a
-  refusal. If another request has put things right by then, there's nothing to find, and the exception is thrown.
+  refusal, and none when only one foreign key could have refused it. If another request has put things right by then, there's nothing to find, and the exception is thrown.
 - **A row in use whose children are loaded** needs one more change. `Remove` itself throws an `InvalidOperationException`
   today, before any save. With EF Core's `CascadeDeleteTiming` set to `OnSaveChanges`, the save throws instead (tried),
-  where `TrySaveChangesAsync` can give `ProjectsInUse`. It also means that children removed by `on delete cascade` are
-  marked as removed when saving, rather than at `Remove`. This part isn't in the prototype.
+  so `TrySaveChangesAsync` looks for those children first, and gives `ProjectsInUse`. EF Core has no public way to set that
+  for every context, so Piper.Data replaces its state manager, which is internal, as its model differ is. It also means that children removed by `on delete cascade` are
+  marked as removed when saving, rather than at `Remove`.
 
 **The shape and migrations.** `TrackerDb.schema.json` records each table's `unique`s, and `piper db migrate` writes
 them. Alongside the release still running:
@@ -1379,7 +1383,8 @@ message names the table and columns, with a query that finds them.
 
 1. ~~`unique`~~, done: the clause, its checks, the model with SQL Server's filter, the shape and its breaking changes, and
    migrations. Tested on SQLite, PostgreSQL and SQL Server.
-2. `TrySaveChangesAsync` and the enum, for `unique`, `key`, foreign keys and rows that are gone, tested on all three.
+2. ~~`TrySaveChangesAsync` and the enum~~, done, for `unique`, `key`, foreign keys and rows that are gone. One program of
+   every kind gives the same answers on all three, and on a SQL Server replying in German.
 3. apps/tracker uses both: `unique code` with its migration, and `AddProject`, `AddIssue` and `AddComment` without
    the check before the save.
 

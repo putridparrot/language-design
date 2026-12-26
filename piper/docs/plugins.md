@@ -1591,6 +1591,7 @@ let big = await shop.Orders.Where(o => o.total > 100m).OrderBy(o => o.placed).To
   - Two rows can't swap their values in one save, as each is changed in turn.
   - A table a [projection](#projections-the-read-side) writes can't have one. One actor may take what another gave up,
     and have its events applied first.
+- **A save the database refuses** can be [an error to match on](#a-refused-save), with `TrySaveChangesAsync`.
 - **[Foreign keys](#foreign-keys)** say which table's rows a column refers to, for the database to keep.
 - **Optional fields** are nullable columns, None being NULL, and a query compares one with `== None` (SQL's
   `IS NULL`), `!= None` or `== Some(value)`, whose value can be another row's (`i.ownerId == Some(p.id)`). It can't compare one with an optional variable, as EF Core reads only
@@ -1653,8 +1654,10 @@ database TrackerDb {
   relationship then, so save a row before saving one that refers to it: added in one `SaveChangesAsync`, they may be
   sent in the wrong order, and refused. The same goes for removing them. A row already loaded doesn't show that
   `set null` cleared it until it's read again.
-- **A refused change** is a `DbUpdateException` from `SaveChangesAsync`, and none of that save is kept. Removing a row
-  while EF Core is tracking ones that refer to it is an `InvalidOperationException` instead, before the database is asked.
+- **A refused change** is an `Err` from [`TrySaveChangesAsync`](#a-refused-save), or a `DbUpdateException` from
+  `SaveChangesAsync`, and none of that save is kept. When EF Core is tracking the rows that refer to the one removed,
+  `SaveChangesAsync` throws an `InvalidOperationException` instead, without asking the database. `Remove` itself doesn't
+  throw, and rows tracked that `on delete cascade` removes are marked as removed by the save.
 - **Several columns** go in parentheses, in the order of the other table's key:
   `foreign key (bookId, page) references Pages`. A table can refer to itself, or to one declared after it.
 - **An index** on the columns is made too, unless a `key` or `index` starts with them.
@@ -1671,6 +1674,45 @@ database TrackerDb {
   `db.Projects.Include(p => p.issues)`. Without `Include` it's empty, as if there were none. A list no foreign key is
   declared for is a warning: EF Core makes a cascading one of its own, which migrations leave out. So is a list by a
   foreign key with an optional column, which EF Core can't fill: query the other table instead.
+
+#### A refused save
+
+`TrySaveChangesAsync` (and `TrySaveChanges`) saves as `SaveChangesAsync` does, and gives a `Result`: the number of rows
+written, or why the database refused. The error is an enum the declaration makes, `TrackerDbRefusal` for `TrackerDb`:
+
+```piper
+database TrackerDb {
+    table Projects: Project key id unique code;
+    table Issues: Issue key id foreign key projectId references Projects;
+}
+
+match await db.TrySaveChangesAsync() {
+    Ok(_) => Ok(project),
+    Err(ProjectsCodeTaken) => Err(IssueError.Invalid($"There's already a project {project.code}.")),
+    Err(other) => throw InvalidOperationException($"Not saved: {other}"),
+}
+```
+
+| Variant | Status | Why |
+|---|---|---|
+| `ProjectsIdTaken` | 409 | another row has its `key` (`ProjectsKeyTaken` for a table that doesn't declare one) |
+| `ProjectsCodeTaken` | 409 | another row has the same in a `unique` (`unique (projectId, title)` makes `IssuesProjectIdTitleTaken`) |
+| `IssuesProjectIdMissing` | 409 | the row a `foreign key` refers to isn't there |
+| `ProjectsInUse(by)` | 409 | a row being removed is still referred to, by a row of table `by` |
+| `RowGone(table)` | 404 | a row being updated or removed isn't there |
+
+- **The same on every database.** SQLite, PostgreSQL and SQL Server each say it their own way, and Piper.Data reads all
+  three. It may ask the database which foreign key it was, only after a refusal.
+- **Checked as it compiles:** renaming a column renames its variant, so each `match` naming it is an error until it's
+  changed. Two clauses that would make one name are an error.
+- **As an error of your function's:** `(await db.TrySaveChangesAsync())?` in one returning `Result<T, _>` adds it to the
+  [set](language.md#errors-as-values-result), and an endpoint answers its status. The response names the variant, and so
+  the table and column. A public API should turn it into an error of its own.
+- **Which row** it was isn't said, as only SQLite knows. Nor is a second reason, if there are two.
+- **Still thrown:** anything the declaration doesn't say. A lost connection, a timeout, text too long for its column, a
+  constraint made by hand, one of Piper's own tables.
+- **After an `Err`** nothing from that save is kept, and the rows are still waiting: saving again tries them again. Correct
+  or remove them, or call `db.ChangeTracker.Clear()`. A transaction you began can still be used.
 
 #### Migrations: a database's shape, and the SQL that changes it
 
