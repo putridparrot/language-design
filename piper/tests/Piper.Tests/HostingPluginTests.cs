@@ -147,6 +147,8 @@ public class HostingPluginTests
                 let log = Log();
                 using let host = Worker(log);
                 let lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
+                mut told = false;
+                let _ = lifetime.ApplicationStopping.Register(() => { told = PiperHost.WhenStarted(host.Services).IsCompleted; });
                 await host.StartAsync();
                 mut failed = false;
                 try {
@@ -156,6 +158,7 @@ public class HostingPluginTests
                 }
                 Assert(failed, "WhenStarted should throw");
                 Assert(lifetime.ApplicationStopping.IsCancellationRequested, "it should be stopping");
+                Assert(!told, "it should be stopping before WhenStarted says so");
                 AssertEqual(1, Environment.ExitCode);
                 Environment.ExitCode = 0;
                 await host.StopAsync();
