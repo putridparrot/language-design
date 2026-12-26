@@ -4,6 +4,13 @@
 
 - New: `??` and `?.` in a query's lambdas: `db.Issues.Select(i => i.assignee ?? "nobody")`, `Where(i => (i.points ?? 0) > 7)`. They
   were an error (PIP0397). EF Core turns them into SQL, the same on SQLite, PostgreSQL and SQL Server.
+- **Breaking:** the row a `LeftJoin` or `RightJoin` may not find is an optional, in memory and in a query. In
+  `issues.LeftJoin(people, i => i.ownerId, p => Some(p.id), (i, p) => …)`, `p` is a `Person?`: write `p?.name ?? "nobody"`
+  where it was `p.name`, which threw or gave a null when there was no person. A function passed by name takes a `Person?`
+  too. The same goes for any .NET method that says its lambda may be given null for its own type parameter.
+- New: `RightJoin` by an optional column in a query.
+- Fixed: a mistake inside a lambda such as `people.Select(p => p.nmae)` is reported as what it is. It was "No overload of
+  'Select' accepts arguments (List<Person>, Delegate)".
 
 ## 0.1.10
 

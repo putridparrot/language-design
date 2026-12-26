@@ -1684,8 +1684,10 @@ database TrackerDb {
   `db.Issues.Join(db.Projects, i => i.projectId, p => p.id, (i, p) => i.title + " in " + p.name)`. By an
   optional column, the other key is in `Some`: `db.Issues.Join(db.People, i => i.ownerId, p => Some(p.id), …)`, which
   leaves out issues with no owner. `LeftJoin` keeps them, and `GroupJoin` gives each row all of its matches. None never
-  matches None in a join, as in SQL. In a `LeftJoin`, Piper doesn't know that the other row may be missing: `p.name` is
-  typed as a `string`, and is null for an issue with no owner. A class can have a list
+  matches None in a join, as in SQL. In a `LeftJoin` the other row may be missing, so it's an optional:
+  `db.Issues.LeftJoin(db.People, i => i.ownerId, p => Some(p.id), (i, p) => i.title + ": " + (p?.name ?? "nobody"))`, and
+  `p == None` is one with no owner. In a `RightJoin` it's the first row that may be. Join to rows, not to values: a missing
+  `int` is 0. A class can have a list
   of them, which the foreign key fills when a query asks: `public let issues: List<Issue> = [];` with
   `db.Projects.Include(p => p.issues)`. Without `Include` it's empty, as if there were none. A list no foreign key is
   declared for is a warning: EF Core makes a cascading one of its own, which migrations leave out. So is a list by a

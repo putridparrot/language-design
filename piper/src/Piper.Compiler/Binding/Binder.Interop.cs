@@ -20,7 +20,8 @@ public sealed partial class Binder
 {
     /// <param name="IsOut">An <c>out</c> parameter: <see cref="Type"/> is what it produces.</param>
     /// <param name="NullWhenFalse">An out parameter marked <c>[MaybeNullWhen(false)]</c>: null only when the method returns false.</param>
-    private sealed record ClrParameter(TypeSymbol Type, ClrBoundary Boundary, bool IsOut = false, bool NullWhenFalse = false, bool IsRef = false);
+    /// <param name="MayBeNull">For a delegate, a bit for each parameter it may be given null for (see <see cref="MayBeNull"/>): an Option to Piper.</param>
+    private sealed record ClrParameter(TypeSymbol Type, ClrBoundary Boundary, bool IsOut = false, bool NullWhenFalse = false, bool IsRef = false, int MayBeNull = 0);
 
     /// <summary>A .NET method or constructor as Piper sees it. <see cref="ParamsElement"/> is set for a <c>params</c> array.</summary>
     private sealed record ClrCandidate(
@@ -474,6 +475,9 @@ public sealed partial class Binder
         if (arguments.Any(a => a.Type == TypeSymbol.Error || (a.Out is { Declaration: null, IsDiscard: false } && a.OutVariable is null)))
             return null;
 
+        // Why each generic method's type arguments couldn't be inferred, when it's for a mistake in a lambda.
+        List<List<Diagnostic>>? lambdasFailed = null;
+
         List<(ClrCandidate Candidate, int[] Scores, bool Expanded, int[]? Positions)> Applicable(bool lambdaShapesOnly)
         {
             var applicable = new List<(ClrCandidate Candidate, int[] Scores, bool Expanded, int[]? Positions)>();
@@ -489,7 +493,7 @@ public sealed partial class Binder
                 }
                 else if (member is MethodInfo { IsGenericMethodDefinition: true } inferable)
                 {
-                    if (InferMethodTypeArguments(inferable, arguments, map) is not { } inferred || !MeetsConstraints(inferable, inferred))
+                    if (InferMethodTypeArguments(inferable, arguments, map, lambdasFailed) is not { } inferred || !MeetsConstraints(inferable, inferred))
                         continue;
                     memberMap = inferred;
                 }
@@ -509,8 +513,14 @@ public sealed partial class Binder
         var applicable = Applicable(lambdaShapesOnly: false);
         if (applicable.Count == 0)
         {
-            if (!ReportLambdaErrors(Applicable(lambdaShapesOnly: true), arguments))
+            lambdasFailed = [];
+            if (!ReportLambdaErrors(Applicable(lambdaShapesOnly: true), arguments) && !ReportInferenceErrors(lambdasFailed))
             {
+                if (TakesMissingRow(members, arguments, map) is { } function)
+                {
+                    _diagnostics.ReportMayBeMissing(function.Span, function.Type!);
+                    return null;
+                }
                 var described = arguments.Select(a => a.Type ?? (a.None is not null ? _option : ClrTypeSymbol.For(typeof(Delegate))));
                 // A markup literal's hole or attribute (a call to PiperHtml, which markup is written as) holding what
                 // can't go in markup: said in markup's terms, at the hole.
@@ -551,7 +561,7 @@ public sealed partial class Binder
                 return ConvertClrArgument(BindExpression(none, optional), parameter);
             }
             if (argument.Lambda is { } lambda)
-                return BindLambda(lambda, parameter.Type);
+                return BindLambda(lambda, parameter.Type, parameter.MayBeNull);
             return IsNullableSequence(ClrParameterType(chosen, chosenPositions?[i] ?? i, isExpanded))
                 ? ToNullableSequence(argument.Bound!, parameter.Type)
                 : ConvertClrArgument(argument.Bound!, parameter);
@@ -966,14 +976,90 @@ public sealed partial class Binder
         {
             if (arguments[i].Lambda is not { } lambda)
                 continue;
-            var delegateTypes = byShape.Select(c => ParameterFor(c.Candidate, c.Positions?[i] ?? i, c.Expanded).Type).Distinct();
+            var delegateTypes = byShape.Select(c => ParameterFor(c.Candidate, c.Positions?[i] ?? i, c.Expanded)).DistinctBy(p => (p.Type, p.MayBeNull));
             var common = delegateTypes
-                .Select(type => TrialDiagnostics(() => BindLambda(lambda, type)).Where(d => d.Severity == DiagnosticSeverity.Error))
+                .Select(parameter => TrialDiagnostics(() => BindLambda(lambda, parameter.Type, parameter.MayBeNull)).Where(d => d.Severity == DiagnosticSeverity.Error))
                 .Aggregate((all, next) => all.Intersect(next).ToList());
             errors.AddRange(common);
         }
         _diagnostics.AddRange(errors);
         return errors.Count > 0;
+    }
+
+    /// <summary>
+    /// When no overload accepts the arguments because a lambda's body has errors, so what it gives (`Select`'s TResult)
+    /// can't be inferred, reports those errors: the ones it has for every overload it could be for. False if there are none.
+    /// </summary>
+    private bool ReportInferenceErrors(List<List<Diagnostic>> failed)
+    {
+        if (failed.Count == 0)
+            return false;
+        var common = failed.Aggregate((all, next) => [.. all.Intersect(next)]);
+        _diagnostics.AddRange(common);
+        return common.Count > 0;
+    }
+
+    /// <summary>
+    /// A function given to <c>LeftJoin</c> that can't be told the row is missing, or null: <c>fn Show(i: Issue, p: Person)</c>, or any
+    /// kept in a variable, which is one type of delegate and can't be made another.
+    /// </summary>
+    private ClrArgument? TakesMissingRow(IEnumerable<MethodBase> members, List<ClrArgument> arguments, IReadOnlyDictionary<Type, TypeSymbol> map)
+    {
+        foreach (var method in members.OfType<MethodInfo>().Where(m => m.IsGenericMethodDefinition))
+        {
+            var parameters = method.GetParameters();
+            for (int i = 0; i < Math.Min(parameters.Length, arguments.Count); i++)
+            {
+                if (arguments[i] is { Bound: not null, Type: { } type } argument && MayBeNull(parameters[i], method) is not 0 and var nulls &&
+                    DelegateSignature(LambdaTarget(type)) is { } signature &&
+                    signature.Parameters.Where((p, n) => (nulls & (1 << n)) != 0).Any(p =>
+                        ClrTypes.IsNullableAtBoundary(p) || argument.Bound is not BoundFunctionReferenceExpression && p.IsOption && ClrTypes.IsNullableAtBoundary(p.TypeArguments[0])))
+                {
+                    return argument;
+                }
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Which parameters of the delegate that <paramref name="info"/> takes may be given null, a bit for each: those whose
+    /// type is the method's own type parameter marked <c>?</c>, as the row that may be missing is in
+    /// <c>LeftJoin(…, Func&lt;TOuter, TInner?, TResult&gt;)</c>.
+    /// </summary>
+    private static int MayBeNull(ParameterInfo info, MemberInfo member)
+    {
+        var type = LambdaTarget(info.ParameterType);
+        if (!type.IsGenericType || !type.IsSubclassOf(typeof(MulticastDelegate)) || !type.GetGenericArguments().Any(a => a.IsGenericMethodParameter))
+            return 0;
+        // The compiler writes a flag for each type as it's written, outermost first (a value type has none unless it's
+        // generic), or one flag for them all, or, when most are alike, leaves it to the method or its class.
+        var written = info.CustomAttributes.FirstOrDefault(a => a.AttributeType.Name == "NullableAttribute")?.ConstructorArguments[0].Value;
+        var flags = (written as IReadOnlyList<CustomAttributeTypedArgument>)?.Select(f => (byte)f.Value!).ToArray();
+        byte? all = written as byte?;
+        for (var scope = member; written is null && all is null && scope is not null; scope = scope.DeclaringType)
+            all = NullableFlag(scope.CustomAttributes, "NullableContextAttribute");
+
+        // The flag of each of the delegate's type arguments.
+        int position = type == info.ParameterType ? 1 : 2;
+        var nullable = new Dictionary<int, bool>();
+        foreach (var (argument, index) in type.GetGenericArguments().Select((a, i) => (a, i)))
+        {
+            nullable[index] = argument.IsGenericMethodParameter && (flags is null ? all == 2 : position < flags.Length && flags[position] == 2);
+            position += Flags(argument);
+        }
+        int result = 0;
+        foreach (var (parameter, index) in type.GetGenericTypeDefinition().GetMethod("Invoke")!.GetParameters().Select((p, i) => (p, i)))
+        {
+            if (index < 32 && parameter.ParameterType is { IsGenericTypeParameter: true } own && nullable[own.GenericParameterPosition])
+                result |= 1 << index;
+        }
+        return result;
+
+        static int Flags(Type type) =>
+            type.HasElementType ? (type.IsByRef ? 0 : 1) + Flags(type.GetElementType()!)
+            : (type.IsValueType && !type.IsGenericType || Nullable.GetUnderlyingType(type) is not null ? 0 : 1) +
+              (type.IsGenericType ? type.GetGenericArguments().Sum(Flags) : 0);
     }
 
     /// <summary>The diagnostics <paramref name="bind"/> reports, without reporting them.</summary>
@@ -1015,8 +1101,8 @@ public sealed partial class Binder
                 { Out: not null } => 0,
                 { Ref: not null, Bound: var target } => target!.Type == parameter.Type ? 0 : null,
                 { None: not null } => TakesNone(parameter) ? 0 : null,
-                { Lambda: { } lambda } when lambdaShapesOnly => FitsShape(lambda, parameter.Type) ? 0 : null,
-                { Lambda: { } lambda } => LambdaScore(lambda, parameter.Type),
+                { Lambda: { } lambda } when lambdaShapesOnly => FitsShape(lambda, parameter) ? 0 : null,
+                { Lambda: { } lambda } => LambdaScore(lambda, parameter),
                 // `IEnumerable<decimal?>` (Enumerable.Sum's): Piper reads it as a sequence of Options, but a Piper list
                 // of them holds Option<decimal>, not Nullable<decimal>. A sequence is converted on the way (see
                 // ToNullableValues); anything else holding a Nullable (a List<int?>, an int?[]) can't be given one.
@@ -1035,15 +1121,16 @@ public sealed partial class Binder
     /// Binds the lambda against a candidate's delegate type without reporting anything; null if that fails.
     /// Ranks by how well the body's value fits the delegate's return type (C# prefers Func&lt;int&gt; to Func&lt;long&gt; for <c>() =&gt; 1</c>).
     /// </summary>
-    private int? LambdaScore(LambdaExpressionSyntax lambda, TypeSymbol delegateType)
+    private int? LambdaScore(LambdaExpressionSyntax lambda, ClrParameter parameter)
     {
+        var delegateType = parameter.Type;
         // `app.MapGet("/", (id: int) => …)`: as in C#, a lambda whose parameters are all typed has a natural type (a Func
         // or Action), so it can be any Delegate. A specific delegate type matches better.
         if (TakesAnyDelegate(delegateType, lambda))
             return Trial(() => BindLambda(lambda, null), out bool natural) is BoundLambdaExpression && !natural ? 15 : null;
         if (DelegateSignature(LambdaTarget(delegateType)) is not { } signature || signature.Parameters.Length != lambda.Parameters.Length)
             return null;
-        var bound = Trial(() => BindLambda(lambda, delegateType), out bool failed);
+        var bound = Trial(() => BindLambda(lambda, delegateType, parameter.MayBeNull), out bool failed);
         if (failed || bound is not BoundLambdaExpression { BodyType: var body, ReturnType: var returns })
             return null;
         if (body == returns || body == TypeSymbol.Never)
@@ -1059,8 +1146,9 @@ public sealed partial class Binder
     /// Whether the lambda's parameters fit <paramref name="delegateType"/>, ignoring its body: as many of them, and any
     /// types they're annotated with the delegate's (so `(clock: Clock) => …` isn't a RequestDelegate's HttpContext).
     /// </summary>
-    private bool FitsShape(LambdaExpressionSyntax lambda, TypeSymbol delegateType)
+    private bool FitsShape(LambdaExpressionSyntax lambda, ClrParameter parameter)
     {
+        var delegateType = parameter.Type;
         if (TakesAnyDelegate(delegateType, lambda))
             return true;
         if (DelegateSignature(LambdaTarget(delegateType)) is not { } signature || signature.Parameters.Length != lambda.Parameters.Length)
@@ -1114,6 +1202,9 @@ public sealed partial class Binder
     {
         var argument = bound.Type;
         var target = parameter.Type;
+        // A function for `LeftJoin` takes the row that may be missing as an optional, and is given it as one (see ConvertClrArgument).
+        if (parameter.MayBeNull != 0 && DelegateSignature(LambdaTarget(argument)) is not null)
+            return bound is BoundFunctionReferenceExpression && FitsDelegate(argument, target, parameter.MayBeNull) ? 1 : null;
         // An argument that never completes (`{ throw … }`) fits any parameter.
         if (argument == target || argument == TypeSymbol.Never)
             return 0;
@@ -1179,14 +1270,24 @@ public sealed partial class Binder
     /// Whether a function whose natural delegate type is <paramref name="natural"/> (a Func or Action) can be the delegate
     /// type <paramref name="target"/>: the same parameter types and result.
     /// </summary>
-    private bool FitsDelegate(TypeSymbol natural, TypeSymbol target) =>
+    private bool FitsDelegate(TypeSymbol natural, TypeSymbol target, int mayBeNull = 0) =>
         DelegateSignature(natural) is { } have && DelegateSignature(target) is { } want &&
-        have.Parameters.SequenceEqual(want.Parameters) && have.Return == want.Return;
+        have.Parameters.SequenceEqual(want.Parameters.Select((p, i) => (mayBeNull & (1 << i)) != 0 ? _option.Construct([p]) : p)) && have.Return == want.Return;
 
     private BoundExpression ConvertClrArgument(BoundExpression argument, ClrParameter parameter)
     {
         if (ConvertInterpolatedArgument(argument, parameter.Type) is { } kind)
             return kind;
+        // `people.LeftJoin(…, Show)`: `(i, p) => Show(i, p)`, with p None when it's null.
+        if (argument is BoundFunctionReferenceExpression named && parameter.MayBeNull != 0 && DelegateSignature(argument.Type) is { } shown)
+        {
+            var given = shown.Parameters.Select((type, i) => new VariableSymbol($"arg{i}", type, isMutable: false, VariableKind.Parameter)).ToImmutableArray();
+            var call = new BoundCallExpression(named.Function, named.TypeArguments, [.. given.Select(g => (BoundExpression)new BoundVariableExpression(g))], shown.Return);
+            return new BoundLambdaExpression(given, new BoundBlockExpression([], call, shown.Return), shown.Return, shown.Return, isExpressionBodied: true, parameter.Type)
+            {
+                MayBeNull = [.. given.Where((_, i) => (parameter.MayBeNull & (1 << i)) != 0)],
+            };
+        }
         // A function named as a value becomes the delegate type the method takes; C# converts the method group too.
         if (argument is BoundFunctionReferenceExpression reference && argument.Type != parameter.Type && FitsDelegate(argument.Type, parameter.Type))
             return new BoundFunctionReferenceExpression(reference.Function, reference.TypeArguments, parameter.Type);
@@ -1213,8 +1314,10 @@ public sealed partial class Binder
     /// ordinary arguments, then from lambdas whose parameter types are known by then (their bodies give the
     /// result type, as in <c>Select(x =&gt; x * 2)</c>). Null if some type argument can't be inferred.
     /// </summary>
-    private Dictionary<Type, TypeSymbol>? InferMethodTypeArguments(MethodInfo method, List<ClrArgument> arguments, IReadOnlyDictionary<Type, TypeSymbol> map)
+    private Dictionary<Type, TypeSymbol>? InferMethodTypeArguments(MethodInfo method, List<ClrArgument> arguments, IReadOnlyDictionary<Type, TypeSymbol> map,
+        List<List<Diagnostic>>? lambdasFailed = null)
     {
+        var mistakes = new List<Diagnostic>();
         var generics = method.GetGenericArguments();
         var result = new Dictionary<Type, TypeSymbol>(map);
         var parameters = method.GetParameters();
@@ -1243,6 +1346,8 @@ public sealed partial class Binder
                 InferClr(parameters[i].ParameterType is { IsByRef: true } byRef ? byRef.GetElementType()! : parameters[i].ParameterType, bound.Type, result, generics);
         }
 
+        int LambdaMayBeNull(int i) => i < count ? MayBeNull(parameters[i], method) : 0;
+
         // A lambda's parameter: for one past the fixed ones, the `params` array's element (`First(stop => …, stop => …)`).
         Type? LambdaParameter(int i) =>
             hasParams && i >= parameters.Length - 1 ? parameters[^1].ParameterType.GetElementType()
@@ -1269,16 +1374,26 @@ public sealed partial class Binder
                 if (lambdaParameters.Any(p => p is null) || lambdaParameters.Count != lambda.Parameters.Length)
                     continue;
 
-                var bound = Trial(() => BindLambdaWith(lambda, lambdaParameters!, returnType: null, delegateType: null), out bool failed);
+                var bound = Trial(() => BindLambdaWith(lambda, lambdaParameters!, returnType: null, delegateType: null, LambdaMayBeNull(i)), out bool failed);
                 if (failed || bound is not BoundLambdaExpression typed)
+                {
+                    if (failed && lambdasFailed is not null)
+                    {
+                        mistakes.AddRange(TrialDiagnostics(() => BindLambdaWith(lambda, lambdaParameters!, returnType: null, delegateType: null, LambdaMayBeNull(i)))
+                            .Where(d => d.Severity == DiagnosticSeverity.Error));
+                    }
                     continue;
+                }
                 // The delegate's return type: for an async lambda, the Task rather than its result.
                 InferClr(invoke.ReturnType, DelegateSignature(typed.Type)?.Return ?? typed.ReturnType, result, generics);
                 progress = !Unresolved(invoke.ReturnType, generics, result);
             }
         }
 
-        return generics.All(result.ContainsKey) ? result : null;
+        bool inferred = generics.All(result.ContainsKey);
+        if (inferred || mistakes.Count > 0)
+            lambdasFailed?.Add([.. mistakes.Distinct()]);
+        return inferred ? result : null;
     }
 
     /// <summary>
@@ -1438,7 +1553,17 @@ public sealed partial class Binder
 
             var (type, boundary) = mapped;
             // A parameter that accepts (or produces) null takes the plain type; the Option is converted at the call.
-            parameters.Add(new ClrParameter(boundary == ClrBoundary.NullableReference ? type.TypeArguments[0] : type, boundary, isOut, nullWhenFalse, isRef));
+            var plain = boundary == ClrBoundary.NullableReference ? type.TypeArguments[0] : type;
+            int mayBeNull = MayBeNull(info, member);
+            if (mayBeNull != 0 && DelegateSignature(LambdaTarget(plain)) is { } signature)
+            {
+                for (int p = 0; p < signature.Parameters.Length; p++)
+                {
+                    if (!ClrTypes.IsNullableAtBoundary(signature.Parameters[p]))
+                        mayBeNull &= ~(1 << p);
+                }
+            }
+            parameters.Add(new ClrParameter(plain, boundary, isOut, nullWhenFalse, isRef, mayBeNull));
             if (!info.IsOptional)
                 required = i + 1;
 

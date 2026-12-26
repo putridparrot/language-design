@@ -302,11 +302,11 @@ internal sealed class OptionComparisons(IModel model) : ExpressionVisitor
     /// A join by an optional column, <c>db.Issues.Join(db.People, i =&gt; i.ownerId, p =&gt; Some(p.id), …)</c>, as each
     /// issue's people whose id is its owner's, which EF Core makes the same <c>INNER JOIN</c>. Given the join itself,
     /// it would find that an Option is never the value it holds. A row whose column is None joins none, as in SQL.
-    /// <c>LeftJoin</c> has none of them as one that's null, and <c>GroupJoin</c> is given them all.
+    /// <c>LeftJoin</c> has none of them as one that's null, <c>RightJoin</c> is one the other way round, and <c>GroupJoin</c> is given them all.
     /// </summary>
     private Expression? Join(MethodCallExpression node)
     {
-        if (node.Method.DeclaringType != typeof(Queryable) || node.Method.Name is not ("Join" or "LeftJoin" or "GroupJoin") || node.Arguments.Count != 5 ||
+        if (node.Method.DeclaringType != typeof(Queryable) || node.Method.Name is not ("Join" or "LeftJoin" or "RightJoin" or "GroupJoin") || node.Arguments.Count != 5 ||
             node.Method.GetGenericArguments() is not [var outer, var inner, var key, var result] || OptionValueType(key) is not { } stored ||
             Lambda(node.Arguments[2]) is not { } outerKey || Lambda(node.Arguments[3]) is not { } innerKey || Lambda(node.Arguments[4]) is not { } made ||
             JoinedBy(outerKey.Body, stored) is not { } outerValue || JoinedBy(innerKey.Body, stored) is not { } innerValue)
@@ -315,6 +315,15 @@ internal sealed class OptionComparisons(IModel model) : ExpressionVisitor
         }
         // None on both sides isn't a match, as NULL isn't in a join, though it is in a query's `==`.
         var match = Expression.AndAlso(Expression.NotEqual(outerValue, Expression.Constant(null, stored)), Expression.Equal(outerValue, innerValue));
+        // `people.RightJoin(issues, …)` is `issues.LeftJoin(people, …)`, given its rows the other way round.
+        if (node.Method.Name == "RightJoin")
+        {
+            var people = Expression.Call(typeof(Queryable), nameof(Queryable.DefaultIfEmpty), [outer], Expression.Call(typeof(Queryable), nameof(Queryable.Where), [outer],
+                Visit(node.Arguments[0]), Expression.Quote(Expression.Lambda(match, outerKey.Parameters))));
+            return Expression.Call(typeof(Queryable), nameof(Queryable.SelectMany), [inner, outer, result], Visit(node.Arguments[1]),
+                Expression.Quote(Expression.Lambda(typeof(Func<,>).MakeGenericType(inner, typeof(IEnumerable<>).MakeGenericType(outer)), people, innerKey.Parameters)),
+                Expression.Quote(Expression.Lambda(Visit(made.Body), made.Parameters[1], made.Parameters[0])));
+        }
         Expression matching = Expression.Call(typeof(Queryable), nameof(Queryable.Where), [inner],
             Visit(node.Arguments[1]), Expression.Quote(Expression.Lambda(match, innerKey.Parameters)));
         if (node.Method.Name == "GroupJoin")

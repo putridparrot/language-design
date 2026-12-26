@@ -1037,6 +1037,10 @@ points.Add(Point(1, 2));                   // and can hold Piper values
     properties, `out` parameters, tasks (`DeserializeAsync<T>`), and passing a `T?` where .NET takes one. As in C#, a
     value-type `T` has no null: `Read<int>` is never `None`, and `Head(List<int>())` over `FirstOrDefault()` is
     `Some(0)`, where `FirstOrDefault()` on a `List<int>` written as such is the plain `0` it is in C#.
+  - A lambda is given a `T?` where .NET says that its own type parameter may be null there. That's the row a `LeftJoin` or
+    `RightJoin` may not find: `issues.LeftJoin(people, i => i.ownerId, p => Some(p.id), (i, p) => p?.name ?? "nobody")`. A
+    function passed by name takes a `Person?` for it, and one kept in a variable can't be passed there. A value type has no
+    null, so a missing `int` is 0, as in C#.
 - **`extend` on .NET types:** a non-generic .NET type can be extended like a builtin, e.g. `extend StringBuilder { fn Line(s: string) { this.AppendLine(s); } }`, but not with a member name it already has.
 - **Generic and extension methods:** type arguments are inferred from the arguments, including lambdas, and extension methods from imported namespaces apply, so LINQ works: `numbers.Where(n => n > 2).Select(n => n * 10).ToList()`.
 - **Indexers and setters:** `list[0]`, `ages["Ada"] = 36`, `ages["Ada"] += 1` and `builder.Length = 0` use .NET indexers, arrays and property setters.

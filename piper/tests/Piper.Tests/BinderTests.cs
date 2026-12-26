@@ -1859,6 +1859,77 @@ public class BinderTests
         AssertSingleError("PIP0397", "using System; using System.Linq.Expressions; record P(email: string?); " +
             "fn f(checked: Result<string, string>) { let t: Expression<Func<P, " + type + ">> = p => " + body + "; }");
 
+    private const string Joined = """
+        using System;
+        using System.Collections.Generic;
+        using System.Linq;
+        record P(id: int, name: string);
+        record I(id: int, who: int?);
+        fn Name(i: I, p: P?) => string = p?.name ?? "-";
+        fn Plain(i: I, p: P) => string = p.name;
+        fn Missing<T>(keys: List<int>, rows: List<T>, key: (T) => int) => string = string.Join(",", keys.LeftJoin(rows, k => k, key, (k, r) => r == None));
+
+        """;
+
+    /// <summary>.NET marks the row a left or right join may not find as one that may be null, so it's an optional.</summary>
+    [Fact]
+    public void A_joins_missing_row_is_an_optional()
+    {
+        var result = Compilation.Compile(Joined + """
+            fn Main() {
+                let ps = [P(1, "ada")];
+                let xs = [I(1, Some(1)), I(2, None)];
+                fn Show<T>(rows: IEnumerable<T>) { PrintLine(string.Join(",", rows)); }
+                Show(xs.LeftJoin(ps, i => i.who, p => Some(p.id), (i, p) => p?.name ?? "-"));
+                Show(xs.LeftJoin(ps, i => i.who, p => Some(p.id), (i: I, p: P?) => p?.name));
+                Show(xs.LeftJoin<I, P, int?, bool>(ps, i => i.who, p => Some(p.id), (i, p) => p == None));
+                Show(xs.LeftJoin(ps, i => i.who, p => Some(p.id), Name));
+                Show(xs.AsQueryable().LeftJoin(ps, i => i.who, p => Some(p.id), Name));
+                Show(xs.LeftJoin(ps, i => i.who, p => Some(p.id), (i, p) => { if p is Some(q) { return q.name; } "nobody" }));
+                Show(xs.LeftJoin(ps, i => i.who, p => Some(p.id), (i, p) => { let later = () => p?.name ?? "later"; later() }));
+                Show(xs.LeftJoin(ps, i => i.who, p => Some(p.id), (_, _) => 1));
+                Show(ps.RightJoin(xs, p => Some(p.id), i => i.who, (p, i) => i.id.ToString() + (p?.name ?? "-")));
+                // A value has no null: .NET gives its default, as in C#.
+                Show(xs.LeftJoin([1, 5], i => i.id, n => n, (i, n) => n + 1));
+                Show(xs.LeftJoin(["ada"], i => i.id, n => 1, (i, n) => n ?? "none"));
+                PrintLine(Missing([1, 2], ps, p => p.id));
+                PrintLine(xs.AsQueryable().LeftJoin(ps, i => i.who, p => Some(p.id), (i, p) => p?.name ?? "-").Expression.ToString().Contains("(i, p) => IIF((p != null), p.name, \"-\")"));
+                PrintLine(xs.AsQueryable().LeftJoin(ps, i => i.who, p => Some(p.id), (i, p) => p == None).Expression.ToString().Contains("(i, p) => Not((p != null))"));
+            }
+            """);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        var run = Runner.Run(result.Files, references: result.References);
+        Assert.Empty(run.Errors);
+        Assert.Equal("ada,-\nSome(ada),None\nFalse,True\nada,-\nada,-\nada,nobody\nada,later\n1,1\n1ada,2-\n2,1\nada,none\nFalse,True\nTrue\nTrue\n",
+            run.Output.Replace("\r\n", "\n"));
+    }
+
+    [Theory]
+    [InlineData("xs.LeftJoin(ps, i => i.who, p => Some(p.id), (i, p) => p.name)", "PIP0212", "Type 'P?' has no member 'name'; use '?.name'")]
+    [InlineData("xs.AsQueryable().LeftJoin(ps, i => i.who, p => Some(p.id), (i, p) => p.name)", "PIP0212", "use '?.name'")]
+    [InlineData("ps.RightJoin(xs, p => Some(p.id), i => i.who, (p, i) => p.name)", "PIP0212", "use '?.name'")]
+    [InlineData("xs.LeftJoin(ps, i => i.who, p => Some(p.id), (i: I, p: P) => 1)", "PIP0281", "declared as 'P' but must be 'P?'")]
+    [InlineData("xs.LeftJoin(ps, i => i.who, p => Some(p.id), Plain)", "PIP0274", "A 'Func<I, P, string>' can't be passed here, as what it's given may be missing")]
+    [InlineData("xs.LeftJoin(ps, i => i.who, p => Some(p.id), kept)", "PIP0274", "A 'Func<I, P?, string>' can't be passed here")]
+    // A mistake in a lambda whose result decides the call's type is reported as itself, not as no overload.
+    [InlineData("ps.Select(p => p.nam)", "PIP0212", "Type 'P' has no member 'nam'")]
+    [InlineData("xs.Select(i => i.who.Length)", "PIP0212", "use '?.Length'")]
+    public void A_joins_missing_row_has_to_be_checked(string call, string code, string message)
+    {
+        var result = Compilation.Compile(Joined + $$"""
+            fn Main() {
+                let ps = [P(1, "ada")];
+                let xs = [I(1, Some(1)), I(2, None)];
+                let kept = (i: I, p: P?) => p?.name ?? "-";
+                PrintLine(kept(xs[0], None) + ps.Count.ToString());
+                PrintLine({{call}}.Count());
+            }
+            """);
+        var error = Assert.Single(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+        Assert.Equal(code, error.Code);
+        Assert.Contains(message, error.Message);
+    }
+
     /// <summary>
     /// `??` and `?.` in an expression tree are one condition, without the temporaries they have elsewhere, and a chain of them
     /// is read once through, for a provider to translate. Compiled and run, it gives what a function would.

@@ -615,6 +615,9 @@ public sealed class DiagnosticBag : IEnumerable<Diagnostic>
     public void ReportAmbiguousImport(TextSpan span, string name, IReadOnlyList<string> namespaces) =>
         Error("PIP0273", span, $"'{name}' is ambiguous: it is imported from {string.Join(" and ", namespaces.Select(n => $"'{n}'"))}. Qualify it, e.g. {namespaces[0]}.{name}.");
 
+    public void ReportMayBeMissing(TextSpan span, TypeSymbol function) =>
+        Error("PIP0274", span, $"A '{function}' can't be passed here, as what it's given may be missing. Write a lambda instead, whose parameter for that is optional.");
+
     public void ReportNoApplicableOverload(TextSpan span, string member, IEnumerable<TypeSymbol> arguments) =>
         Error("PIP0274", span, $"No overload of '{member}' accepts arguments ({string.Join(", ", arguments)}).");
 

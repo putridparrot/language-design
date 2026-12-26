@@ -529,6 +529,12 @@ public sealed class BoundLambdaExpression(
     /// <summary>`async x => …`: <see cref="Type"/> returns a Task, and <see cref="ReturnType"/> is the Task's result.</summary>
     public bool IsAsync { get; init; }
 
+    /// <summary>
+    /// Those of its parameters that .NET gives as a value or null (the row a <c>LeftJoin</c> may not find): Options here, whose
+    /// C# parameter is what they hold. Empty once lowered.
+    /// </summary>
+    public ImmutableArray<VariableSymbol> MayBeNull { get; init; } = [];
+
     /// <summary>Its Option parameters may be left out (see <see cref="Syntax.LambdaExpressionSyntax.OptionsMayBeLeftOut"/>).</summary>
     public bool OptionsMayBeLeftOut { get; init; }
 
