@@ -18,6 +18,14 @@ namespace Piper.Plugins.Shared;
 /// </summary>
 internal sealed class RegistrationClauses(string services)
 {
+    private const string Removal = "Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions";
+
+    /// <summary>
+    /// For each service registered (not one of <c>many</c>), a statement removing what's registered for it already: what a
+    /// <c>services</c> block does before its own registrations, so that they replace those of the blocks it includes.
+    /// </summary>
+    public List<StatementSyntax> Replacing { get; } = [];
+
     private const string Many = "many";
 
     // The extension methods are called through their class, so the code works whatever the user's file imports.
@@ -79,6 +87,12 @@ internal sealed class RegistrationClauses(string services)
             p.Report(service.Span, $"'{key}' is registered both with 'many' and without: write it in each, or in none.");
         else if (!isMany)
             p.Report(service.Span, $"'{key}' is already registered (as {first.Lifetime.Text}); a later registration would replace it. To have several, write 'many' in each: '{lifetime.Text} many {key}'.");
+
+        if (!isMany)
+        {
+            Replacing.Add(serviceKey is not null ? p.Template.Statement($"{Removal}.RemoveAllKeyed<$service>({services}, $key);", ("service", service), ("key", serviceKey))
+                : p.Template.Statement(isOpen ? $"{Removal}.RemoveAll({services}, typeof($service));" : $"{Removal}.RemoveAll<$service>({services});", ("service", service)));
+        }
 
         string call;
         var parts = new List<(string, object)> { ("service", service) };

@@ -626,7 +626,115 @@ public class ServicesPluginTests
                 forever Clock = FixedClock("noon");
             }
             fn Main() {}
-            """, "forever", "Expected 'singleton', 'scoped' or 'transient'.");
+            """, "forever", "Expected 'singleton', 'scoped', 'transient' or 'services'.");
+    }
+
+    private const string Blocks = Repositories + """
+        trait Clock { fn Now() => string; }
+        record FixedClock(time: string);
+        extend FixedClock: Clock { fn Now() => string = this.time; }
+        class Report(clock: Clock) { fn Say() => string = $"at {clock.Now()}"; }
+        class Early([FromKeyedServices("early")] clock: Clock) { fn Say() => string = clock.Now(); }
+        class All(all: IEnumerable<Clock>) { fn Say() => string = string.Join(", ", System.Linq.Enumerable.Select(all, c => c.Now())); }
+        services Basics { singleton Clock = FixedClock("noon"); transient Report; transient All; }
+        services Two { singleton many Clock = FixedClock("one"); singleton many Clock = FixedClock("two"); transient All; }
+
+        """;
+
+    /// <summary>What a block registers replaces what those it includes do, all of it, and however they're ordered.</summary>
+    [Theory]
+    [InlineData("services App { services Basics; }", "App", "Report", "at noon")]
+    [InlineData("services App { services Basics; singleton Clock = FixedClock(\"dusk\"); }", "App", "Report", "at dusk")]
+    [InlineData("services App { singleton Clock = FixedClock(\"dusk\"); services Basics; }", "App", "Report", "at dusk")]
+    [InlineData("services App { singleton Clock = FixedClock(\"dusk\"); services Basics; }", "App", "All", "dusk")]
+    // Through another, and by two ways: once, whichever is first.
+    [InlineData("services Mid { services Basics; singleton Clock = FixedClock(\"dusk\"); } services App { services Mid; services Basics; }", "App", "All", "dusk")]
+    [InlineData("services Mid { services Basics; singleton Clock = FixedClock(\"dusk\"); } services App { services Basics; services Mid; }", "App", "All", "dusk")]
+    [InlineData("services Mid { services Basics; singleton Clock = FixedClock(\"dusk\"); } services App { services Mid; singleton Clock = FixedClock(\"dawn\"); }", "App", "All", "dawn")]
+    [InlineData("services A { services Two; } services B { services Two; } services App { services A; services B; }", "App", "All", "one, two")]
+    [InlineData("services App { singleton many Clock = FixedClock(\"three\"); services Two; }", "App", "All", "one, two, three")]
+    // Two that conflict, settled here, or by one between.
+    [InlineData("services Other { singleton Clock = FixedClock(\"dawn\"); } services App { services Basics; services Other; singleton Clock = FixedClock(\"dusk\"); }", "App", "All", "dusk")]
+    [InlineData("services Other { singleton Clock = FixedClock(\"dawn\"); } services Mid { services Basics; services Other; singleton Clock = FixedClock(\"dusk\"); } services App { services Mid; }", "App", "All", "dusk")]
+    [InlineData("services K { singleton Clock[\"early\"] = FixedClock(\"dawn\"); singleton Clock[\"late\"] = FixedClock(\"dusk\"); transient Early; } services App { services K; services Basics; singleton Clock[\"early\"] = FixedClock(\"six\"); }", "App", "Early", "six")]
+    [InlineData("services K { singleton Clock[\"early\"] = FixedClock(\"dawn\"); } services App { services K; services Basics; singleton Clock[\"early\"] = FixedClock(\"six\"); }", "App", "Report", "at noon")]
+    [InlineData("services R { scoped Repository<> => Sql<>; scoped Orders; scoped Everything; } services App { services R; scoped Repository<> => Memory<>; }", "App", "Everything", "memory Order")]
+    [InlineData("services R { scoped Repository<> => Sql<>; scoped Orders; } services App { services R; scoped Repository<Order> => Special; }", "App", "Orders", "special")]
+    // A function written by hand, and one that takes more.
+    [InlineData("fn Hand(services: IServiceCollection, time: string) { services.AddSingleton<Clock>(FixedClock(time)); } services App { services Hand(\"three\"); transient Report; }", "App", "Report", "at three")]
+    public void A_block_can_include_another(string blocks, string block, string service, string said)
+    {
+        var result = Compile(Blocks + blocks + $"\nfn Main() {{ let provider = {block}(ServiceCollection()).BuildServiceProvider(); PrintLine(provider.GetRequiredService<{service}>().Say()); }}");
+        Assert.Empty(result.FormattedDiagnostics);
+        var run = Runner.Run(result.Files, references: result.References);
+        Assert.Empty(run.Errors);
+        Assert.Equal(said, run.Output.Trim());
+    }
+
+    [Theory]
+    [InlineData("services App { services App; }", "App; }", "App can't include itself.")]
+    [InlineData("services App { services Basics; services Basics; }", "Basics; }", "'Basics' is already included.")]
+    [InlineData("services Other { singleton Clock = FixedClock(\"dawn\"); } services App { services Basics; services Other; }", "Other; }", "Basics and Other both register Clock, so which is used would depend on their order. Register Clock here too, to say which, or write 'many' in each to have both.")]
+    // Said once, where the two meet.
+    [InlineData("services Other { singleton Clock = FixedClock(\"dawn\"); } services Mid { services Basics; services Other; /**/ } services App { services Mid; }", "Other; /**/", "Basics and Other both register Clock")]
+    [InlineData("services A { services Basics; singleton Clock = FixedClock(\"a\"); } services B { services Basics; singleton Clock = FixedClock(\"b\"); } services App { services A; services B; }", "B; }", "A and B both register Clock")]
+    [InlineData("services R { scoped Repository<> => Sql<>; } services S { scoped Repository<> => Memory<>; } services App { services R; services S; }", "S; }", "R and S both register Repository<T>")]
+    [InlineData("services App { services Two; singleton Clock = FixedClock(\"dusk\"); }", "services App", "Clock is registered both with 'many' and without")]
+    // Checked with what it includes: a lifetime, and what's replaced.
+    [InlineData("services Scoped { scoped Clock = FixedClock(\"dawn\"); } services App { services Scoped; singleton Report; }", "singleton Report", "Report is a singleton, but takes Clock, which is scoped")]
+    [InlineData("services Shared { singleton Clock = FixedClock(\"dawn\"); singleton Report; } services App { services Shared; scoped Clock = FixedClock(\"dusk\"); }", "services App", "Report is a singleton, but takes Clock, which is scoped")]
+    [InlineData("services Scoped { scoped Clock = FixedClock(\"dawn\"); } services App { services Scoped; singleton Clock = FixedClock(\"dusk\"); singleton Report; }", null, null)]
+    [InlineData("services S { scoped Db; singleton Clock = FixedClock(\"x\"); } services App { singleton Db; services S; singleton Repository<> => WithDb<>; }", null, null)]
+    public void What_a_block_includes_is_checked(string blocks, string? at, string? message)
+    {
+        var text = Blocks + blocks + "\nfn Main() {}";
+        var diagnostics = Compile(text).Diagnostics;
+        if (message is null)
+        {
+            Assert.Empty(diagnostics);
+            return;
+        }
+        var error = Assert.Single(diagnostics);
+        Assert.Equal("PIP0503", error.Code);
+        Assert.Contains(message, error.Message);
+        Assert.Equal(text.LastIndexOf(at!, StringComparison.Ordinal), error.Span.Start);
+    }
+
+    [Fact]
+    public void Blocks_that_include_each_other_are_reported() =>
+        Assert.Equal(["A can't include B, which includes it. (services)", "B can't include A, which includes it. (services)"],
+            Compile(Blocks + "services A { services B; }\nservices B { services A; }\nfn Main() {}").Diagnostics.Select(d => d.Message));
+
+    [Theory]
+    [InlineData("services Nowhere;", "Nowhere")]
+    [InlineData("services Basics; singleton Nowhere;", "Nowhere")]
+    [InlineData("services Basics; singleton Clock[Nowhere] = FixedClock(\"x\");", "Nowhere")]
+    [InlineData("services Basics; singleton Repository<Nowhere> => Special;", "Nowhere")]
+    [InlineData("services Basics(1);", "Basics")]
+    public void What_isnt_there_is_one_error(string clauses, string message) =>
+        Assert.Contains(message, Assert.Single(Compile(Blocks + $"services A {{ {clauses} }}\nfn Main() {{}}").Diagnostics).Message);
+
+    /// <summary>What a test's provider is given instead is what it's checked with, and gets.</summary>
+    [Fact]
+    public void A_test_can_replace_a_service()
+    {
+        var result = Compile(Blocks + """
+            services Test { services Basics; singleton Clock = FixedClock("midnight"); }
+            fn Main() {
+                PrintLine(Basics(ServiceCollection()).BuildServiceProvider().GetRequiredService<Report>().Say());
+                PrintLine(Test(ServiceCollection()).BuildServiceProvider().GetRequiredService<Report>().Say());
+                let both = ServiceCollection();
+                Basics(both);
+                Basics(both);
+                Test(both);
+                Basics(both);
+                PrintLine(both.BuildServiceProvider().GetRequiredService<All>().Say());
+            }
+            """);
+        Assert.Empty(result.FormattedDiagnostics);
+        var run = Runner.Run(result.Files, references: result.References);
+        Assert.Empty(run.Errors);
+        Assert.Equal(["at noon", "at midnight", "midnight"], run.Output.Trim().Split('\n').Select(l => l.Trim()));
     }
 
     [Fact]

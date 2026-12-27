@@ -123,7 +123,8 @@ public static class Compilation
         var shapes = new List<ShapeComparison>();
         plugins.Analyze(program, diagnostics, options.WireShapes, options.ShapeBaseline, shapes);
 
-        var sorted = diagnostics
+        // A plugin can write what it read more than once, such as a type: what's wrong with it is said once.
+        var sorted = diagnostics.Distinct()
             .OrderBy(d => d.Source is null ? -1 : files.IndexOf(d.Source))
             .ThenBy(d => d.Span.Start)
             .ToImmutableArray();
@@ -162,7 +163,7 @@ public static class Compilation
         foreach (var use in registry.KeywordsUsed)
             semantic.AddPluginKeyword(use);
         var sections = document ? registry.Document(program, diagnostics) : [];
-        return new AnalysisResult(files, [.. diagnostics], units, program, semantic) { Plugins = plugins.IsDefault ? [] : plugins, OperatorSections = sections };
+        return new AnalysisResult(files, [.. diagnostics.Distinct()], units, program, semantic) { Plugins = plugins.IsDefault ? [] : plugins, OperatorSections = sections };
     }
 
     /// <summary>The units, with the `test` blocks of shared projects' files left out: those are their own projects' tests.</summary>
