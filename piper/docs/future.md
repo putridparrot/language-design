@@ -1840,7 +1840,7 @@ developer's machine with no cloud at all. What's built so far follows this:
 | Persisted actors' events | `IEventStore`, chosen by `Events:Provider` | `memory`; `sqlite` | `sqlserver` (Azure SQL, Amazon RDS), `postgres` (Amazon RDS and Aurora, Cloud SQL, Azure's) |
 | Cluster membership | `IClusterMembership`, chosen by `Cluster:Provider` | `memory`; `static` (seed nodes); `sqlite` | `postgres`, `sqlserver` (leases in a database the nodes share) |
 | Telemetry | OpenTelemetry's protocol (OTLP) | nothing, or Aspire's dashboard | any OTLP backend (Azure Monitor, AWS X-Ray, Google Cloud Trace, Jaeger) |
-| Feature flags | `IFeatureFlags`, chosen by `Features:Provider` | `config` (the section's values) | to come: a flag service, OpenFeature's providers |
+| Feature flags | `IFeatureFlags`, chosen by `Features:Provider` | `config` (the section's values) | any OpenFeature provider (the openfeature plugin) |
 | Distributed locks | `IDistributedLocks`, chosen by `Locks:Provider` | `memory` | `postgres`, `sqlserver`, `sqlite` (leases in a database the processes share) |
 | Remote actors' transport | `IActorTransport`, chosen by `Actors:Provider` | `memory` | `http` (HTTP/2 on Kestrel, built in); `proto` (Proto.Actor's gRPC, with the proto-actor plugin) |
 
@@ -2128,8 +2128,10 @@ More, around the services themselves:
   Piper's checks: reading one in a workflow is PIP0513 (`await flow.IsOn(flags, …)` records it), and in a simulation
   each flag's answer is one of the run's choices, so both sides are tried and a failure shrinks to the flags that
   cause it. Still to come:
-  - providers beyond configuration (a flag service; OpenFeature's, through its .NET SDK, in a plugin);
-  - the local provider following changes to the configuration without a restart;
+  - ~~providers beyond configuration~~, done: any OpenFeature provider, through its .NET SDK, with the openfeature plugin
+    (see [plugins](plugins.md#flags-from-a-flag-service)); still to come, attributes beside the key (a plan, a country) for a
+    service's rules, and awaiting an answer from a provider that calls its service for each;
+  - ~~the local provider following changes to the configuration without a restart~~, done;
   - flags read in the program listed by `piper doc --ops` with the configuration, so stale ones can be found.
 
 ### Peer-to-peer networking: for discussion

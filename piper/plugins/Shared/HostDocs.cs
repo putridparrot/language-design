@@ -52,8 +52,8 @@ internal static class HostDocs
             Connection,
             new("Lease", $"a number of seconds, `30` if it isn't set, for {Databases}: how long a node is a member after it was last heard from")),
         ["IActorTransport"] = new("memory", "`http`, or `proto` (the proto-actor plugin)", Address),
-        ["IFeatureFlags"] = new("config", "",
-            new Setting("<flag>", "one for each flag: `true` or `false`, a percentage of keys (`10%`), or a section of variants and their shares (`blue: 50`, `green: 50`)")),
+        ["IFeatureFlags"] = new("config", "`openfeature`, or one the program names with `OpenFeatureFlags.Register` (the openfeature plugin), with its own settings",
+            new Setting("<flag>", "for `config`, one for each flag: `true` or `false`, a percentage of keys (`10%`), or a section of variants and their shares (`blue: 50`, `green: 50`)")),
     };
 
     /// <summary>Writes a section of the page for each section of the configuration <paramref name="owner"/>'s clauses read.</summary>

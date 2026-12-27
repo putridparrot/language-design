@@ -11,6 +11,7 @@ namespace Piper.Runtime;
 public sealed class ProviderSettings
 {
     private readonly Dictionary<string, string?> _values;
+    private readonly Action<Action<ProviderSettings>>? _changes;
 
     public ProviderSettings(string section, IEnumerable<KeyValuePair<string, string?>> values)
     {
@@ -22,6 +23,16 @@ public sealed class ProviderSettings
                 _values[key] = value;
         }
     }
+
+    /// <param name="changes">Has a function called with the section as it then is, each time it may have changed.</param>
+    public ProviderSettings(string section, IEnumerable<KeyValuePair<string, string?>> values, Action<Action<ProviderSettings>> changes)
+        : this(section, values) => _changes = changes;
+
+    /// <summary>
+    /// Calls <paramref name="changed"/> with the settings as they then are, each time their configuration may have changed (a file is often
+    /// said to have when it hasn't), for a provider that can follow them without a restart. Settings from what can't change never call it.
+    /// </summary>
+    public void OnChange(Action<ProviderSettings> changed) => _changes?.Invoke(changed);
 
     /// <summary>No settings: the local provider, for a test or a program choosing it in code.</summary>
     public static ProviderSettings Empty(string section) => new(section, []);

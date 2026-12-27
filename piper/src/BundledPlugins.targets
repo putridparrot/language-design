@@ -17,6 +17,7 @@
     <BundledPlugin Include="messaging" Folder="Piper.Plugins.Messaging" />
     <BundledPlugin Include="remote-actors" Folder="Piper.Plugins.Actors.Remote" />
     <BundledPlugin Include="openapi" Folder="Piper.Plugins.OpenApi" />
+    <BundledPlugin Include="openfeature" Folder="Piper.Plugins.OpenFeature" />
     <BundledPlugin Include="parallel" Folder="Piper.Plugins.Parallel" />
     <BundledPlugin Include="proto-actor" Folder="Piper.Plugins.Actors.Proto" />
     <BundledPlugin Include="rabbitmq" Folder="Piper.Plugins.Messaging.RabbitMq" />

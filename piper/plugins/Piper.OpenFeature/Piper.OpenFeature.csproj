@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Feature flags from any OpenFeature provider: IFeatureFlags over OpenFeature's .NET SDK (Apache 2.0). It comes with the
+    openfeature plugin (plugins/Piper.Plugins.OpenFeature), beside its assembly, which also brings in the SDK; a program
+    without it has no OpenFeature packages at all.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Piper.OpenFeature</RootNamespace>
+    <!-- One place whatever the configuration, so the plugin can copy it beside itself. -->
+    <OutDir>$(MSBuildThisFileDirectory)bin\runtime\</OutDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The program has OpenFeature itself (the plugin's Packages), so it isn't copied here. -->
+    <PackageReference Include="OpenFeature" Version="2.14.2" PrivateAssets="all" ExcludeAssets="runtime" />
+    <ProjectReference Include="..\..\src\Piper.Runtime\Piper.Runtime.csproj" Private="false" />
+  </ItemGroup>
+
+</Project>

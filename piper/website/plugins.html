@@ -130,6 +130,7 @@ packages and assemblies) aren't loaded until you trust the workspace. Bundled pl
   <tr><td><code>args</code></td><td>Command-line options</td></tr>
   <tr><td><code>actors</code></td><td><code>actor</code>: private state, one message at a time, tells and asks (with failure policies), optionally persisted as events</td></tr>
   <tr><td><code>remote-actors</code></td><td>The same <code>actor</code> syntax across processes and machines</td></tr>
+  <tr><td><code>openfeature</code></td><td>Feature flags from a flag service, through any OpenFeature provider</td></tr>
   <tr><td><code>proto-actor</code></td><td>A Proto.Actor (gRPC) transport for remote actors</td></tr>
   <tr><td><code>messaging</code></td><td>Commands and events between services, with an in-memory transport and an outbox</td></tr>
   <tr><td><code>rabbitmq</code></td><td>A RabbitMQ transport for messaging</td></tr>
@@ -706,7 +707,8 @@ await using let held = await locks.Lock("migrate", 30s);         // or wait for 
 <h3>Feature flags</h3>
 
 <p><code>IFeatureFlags</code> says whether a feature is on, for everyone or a share of keys (users, tenants), and
-which variant a key gets. Its local provider reads them from configuration; a flag service can stand in for it with no
+which variant a key gets. Its local provider reads them from configuration, again whenever that changes; with the
+<code>openfeature</code> plugin, a flag service (flagd, LaunchDarkly and others) can stand in for it with no
 change to the code.</p>
 
 <pre><code class="lang-piper">
