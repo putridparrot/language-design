@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Breaking:** a singleton whose class takes an `IOptionsSnapshot<Smtp>`, which is scoped, is an error. Take an `IOptionsMonitor<Smtp>`.
+- Configuration can change as a program runs: `config Smtp;` in a `server` or `host` also registers an `IOptionsMonitor<Smtp>`, whose
+  `CurrentValue` is read again when appsettings.json changes, and an `IOptionsSnapshot<Smtp>`, the same all through a request. A change
+  to settings the `config` doesn't allow is logged, and those there were are kept.
+
 ## 0.4.0
 
 - **Breaking:** a `server` or `host` whose own clauses register the same service twice is an error, as it was in a `services` block:

@@ -398,6 +398,14 @@ internal static class ServiceChecks
                         $"Make {change} scoped, or {(scoped == "one of them" ? "that one" : scoped)} a singleton.");
                 }
             }
+            // .NET registers it as scoped, whatever it's of.
+            else if (lifetime == Lifetime.Singleton && needed.Type is ClrTypeSymbol { Type: { Name: "IOptionsSnapshot`1", Namespace: "Microsoft.Extensions.Options" } })
+            {
+                var options = needed.Type.TypeArguments[0].Name;
+                yield return ($"{service}:{implementation}:{needed}",
+                    $"{implementation.Name} is a singleton, but takes an {needed.Text}, which is scoped: it would keep the first {scope}'s for every other. " +
+                    $"Take an IOptionsMonitor<{options}>, whose CurrentValue is always the latest.");
+            }
             else if (lifetime == Lifetime.Singleton && IsOwnType(needed.Type) && registered.Services.GetValueOrDefault(needed, Lifetime.Unknown) == Lifetime.Scoped)
             {
                 yield return ($"{service}:{implementation}:{needed}",

@@ -110,6 +110,131 @@ public class HostingPluginTests
     }
 
     /// <summary>
+    /// A config is read again when appsettings.json is saved: by a monitor, and by each new scope's snapshot, but not the
+    /// record itself. A change that isn't one tells nobody, and a mistake is logged and leaves the settings as they were.
+    /// </summary>
+    [Fact]
+    public void A_config_is_read_again_when_its_file_changes()
+    {
+        var result = Compilation.Compile([new SourceText(""""
+            using System;
+            using System.Collections.Generic;
+            using System.Diagnostics;
+            using System.IO;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.Extensions.Configuration;
+            using Microsoft.Extensions.DependencyInjection;
+            using Microsoft.Extensions.Hosting;
+            using Microsoft.Extensions.Logging;
+            using Microsoft.Extensions.Options;
+
+            config Tls { on: bool = false; }
+            config Settings {
+                name: string;
+                limit: int = 5 requires limit > 0;
+                secret key: string?;
+                tags: List<string>;
+                tls: Tls;
+            }
+
+            class Lines {
+                let gate = Lock();
+                let lines: List<string> = [];
+                fn Add(line: string) { lock gate { lines.Add(line); } }
+                fn All() => string { lock gate { return string.Join("|", lines); } }
+            }
+            class Listener(lines: Lines): TraceListener() {
+                override fn Write(message: string) { lines.Add(message); }
+                override fn WriteLine(message: string) { lines.Add(message); }
+            }
+            class Uses(settings: IOptionsMonitor<Settings>) { fn Limit() => int = settings.CurrentValue.limit; }
+
+            host App(file: string, log: Lines) {
+                sources (configuration: IConfigurationBuilder) => configuration.AddJsonFile(file, optional: false, reloadOnChange: true);
+                config Settings;
+                logging off;
+                configure { builder.Logging.AddTraceSource(SourceSwitch("all", "Error"), Listener(log)); }
+                singleton Uses;
+            }
+
+            async fn Until(what: string, done: Func<bool>) => Task {
+                for attempt in 1..1000 {
+                    if done() { return; }
+                    await Task.Delay(10);
+                }
+                Assert(false, $"never {what}");
+            }
+
+            fn Main() {}
+
+            async test "a config is read again" {
+                let file = Path.Combine(Path.GetTempPath(), $"piper-{Guid.NewGuid()}.json");
+                fn Save(settings: string) { File.WriteAllText(file, "{ \"Settings\": " + settings + " }"); }
+                Save("""{ "name": "a", "key": "k", "tags": ["x", "y"], "tls": { "on": true } }""");
+                let log = Lines();
+                let heard = Lines();
+                using let app = App(file, log);
+                let monitor = app.Services.GetRequiredService<IOptionsMonitor<Settings>>();
+                using let listening = monitor.OnChange((now, _) => { heard.Add($"{now.name} {now.limit} {string.Join(",", now.tags)}"); throw Exception("a listener's"); });
+                using let before = app.Services.CreateScope();
+                let snapshot = before.ServiceProvider.GetRequiredService<IOptionsSnapshot<Settings>>();
+
+                // As a save that changes nothing does.
+                if app.Services.GetRequiredService<IConfiguration>() is root: IConfigurationRoot { root.Reload(); } else { Assert(false, "not a root"); }
+                AssertEqual("", heard.All());
+
+                Save("""{ "name": "a", "limit": 7, "key": "k", "tags": ["x", "y"], "tls": { "on": true } }""");
+                await Until("read again", () => heard.All() != "");
+                AssertEqual("a 7 x,y", heard.All());
+                AssertEqual(7, app.Services.GetRequiredService<Uses>().Limit());
+                AssertEqual(5, snapshot.Value.limit);
+                using let after = app.Services.CreateScope();
+                AssertEqual(7, after.ServiceProvider.GetRequiredService<IOptionsSnapshot<Settings>>().Value.limit);
+                AssertEqual(5, app.Services.GetRequiredService<Settings>().limit);
+                AssertEqual(5, app.Services.GetRequiredService<IOptions<Settings>>().Value.limit);
+
+                Save("""{ "limit": "many" }""");
+                await Until("logged", () => log.All().Contains("isn't a valid int"));
+                Assert(log.All().Contains("Settings:name is missing"), log.All());
+                AssertEqual(7, monitor.CurrentValue.limit);
+                Save("""{ "name": "a", "limit": -1 }""");
+                await Until("logged", () => log.All().Contains("limit > 0"));
+                AssertEqual(7, monitor.CurrentValue.limit);
+
+                // A secret, and a list, are compared by what they hold.
+                Save("""{ "name": "a", "limit": 7, "key": "other", "tags": ["x", "y"], "tls": { "on": true } }""");
+                await Until("told of the secret", () => heard.All() == "a 7 x,y|a 7 x,y");
+                Save("""{ "name": "a", "limit": 7, "key": "other", "tags": ["x", "z"], "tls": { "on": true } }""");
+                await Until("told of the list", () => heard.All() == "a 7 x,y|a 7 x,y|a 7 x,z");
+                File.Delete(file);
+            }
+            """", "main.piper")],
+            new CompilationOptions(LineDirectives: true, IncludeTests: true) { Plugins = Hosting.Value.Plugins, References = Hosting.Value.References });
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        Assert.Empty(result.Diagnostics);
+        var run = Runner.RunTests(result.Files, references: result.References);
+        Assert.Empty(run.Errors);
+        Assert.True(run.Results.All(r => r.Passed), string.Join("\n", run.Results.Select(r => $"{r.Name}: {r.Failure}")));
+        Assert.Single(run.Results);
+    }
+
+    [Fact]
+    public void A_singleton_cant_take_a_snapshot_of_a_config()
+    {
+        var result = Compile("""
+            using Microsoft.Extensions.Options;
+            config Settings { limit: int = 5; }
+            class Uses(settings: IOptionsSnapshot<Settings>) { fn Limit() => int = settings.Value.limit; }
+            host App { config Settings; singleton Uses; }
+            host Fine { config Settings; scoped Uses; }
+            fn Main() {}
+            """);
+        Assert.Contains("Uses is a singleton, but takes an IOptionsSnapshot<Settings>, which is scoped: it would keep the first request's for every other. Take an IOptionsMonitor<Settings>, whose CurrentValue is always the latest.",
+            Assert.Single(result.Diagnostics).Message);
+    }
+
+    /// <summary>
     /// A <c>starting</c> hook that throws stops the host, with exit code 1, and its workers never run: they'd see what
     /// the hook was preparing half done.
     /// </summary>
