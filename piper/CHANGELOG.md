@@ -1,34 +1,34 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
-- A service can have several implementations: `singleton many Handler => AuditHandler;`, a line for each, in a `services` block, a
-  `server` or a `host`. What uses them takes an `IEnumerable<Handler>`; taking a plain `Handler` is an error, as .NET would give the last
-  registered.
 - **Breaking:** a `server` or `host` whose own clauses register the same service twice is an error, as it was in a `services` block:
   the first did nothing. Remove it, or write `many` in each. Registering again what a block it uses registers still replaces it.
 - **Breaking:** the checks follow an `IEnumerable<Handler>` to every `Handler` registered, however it is: a singleton that would keep a
   scoped one, and one that needs what takes them all, are errors. `GetServices<Handler>()` is checked for what's missing.
+- **Breaking:** a registration of open generics written by hand, `AddScoped(services, typeof(Repository<>), typeof(SqlRepository<>))`, is read
+  by the checks like any other. It isn't one that could be hiding something, so what else is missing beside it is an error, not a warning.
+- **Breaking:** a service whose class takes an optional with no default, `class Shop(label: string?)`, is an error where it's registered:
+  dependency injection never has a `string?` to give, so it always threw. Give it a default, `label: string? = null`.
+- **Breaking:** taking a plain `Cache` when it's registered only with keys, by hand too, is an error, where it threw as the program ran.
+- A service can have several implementations: `singleton many Handler => AuditHandler;`, a line for each, in a `services` block, a
+  `server` or a `host`. What uses them takes an `IEnumerable<Handler>`; taking a plain `Handler` is an error, as .NET would give the last
+  registered.
 - A service can have a key: `singleton Cache["fast"] => MemoryCache;`, in a `services` block, a `server` or a `host`, taken with .NET's
   `[FromKeyedServices("fast")]` on a class's or a handler's parameter. A key nothing is registered with is an error that lists those there are.
 - One registration can serve a generic type whatever its arguments: `scoped Repository<> => SqlRepository<>;`, in a `services` block, a
   `server` or a `host`. It's an error unless `SqlRepository<T>` is a `Repository<T>`, and a `Repository<Order>` that something takes is
   checked as any service is.
 - `typeof(Repository<>)` gives an open generic, as in C#, with a comma for each further argument (`typeof(Map<,>)`).
-- **Breaking:** a registration of open generics written by hand, `AddScoped(services, typeof(Repository<>), typeof(SqlRepository<>))`, is read
-  by the checks like any other. It isn't one that could be hiding something, so what else is missing beside it is an error, not a warning.
 - An optional parameter or record field can have a default other than `null`, `retries: int? = 5`. Leaving it out gives 5, in JSON, forms and
   dependency injection too; `null` gives none. So can an enum variant's field, `Wait(days: int? = 7)`.
-- **Breaking:** a service whose class takes an optional with no default, `class Shop(label: string?)`, is an error where it's registered:
-  dependency injection never has a `string?` to give, so it always threw. Give it a default, `label: string? = null`.
 - Where a function builds several providers, each is checked with only what's registered in its own collection. What one lacked was
   hidden by another's having it, and a service registered with `many` could be asked for as if it were the only one.
+- A lambda's parameters can have attributes, and so an endpoint's, a worker's or another handler's: `([FromHeader] page: int) => …`.
 - Fixed: the OpenAPI document said a field with a default was required, in a record with invariants or an enum's variant. It isn't, and
   its default is shown.
 - Fixed: arguments given by name to a base class, `class Sub(): Shop(z: 4, name: "sub")`, went to its parameters in the order written.
 - Fixed: a record whose only field is an optional that defaults to `null` was an internal compiler error.
-- A lambda's parameters can have attributes, and so an endpoint's, a worker's or another handler's: `([FromHeader] page: int) => …`.
-- **Breaking:** taking a plain `Cache` when it's registered only with keys, by hand too, is an error, where it threw as the program ran.
 - Fixed: a singleton that DI gives an `IEnumerable` of services that are safe to share was warned about.
 - Fixed: an attribute on a class's constructor parameter was dropped, so `class Shop([FromKeyedServices("fast")] cache: Cache)` was given
   no keyed service. So were those on its other constructors', an indexer's and a local function's parameters. As they weren't
