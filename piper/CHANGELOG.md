@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - A server's endpoints can be tools for AI agents, by the Model Context Protocol: `mcp "/mcp" authorize { tools Api; }` in a `server`, or
   `tools Api { Issue, AddIssue };` for some of them. Each call is the request it stands for, so the endpoint's own policies, checks and
