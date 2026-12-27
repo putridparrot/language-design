@@ -37,10 +37,17 @@ public sealed class Lowerer
             @class.Invariants = lowerer.LowerInvariants(@class.Invariants);
             @class.Constructors = [.. @class.Constructors.Select(c => c with { ThisArguments = [.. c.ThisArguments.Select(lowerer.LowerInitializer)] })];
         }
-        foreach (var record in program.Types.OfType<RecordSymbol>())
+        // What they say of the type's JSON is read from them as written, before they're lowered.
+        foreach (var record in program.Types.OfType<RecordSymbol>().Where(r => !r.Invariants.IsEmpty))
+        {
+            record.ContractSchema = ContractSchemas.Write(record.Fields, record.InvariantFields, record.Invariants);
             record.Invariants = lowerer.LowerInvariants(record.Invariants);
-        foreach (var variant in program.Types.OfType<EnumSymbol>().SelectMany(e => e.Variants))
+        }
+        foreach (var variant in program.Types.OfType<EnumSymbol>().SelectMany(e => e.Variants).Where(v => !v.Invariants.IsEmpty))
+        {
+            variant.ContractSchema = ContractSchemas.Write(variant.Fields, variant.InvariantFields, variant.Invariants);
             variant.Invariants = lowerer.LowerInvariants(variant.Invariants);
+        }
         return new BoundProgram(program.Files, program.FileNamespaces, program.Types, program.BuiltinTypes, LowerAll(program.Functions), LowerAll(program.Methods), program.Main)
         {
             Tests = [.. program.Tests.Select(t => t with { Function = LowerAll([t.Function])[0], Generators = LowerAll(t.Generators) })],

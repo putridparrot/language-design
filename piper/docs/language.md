@@ -2674,7 +2674,7 @@ As in C#, functions and methods are PascalCase (`PrintLine`, `Main`, `Area()`), 
 | `DateTime.UtcNow`, `Task.Delay(t)`, `Task.Run(f)`, `Random()`, `Guid.NewGuid()` | `global::Piper.Runtime.PiperRouting.DateTimeUtcNow`, `.Delay(t)`, `.Run(f)`, `.NewRandom()`, `.NewGuid()`: the same, unless in a [simulation](#simulated-tests) |
 | `Assert(c)`, `AssertEqual(a, b)` | `global::Piper.Runtime.PiperAssert.True(c, "c")`, `global::Piper.Runtime.PiperAssert.Equal<T>(a, b)` |
 | `fn F(x: int) => int requires x > 0 = …` | `internal static int F(int x) { global::Piper.Runtime.PiperContract.Require(x > 0, "x > 0", $"x = {x}", "x"); return …; }` |
-| `record P(v: int) requires v >= 0;` | `record P(int v) { public int v { get; init; } = global::Piper.Runtime.PiperContract.Invariant(v, v >= 0, "v >= 0", …); }`, and copies construct a new P instead of using `with` |
+| `record P(v: int) requires v >= 0;` | `record P(int v) { public int v { get; init; } = global::Piper.Runtime.PiperContract.Invariant(v, v >= 0, "v >= 0", …); }`, and copies construct a new P instead of using `with`. `[PiperSchema("…")]` on it says the same as JSON Schema, for [what describes it](plugins.md#what-requires-says-in-a-schema) |
 | `extend V { operator +(o: V) => V = … }` | `public static V operator +(V self, V o) => …` in the record, with `this` as `self` |
 | `let Some(u) = e else { return; };` | `T u; if (e is { IsSome: true, Value: var u1 }) { u = u1; goto matched; } { return; } matched: ;` |
 | `fn F(a: int, b: int = 2)`, `F(1, b: 5)` | `static int F(int a, int b = 2)`, `F(1, b: 5)` (C#'s named arguments, so the written order is kept) |

@@ -85,6 +85,7 @@ internal readonly record struct Pin(int x, Option<string> label = default)
 }
 
 [global::System.Text.Json.Serialization.JsonConverter(typeof(Quantity.PiperJsonConverter))]
+[global::Piper.Runtime.PiperSchemaAttribute("{\"fields\":{\"amount\":{\"minimum\":1}}}")]
 internal sealed record Quantity(int amount)
 {
     public int amount { get; init; } = global::Piper.Runtime.PiperContract.Invariant(amount, amount > 0, "amount > 0", $"amount = {amount}");
@@ -120,6 +121,7 @@ internal sealed record Quantity(int amount)
 }
 
 [global::System.Text.Json.Serialization.JsonConverter(typeof(Line.PiperJsonConverter))]
+[global::Piper.Runtime.PiperSchemaAttribute("{\"fields\":{\"quantity\":{\"minimum\":1}}}")]
 internal sealed record Line(string code, int quantity = 1, string note = "")
 {
     [global::System.Text.Json.Serialization.JsonPropertyNameAttribute("sku")] public string code { get; init; } = global::Piper.Runtime.PiperContract.Invariant(code, quantity > 0, "quantity > 0", $"quantity = {quantity}");
@@ -215,6 +217,7 @@ internal abstract record Label
 }
 
 [global::System.Text.Json.Serialization.JsonConverter(typeof(global::Piper.Runtime.PiperRecordJsonConverterFactory))]
+[global::Piper.Runtime.PiperSchemaAttribute("{\"fields\":{\"steps\":{\"minimum\":1}}}")]
 internal sealed record Range<T>(T low, T high, int steps)
 {
     public T low { get; init; } = global::Piper.Runtime.PiperContract.Invariant(low, steps > 0, "steps > 0", $"steps = {steps}");

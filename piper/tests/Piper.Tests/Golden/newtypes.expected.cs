@@ -126,6 +126,7 @@ internal readonly record struct ProjectId(int @value) : global::System.IComparab
 
 [global::Piper.Runtime.PiperNewtype]
 [global::System.Text.Json.Serialization.JsonConverter(typeof(Email.PiperJsonConverter))]
+[global::Piper.Runtime.PiperSchemaAttribute("{\"fields\":{\"value\":{\"pattern\":\"@\"}}}")]
 internal readonly record struct Email(string @value) : global::System.IComparable<Email>
 {
     public string @value { get; init; } = global::Piper.Runtime.PiperContract.Invariant(@value, @value.Contains("@"), "value.Contains(\"@\")", $"value = {@value}");

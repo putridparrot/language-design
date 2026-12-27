@@ -52,6 +52,12 @@ public class McpClauseTests
         enum Move { Stop, Go(speed: int, why: string? = null) }
         record Item(id: ItemId, title: string, colour: Colour?, count: int = 1);
         record NewItem(title: string, colour: Colour? = None, move: Move? = None) requires title.Length > 0 else "Give it a title.";
+        newtype Seats = int requires value > 0 && value <= 20;
+        enum Pay { Cash, Card(number: string) requires number.Length == 16 }
+        record Booking(code: string, seats: Seats, spare: Seats?, names: List<string>, low: int, high: int, pay: Pay)
+            requires code.Length >= 2 && code.Length <= 10 && code.All(c => char.IsAsciiLetterUpper(c))
+            requires names.Count <= 3
+            requires low <= high else "The lowest can't be more than the highest.";
         record Times(at: DateTime, on: DateOnly, from: TimeOnly?);
         record Tree(name: string, children: List<Tree>);
         [Status(409)] enum Refusal { Taken(title: string) }
@@ -125,6 +131,8 @@ public class McpClauseTests
             /// Headers.
             get Headers "/headers" ([Microsoft.AspNetCore.Mvc.FromHeader(Name = "X-Tenant")] tenant: string?, [Microsoft.AspNetCore.Mvc.FromHeader(Name = "X-Forwarded-For")] proxied: string?) =>
                 $"{tenant ?? "none"} {proxied ?? "none"}";
+            /// Books seats.
+            post Book "/bookings" (booking: Booking, extra: Seats?) => booking;
             /// Nothing to say.
             put Touch "/touch" () => { let _ = 1; };
             get Page "/page" () => <p>hello</p>;
@@ -150,7 +158,7 @@ public class McpClauseTests
             }
             mcp "/mcp" {
                 tools Items;
-                tools More { Who, Remove, Limited, Tagged, Trees, Broken, Touch, When, Headers };
+                tools More { Who, Book, Remove, Limited, Tagged, Trees, Broken, Touch, When, Headers };
             }
             mcp "/private" authorize { tools Items { Item }; }
             endpoints Items, More;
@@ -205,6 +213,8 @@ public class McpClauseTests
             await Call("when", "", "When", """{"at":"2026-01-02T03:04:05","from":"09:30:00"}""");
             await Call("header", "", "Headers", """{"tenant":"acme"}""");
             await Call("proxy header", "", "Headers", """{"proxied":"10.0.0.1"}""");
+            await Post("book", """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"Book","arguments":{"booking":{"code":"AB","seats":20,"names":[],"low":1,"high":1,"pay":"Cash"}}}}""");
+            await Post("book too many", """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"Book","arguments":{"booking":{"code":"AB","seats":21,"names":[],"low":1,"high":1,"pay":"Cash"}}}}""");
             await Post("client header", """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"Headers","arguments":{"tenant":"other"}}}""", "X-Tenant=acme");
             await Call("not served", "admin", "Clear", """{"name":"x"}""");
 
@@ -285,12 +295,39 @@ public class McpClauseTests
     public void Tools_are_the_endpoints_named_by_their_own_names_or_the_apis()
     {
         var names = Result("list").GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString());
-        Assert.Equal(["AddItem", "Broken", "Headers", "Item", "Limited", "Remove", "Tagged", "Touch", "Trees", "When", "Who"], names);
+        Assert.Equal(["AddItem", "Book", "Broken", "Headers", "Item", "Limited", "Remove", "Tagged", "Touch", "Trees", "When", "Who"], names);
         Assert.Equal("Finds an item by its number.", Tool("Item").GetProperty("description").GetString());
         Assert.Equal("Removes one.", Tool("Remove").GetProperty("description").GetString());
         Assert.Equal("""{"readOnlyHint":true}""", Tool("Item").GetProperty("annotations").GetRawText());
         Assert.Equal("""{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true}""", Tool("Remove").GetProperty("annotations").GetRawText());
         Assert.Equal("""{"readOnlyHint":false}""", Tool("AddItem").GetProperty("annotations").GetRawText());
+    }
+
+    /// <summary>What a `requires` says is in what a tool takes, as limits or else in words, and is checked all the same.</summary>
+    [Fact]
+    public void A_tools_schemas_say_what_requires_does()
+    {
+        var takes = Tool("Book").GetProperty("inputSchema").GetProperty("properties");
+        Assert.Equal("""{"type":["integer","null"],"minimum":1,"maximum":20}""", takes.GetProperty("extra").GetRawText());
+        var booking = takes.GetProperty("booking");
+        Assert.Equal("The lowest can't be more than the highest.", booking.GetProperty("description").GetString());
+        var fields = booking.GetProperty("properties");
+        var code = fields.GetProperty("code");
+        Assert.Equal((2, 10), (code.GetProperty("minLength").GetInt32(), code.GetProperty("maxLength").GetInt32()));
+        Assert.Equal("Requires: code.Length >= 2 && code.Length <= 10 && code.All(c => char.IsAsciiLetterUpper(c))", code.GetProperty("description").GetString());
+        Assert.Equal("""{"type":"integer","minimum":1,"maximum":20}""", fields.GetProperty("seats").GetRawText());
+        Assert.Equal("""{"type":["integer","null"],"minimum":1,"maximum":20}""", fields.GetProperty("spare").GetRawText());
+        Assert.Equal("""{"type":"array","items":{"type":"string"},"maxItems":3}""", fields.GetProperty("names").GetRawText());
+        Assert.Equal("""{"type":"string","minLength":16,"maxLength":16}""", fields.GetProperty("pay").GetProperty("anyOf")[1].GetProperty("properties").GetProperty("number").GetRawText());
+        Assert.Equal("""{"type":"string","minLength":1}""", Tool("AddItem").GetProperty("inputSchema").GetProperty("properties").GetProperty("item").GetProperty("properties").GetProperty("title").GetRawText());
+
+        // An answer has met them already.
+        var answer = Tool("Book").GetProperty("outputSchema").GetProperty("properties");
+        Assert.Equal("""{"type":"string"}""", answer.GetProperty("code").GetRawText());
+        Assert.Equal("""{"type":"integer"}""", answer.GetProperty("seats").GetRawText());
+
+        Assert.Contains("\"seats\":20", Worked("book"));
+        Assert.Contains("400", Failed("book too many"));
     }
 
     [Fact]

@@ -1284,7 +1284,7 @@ doesn't name. With `tools Api;`, an endpoint added to `Api` later is offered to 
 - **Its arguments** are what a caller sends, by the handler's parameters' names, with the body under its own:
   `{ "projectId": 3, "issue": { "title": "Crash on save" } }`. An `idempotent` endpoint's tool also takes an
   `idempotencyKey`, so an agent can try again without doing it twice. A header the client itself sends can't be changed
-  by an argument.
+  by an argument. Their schemas say [what `requires` does](#what-requires-says-in-a-schema).
 - **Its answer** is the endpoint's JSON, with a schema. A list or a string is `{ "result": … }`, as clients of
   earlier versions take only objects. An error (a 404, a refusal's ProblemDetails) is a tool error saying what was wrong.
 - **`authorize` and `ratelimit` after the address** are the address's own: with `authorize`, a client that isn't signed in
@@ -1296,8 +1296,8 @@ doesn't name. With `tools Api;`, an endpoint added to `Api` later is offered to 
   address that's the machine's, such as `localhost`.
 - **The protocol** is Piper.Web's own code, with no package to add. It answers the current version (2026-07-28) and those
   back to 2024-11-05, over HTTP, and keeps nothing between requests, so any instance can answer any of them.
-- **Not yet:** the schemas don't say what a `requires` does (it's checked, and the error says so); a client can't find out
-  for itself where to sign in (OAuth); and every tool is listed, whether or not the caller may use it.
+- **Not yet:** a client can't find out for itself where to sign in (OAuth), and every tool is listed, whether or not the
+  caller may use it.
 
 [apps/tracker](../apps/tracker/README.md) serves its API this way. (For an agent writing Piper, see
 [`piper mcp`](../README.md#ai-agents).)
@@ -1359,11 +1359,44 @@ app.MapOpenApi();                       // /openapi/v1.json
   - An enum of fieldless variants is one of their names, a string. One with fields is one of its variants: a
     fieldless variant is its name, and one with fields is an object with `kind` (its name) and its fields.
   - A record with invariants is an object of its fields.
+  - What a `requires` does is [said too](#what-requires-says-in-a-schema).
   - A parameter from the query, route or a header that's an Option or a newtype (`done: bool?`, `after: BookId`) is
     the value it's read as: a boolean, an integer. An optional one isn't required. (ASP.NET Core binds them with
     their `TryParse`, and on its own describes them as any string.)
 - **With the web plugin's metadata,** each operation has its responses (200 with its value, 404 for an Option,
   ProblemDetails with each status an error's `[Status]`es give) and its tags. Piper.Web's own routes aren't in it.
+
+#### What `requires` says in a schema
+
+The `requires` of a record, a newtype or an enum's variant is in the schemas made of it: an OpenAPI document's, and those
+of the arguments a [tool for AI agents](#endpoints-as-tools-for-ai-agents) takes.
+
+```piper
+record NewProject(code: string, name: string)
+    requires code.Length >= 2 && code.Length <= 10
+    requires name.Trim().Length > 0 else "Give the project a name.";
+```
+
+```json
+"code": { "type": "string", "minLength": 2, "maxLength": 10 },
+"name": { "type": "string", "minLength": 1, "description": "Give the project a name." }
+```
+
+| Condition, on a field | In the schema |
+| --- | --- |
+| A number compared with a constant: `count > 0`, `0m < price`, `(page ?? 1) >= 1` | `minimum`, `exclusiveMinimum`, `maximum`, `exclusiveMaximum` |
+| A string's length compared with one, `name != ""`, `!string.IsNullOrEmpty(name)` | `minLength`, `maxLength` |
+| An array's `Length` or a list's `Count` compared with one | `minItems`, `maxItems` |
+| `email.Contains("@")` | `pattern` |
+
+- **Each part of an `&&`** is said on its own. **Anything else** is said in words, in the description: the condition's
+  `else` message, or without one the condition as it's written. So is one said only in part, such as
+  `name.Trim().Length > 0` above: a name that's all spaces is long enough for the schema, but not for the condition.
+- **A condition over several fields** (`low <= high`) is in the description of the whole.
+- **They're still checked** each time one is made. The schema tells a caller beforehand; it isn't what refuses them.
+- **Conditions can be read** by whoever can read the document. Give one an `else` message to have that said instead.
+- **A character outside the basic plane,** such as an emoji, is one to JSON Schema and two to a .NET string's `Length`. So
+  a client that checks may refuse to send "👍" where `Length >= 2` would accept it.
 
 ### `api` (an API's shape, and a typed client)
 

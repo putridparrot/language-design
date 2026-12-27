@@ -7,6 +7,7 @@ using Piper.Runtime;
 #pragma warning restore CS0612, CS0618
 
 [global::System.Text.Json.Serialization.JsonConverter(typeof(Bid.PiperJsonConverter))]
+[global::Piper.Runtime.PiperSchemaAttribute("{\"fields\":{\"lot\":{\"minimum\":1},\"amount\":{\"exclusiveMinimum\":0,\"exclusiveMaximum\":1000000}}}")]
 internal sealed record Bid(int lot, decimal amount)
 {
     public int lot { get; init; } = global::Piper.Runtime.PiperContract.Invariant(global::Piper.Runtime.PiperContract.Invariant(lot, amount > 0m, "amount > 0m", $"amount = {amount}", "amount", () => "Bid something."), lot > 0 && amount < 1000000m, "lot > 0 && amount < 1_000_000m", $"lot = {lot}, amount = {amount}", "", () => $"A bid on lot {lot} can't be {amount}.");
@@ -45,6 +46,7 @@ internal sealed record Bid(int lot, decimal amount)
 }
 
 [global::System.Text.Json.Serialization.JsonConverter(typeof(Percent.PiperJsonConverter))]
+[global::Piper.Runtime.PiperSchemaAttribute("{\"fields\":{\"value\":{\"minimum\":0,\"maximum\":100}}}")]
 internal readonly record struct Percent(int @value)
 {
     public int @value { get; init; } = global::Piper.Runtime.PiperContract.Invariant(@value, @value >= 0 && @value <= 100, "value >= 0 && value <= 100", $"value = {@value}", "value", () => "A percentage is from 0 to 100.");
@@ -88,6 +90,7 @@ internal partial class Auction(string title, decimal reserve)
 /// Without `else`, as before: the condition is the message.
 /// </summary>
 [global::System.Text.Json.Serialization.JsonConverter(typeof(Plain.PiperJsonConverter))]
+[global::Piper.Runtime.PiperSchemaAttribute("{\"fields\":{\"count\":{\"minimum\":0}}}")]
 internal sealed record Plain(int count)
 {
     public int count { get; init; } = global::Piper.Runtime.PiperContract.Invariant(count, count >= 0, "count >= 0", $"count = {count}");

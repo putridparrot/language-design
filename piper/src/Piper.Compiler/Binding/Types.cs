@@ -202,6 +202,9 @@ public sealed class RecordSymbol : NamedTypeDefinition
 
     /// <summary>The fields as the variables the invariants are written in terms of (the constructor's parameters).</summary>
     public ImmutableArray<VariableSymbol> InvariantFields { get; internal set; } = [];
+
+    /// <summary>What its conditions say of its JSON, for schemas of it (see <see cref="ContractSchemas"/>); null if nothing. Set as they're lowered.</summary>
+    public string? ContractSchema { get; internal set; }
 }
 
 /// <summary>
@@ -372,6 +375,9 @@ public sealed class VariantSymbol(string name, EnumSymbol @enum) : Symbol(name)
 
     /// <summary>The fields as the variables the invariants are written in terms of (the constructor's parameters).</summary>
     public ImmutableArray<VariableSymbol> InvariantFields { get; internal set; } = [];
+
+    /// <summary>What its conditions say of its JSON, for schemas of it (see <see cref="ContractSchemas"/>); null if nothing. Set as they're lowered.</summary>
+    public string? ContractSchema { get; internal set; }
 
     public string QualifiedName => $"{Enum.Name}.{Name}";
 }
