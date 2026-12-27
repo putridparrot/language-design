@@ -17,6 +17,10 @@
 - `typeof(Repository<>)` gives an open generic, as in C#, with a comma for each further argument (`typeof(Map<,>)`).
 - **Breaking:** a registration of open generics written by hand, `AddScoped(services, typeof(Repository<>), typeof(SqlRepository<>))`, is read
   by the checks like any other. It isn't one that could be hiding something, so what else is missing beside it is an error, not a warning.
+- An optional parameter or record field can have a default other than `null`, `retries: int? = 5`. Leaving it out gives 5, in JSON, forms and
+  dependency injection too; `null` gives none.
+- Fixed: arguments given by name to a base class, `class Sub(): Shop(z: 4, name: "sub")`, went to its parameters in the order written.
+- Fixed: a record whose only field is an optional that defaults to `null` was an internal compiler error.
 - A lambda's parameters can have attributes, and so an endpoint's, a worker's or another handler's: `([FromHeader] page: int) => …`.
 - **Breaking:** taking a plain `Cache` when it's registered only with keys, by hand too, is an error, where it threw as the program ran.
 - Fixed: a singleton that DI gives an `IEnumerable` of services that are safe to share was warned about.

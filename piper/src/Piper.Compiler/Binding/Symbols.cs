@@ -190,7 +190,17 @@ public enum VariableKind
 /// the same name (shadowing) are distinct symbols; the emitter gives each a unique C# name.
 /// </summary>
 /// <summary>A parameter's or field's default value: a constant (or None), and its source text for display.</summary>
-public sealed record ParameterDefault(BoundExpression Value, string Text);
+public sealed record ParameterDefault(BoundExpression Value, string Text)
+{
+    /// <summary>For an optional with a value, `retries: int? = 5`, the value. .NET has no such default, so Piper gives it in each call.</summary>
+    public BoundExpression? Some => Value is BoundVariantCreationExpression { Variant.Name: "Some", Arguments: [var value] } ? value : null;
+
+    /// <summary>
+    /// How many of a function's first parameters have no default in .NET: up to the last that can't (<see cref="Some"/>), as C# lets
+    /// none without a default follow one that has it.
+    /// </summary>
+    public static int NotInDotNet(IEnumerable<ParameterDefault?> defaults) => defaults.ToList().FindLastIndex(d => d?.Some is not null) + 1;
+}
 
 public sealed class VariableSymbol(string name, TypeSymbol type, bool isMutable, VariableKind kind) : Symbol(name)
 {

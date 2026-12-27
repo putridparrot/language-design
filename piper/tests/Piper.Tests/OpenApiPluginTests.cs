@@ -58,6 +58,7 @@ public class OpenApiPluginTests
 
         record Note(text: string, tag: string?? = None, [System.Text.Json.Serialization.JsonIgnore] seen: int? = None, count: int = 3);
         record struct Spot(x: int, label: string? = None);
+        record Retry(url: string, after: int = 2, times: int? = 5, wait: decimal? = 1.5m, last: int = 9);
 
         fn Find(id: BookId) => Book? = None;
         fn Lend(loan: Loan) => Result<Loan, LoanError> = Err(LoanError.Closed);
@@ -78,6 +79,7 @@ public class OpenApiPluginTests
             patch "/books/{id:int}" (id: BookId, changes: Patch<Book>) => Find(id);
             post "/notes" (note: Note) => note;
             post "/spots" (spot: Spot) => spot;
+            post "/retries" (retry: Retry) => retry;
         }
 
         async fn Main() {
@@ -165,6 +167,16 @@ public class OpenApiPluginTests
         var spot = Schema("Spot");
         Assert.Equal(["x"], spot.GetProperty("required").EnumerateArray().Select(r => r.GetString()!));
         Assert.Equal("null,string", Types(spot.GetProperty("properties").GetProperty("label")));
+    }
+
+    /// <summary>.NET can't keep an optional's default that isn't null, nor so one before it.</summary>
+    [Fact]
+    public void An_optional_fields_default_is_described()
+    {
+        var retry = Schema("Retry");
+        Assert.Equal(["url"], retry.GetProperty("required").EnumerateArray().Select(r => r.GetString()!));
+        decimal Default(string field) => retry.GetProperty("properties").GetProperty(field).GetProperty("default").GetDecimal();
+        Assert.Equal([2, 5, 1.5m, 9], [Default("after"), Default("times"), Default("wait"), Default("last")]);
     }
 
     [Fact]

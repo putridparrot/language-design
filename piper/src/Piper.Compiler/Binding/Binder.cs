@@ -790,7 +790,8 @@ public sealed partial class Binder
     /// or enum member, an operator on those) or `null` for an optional. Parameters with defaults come last, as in C#.
     /// </summary>
     /// <param name="forbiddenIn">What can't have defaults here (operators), or null.</param>
-    private ParameterDefault? BindDefault(ParameterSyntax syntax, TypeSymbol type, ref bool sawDefault, string? forbiddenIn)
+    /// <param name="isVariant">It's an enum variant's field, whose optional can only be null.</param>
+    private ParameterDefault? BindDefault(ParameterSyntax syntax, TypeSymbol type, ref bool sawDefault, string? forbiddenIn, bool isVariant = false)
     {
         if (syntax.Default is not { } defaultSyntax)
         {
@@ -808,22 +809,31 @@ public sealed partial class Binder
         }
         if (value.Type == TypeSymbol.Error)
             return null;
-        if (value is not BoundVariantCreationExpression { Variant.Name: "None", Arguments.IsEmpty: true } && !IsAttributeConstant(value))
+        var @default = new ParameterDefault(value, _file.Source.ToString(defaultSyntax.Span));
+        if (value is BoundVariantCreationExpression { Variant.Name: "None", Arguments.IsEmpty: true })
+            return @default;
+        if (@default.Some is not null && isVariant)
+        {
+            _diagnostics.ReportInvalidDefault(defaultSyntax.Span, "An enum variant's optional field can only have 'null' as its default.");
+            return @default;
+        }
+        if (!IsAttributeConstant(@default.Some ?? value))
         {
             _diagnostics.ReportInvalidDefault(defaultSyntax.Span, "A default value must be a constant (a literal, or a .NET constant or enum member), or null for an optional.");
             return null;
         }
         // C# keeps a constant only of these types, whatever it converts to; calls may still leave it out, so that's all that's reported.
-        if (type != TypeSymbol.Error && !type.IsOption && ClrTypes.ToClr(type) is var clr && clr != typeof(string) && clr != typeof(decimal) &&
+        var kept = @default.Some?.Type ?? type;
+        if (type != TypeSymbol.Error && ClrTypes.ToClr(kept) is var clr && clr != typeof(string) && clr != typeof(decimal) &&
             clr is not ({ IsPrimitive: true } or { IsEnum: true }))
         {
-            var written = _file.Source.ToString(syntax.Type.Span);
+            var written = _file.Source.ToString(syntax.Type.Span).TrimEnd('?');
             _diagnostics.ReportInvalidDefault(defaultSyntax.Span, $"The type '{written}' can't have a default value, as .NET keeps only a number, bool, char, string or enum member. Write '{syntax.Name.Text}: {written}? = null', and give the value with '??' where it's used.");
         }
-        return new ParameterDefault(value, _file.Source.ToString(defaultSyntax.Span));
+        return @default;
     }
 
-    private ImmutableArray<FieldSymbol> BindFields(ImmutableArray<ParameterSyntax> syntax, string owner)
+    private ImmutableArray<FieldSymbol> BindFields(ImmutableArray<ParameterSyntax> syntax, string owner, bool isVariant = false)
     {
         bool sawDefault = false;
         var fields = ImmutableArray.CreateBuilder<FieldSymbol>();
@@ -841,7 +851,7 @@ public sealed partial class Binder
             else if (ReservedMemberNames.Contains(field.Name.Text))
                 _diagnostics.ReportReservedMemberName(field.Name.Span, field.Name.Text);
             else
-                fields.Add(Declared(new FieldSymbol(field.Name.Text, type) { Documentation = field.Documentation, Default = BindDefault(field, type, ref sawDefault, null) }, field.Name));
+                fields.Add(Declared(new FieldSymbol(field.Name.Text, type) { Documentation = field.Documentation, Default = BindDefault(field, type, ref sawDefault, null, isVariant) }, field.Name));
         }
         return fields.ToImmutable();
     }
@@ -869,7 +879,7 @@ public sealed partial class Binder
             else
                 variants.Add(Declared(new VariantSymbol(name.Text, @enum)
                 {
-                    Fields = BindFields(syntax.Fields, name.Text),
+                    Fields = BindFields(syntax.Fields, name.Text, isVariant: true),
                     Documentation = syntax.Documentation,
                     Text = syntax.Text?.Value as string,
                 }, name));

@@ -115,11 +115,12 @@ public sealed class PiperSchemaTransformer : IOpenApiSchemaTransformer
             schema.Required ??= new HashSet<string>();
             foreach (var (name, parameter) in Parameters(type, options))
             {
-                if (!parameter.HasDefaultValue)
+                if (!PiperDefaultAttribute.TryGet(parameter, out var value))
                     schema.Required.Add(name);
-                else if (parameter.DefaultValue is { } value && !IsOption(parameter.ParameterType) &&
-                         properties.TryGetValue(name, out var property) && property is OpenApiSchema { Default: null } inline)
-                    inline.Default = JsonSerializer.SerializeToNode(value, parameter.ParameterType, options);
+                else if (value is not null &&
+                         properties.TryGetValue(name, out var property) && property is OpenApiSchema { Default: null } inline &&
+                         JsonSerializer.SerializeToNode(value, parameter.ParameterType, options) is { } shown)
+                    inline.Default = shown;
             }
         }
 

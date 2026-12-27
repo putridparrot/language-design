@@ -445,11 +445,10 @@ public sealed partial class CSharpEmitter
         if (jsonConstructor)
         {
             // A struct's parameterless constructor must be public.
-            var arguments = record.Fields.Select(f => f.Default is null ? "default!" : DefaultValue(f.Default)[" = ".Length..]);
             if (methods.Count > 0 || !record.Invariants.IsEmpty || value is not null)
                 _writer.WriteLine();
             _writer.WriteLine("[global::System.Text.Json.Serialization.JsonConstructor]");
-            _writer.WriteLine($"{(record.IsStruct ? "public" : "private")} {Escape(record.Name)}() : this({string.Join(", ", arguments)})");
+            _writer.WriteLine($"{(record.IsStruct ? "public" : "private")} {Escape(record.Name)}() : this({JsonDefaults(record)})");
             _writer.OpenBrace();
             _writer.CloseBrace();
         }
@@ -595,9 +594,12 @@ public sealed partial class CSharpEmitter
         const string json = "global::System.Text.Json";
         var type = $"{Escape(record.Name)}{TypeParameterList(record.TypeParameters)}";
         var fields = record.Fields.Select(f => Escape(f.Name)).ToList();
-        var shapeFields = string.Join(", ", record.Fields.Select(f => $"{InlineAttributes(f)}{TypeName(f.Type)} {Escape(f.Name)}{DefaultValue(f.Default)}"));
+        var shapeFields = string.Join(", ", WithDefaults(record.Fields.Select(f => $"{InlineAttributes(f)}{TypeName(f.Type)} {Escape(f.Name)}"), record.Fields.Select(f => f.Default)));
 
-        _writer.WriteLine($"private sealed record PiperJsonShape({shapeFields});");
+        // One made without parameters has the defaults that .NET can't keep.
+        var shapeConstructor = record.Fields.Any(f => f.Default?.Some is not null)
+            ? $" {{ [{json}.Serialization.JsonConstructor] private PiperJsonShape() : this({JsonDefaults(record)}) {{ }} }}" : ";";
+        _writer.WriteLine($"private sealed record PiperJsonShape({shapeFields}){shapeConstructor}");
         _writer.WriteLine();
         _writer.WriteLine($"public sealed class {JsonConverterName} : {json}.Serialization.JsonConverter<{type}>");
         _writer.OpenBrace();
@@ -633,12 +635,12 @@ public sealed partial class CSharpEmitter
         // empty one. So does one whose base constructor sets the required members it inherits, to say it does too.
         var parameters = @class.Parameters.IsEmpty && @class.BaseArguments.IsEmpty && @class.Constructors.IsEmpty && !@class.SetsRequiredMembers
             ? ""
-            : $"({string.Join(", ", @class.Parameters.Select(p => $"{InlineAttributes(p)}{TypeName(p.Type)} {Escape(p.Name)}{DefaultValue(p.Default)}"))})";
+            : $"({string.Join(", ", WithDefaults(@class.Parameters.Select(p => $"{InlineAttributes(p)}{TypeName(p.Type)} {Escape(p.Name)}"), @class.Parameters.Select(p => p.Default)))})";
         _names = new NameAllocator(@class.Parameters.Select(p => p.Name));
 
         var bases = new List<string>();
         if (@class.Base is { } @base)
-            bases.Add(TypeName(@base) + (@class.BaseArguments.IsEmpty ? "" : $"({Arguments(@class.BaseArguments)})"));
+            bases.Add(TypeName(@base) + (@class.BaseArguments.IsEmpty ? "" : $"({Arguments(@class.BaseArguments, @class.BaseArgumentNames)})"));
         bases.AddRange(TraitsFrom(@class, file).Select(t => TypeName(t)));
         var baseList = bases.Count == 0 ? "" : $" : {string.Join(", ", bases)}";
 
@@ -704,6 +706,15 @@ public sealed partial class CSharpEmitter
             if (any)
                 _writer.WriteLine();
             EmitIndexer(indexer);
+            any = true;
+        }
+        if (DefaultsConstructor(@class) is { } defaults)
+        {
+            if (any)
+                _writer.WriteLine();
+            if (@class.SetsRequiredMembers)
+                _writer.WriteLine($"[{SetsRequiredMembers}]");
+            _writer.WriteLine(defaults);
             any = true;
         }
         foreach (var constructor in @class.Constructors)
@@ -852,7 +863,7 @@ public sealed partial class CSharpEmitter
         _names = NewNameAllocator(method);
         _thisName = "this";
         var access = method.IsPrivate ? "private " : method.IsProtected ? "protected " : "public ";
-        var parameters = string.Join(", ", method.Parameters.Select(p => $"{InlineAttributes(p)}{(p.IsParams ? "params " : "")}{TypeName(p.Type)} {Escape(_names.Get(p))}{DefaultValue(p.Default)}"));
+        var parameters = string.Join(", ", WithDefaults(method.Parameters.Select(p => $"{InlineAttributes(p)}{(p.IsParams ? "params " : "")}{TypeName(p.Type)} {Escape(_names.Get(p))}"), method.Parameters.Select(p => p.Default)));
         EmitDocumentation(method, method.Parameters);
         EmitAttributes(method);
         if (@class.SetsRequiredMembers)
@@ -1307,13 +1318,13 @@ public sealed partial class CSharpEmitter
 
     /// <summary>A record's fields as its primary constructor's parameters; when its properties are redeclared (for invariants) their attributes go there.</summary>
     private string RecordFields(RecordSymbol record) =>
-        string.Join(", ", record.Fields.Select((f, i) =>
+        string.Join(", ", WithDefaults(record.Fields.Select((f, i) =>
         {
             var attributes = !record.Invariants.IsEmpty
                 ? string.Concat(f.Attributes.Where(a => a.Target != "property").Select(a => $"[{Attribute(a)}] "))
                 : InlineAttributes(f);
-            return $"{attributes}{TypeName(f.Type)} {Escape(f.Name)}{DefaultValue(f.Default)}";
-        }));
+            return $"{attributes}{TypeName(f.Type)} {Escape(f.Name)}";
+        }), record.Fields.Select(f => f.Default)));
 
     /// <summary>
     /// A declaration's `///` comment as C# XML documentation, with a `<param>` for each documented parameter or field, so
@@ -1421,7 +1432,7 @@ public sealed partial class CSharpEmitter
     private string Signature(FunctionSymbol symbol, string modifiers, string? name = null)
     {
         var hidden = IsHiddenMain(symbol);
-        var parameters = string.Join(", ", symbol.Parameters.Select(p => $"{InlineAttributes(p)}{(p.IsParams && !hidden ? "params " : "")}{TypeName(p.Type)} {Escape(_names.Declare(p))}{DefaultValue(p.Default)}"));
+        var parameters = string.Join(", ", WithDefaults(symbol.Parameters.Select(p => $"{InlineAttributes(p)}{(p.IsParams && !hidden ? "params " : "")}{TypeName(p.Type)} {Escape(_names.Declare(p))}"), symbol.Parameters.Select(p => p.Default)));
         if (hidden)
             parameters += $"{(symbol.Parameters.IsEmpty ? "" : ", ")}bool {_names.Fresh("notEntryPoint")} = true";
         // `async` belongs to a body, so a required trait (interface) method never has it.
@@ -2313,12 +2324,57 @@ public sealed partial class CSharpEmitter
         }));
 
     /// <summary>` = 443` after a parameter with a default value (` = default` for an optional's None), or nothing.</summary>
-    private string DefaultValue(ParameterDefault? @default) => @default switch
+    private string DefaultValue(ParameterDefault? @default) => @default is null ? "" : $" = {DefaultExpression(@default)}";
+
+    private string DefaultExpression(ParameterDefault @default) =>
+        @default is { Some: null, Value: BoundVariantCreationExpression } ? "default" : Expr(@default.Value, AssignmentPrecedence);
+
+    /// <summary>
+    /// Parameters with their defaults. Those .NET can't have (see <see cref="ParameterDefault.NotInDotNet"/>) are C#'s to give, and
+    /// have an attribute that says what they are, <c>[PiperDefault(5)] Option&lt;int&gt; retries</c>.
+    /// </summary>
+    private IEnumerable<string> WithDefaults(IEnumerable<string> parameters, IEnumerable<ParameterDefault?> defaults)
     {
-        null => "",
-        { Value: BoundVariantCreationExpression } => " = default",
-        { Value: var value } => $" = {Expr(value, AssignmentPrecedence)}",
-    };
+        var all = defaults.ToList();
+        int without = ParameterDefault.NotInDotNet(all);
+        return parameters.Zip(all, (parameter, @default) => (parameter, @default)).Select((p, i) =>
+            i >= without || p.@default is null ? p.parameter + DefaultValue(p.@default)
+            : $"[global::Piper.Runtime.PiperDefault({AttributeValue(p.@default)})] {p.parameter}").ToList();
+
+        string AttributeValue(ParameterDefault @default)
+        {
+            if (@default is { Some: null, Value: BoundVariantCreationExpression })
+                return "null";
+            var value = @default.Some ?? @default.Value;
+            var text = Expr(value, AssignmentPrecedence);
+            return ClrTypes.ToClr(value.Type) == typeof(decimal) ? $"(double)({text})" : text;
+        }
+    }
+
+    /// <summary>A record's fields' defaults, to make one with before JSON sets what's sent.</summary>
+    private string JsonDefaults(RecordSymbol record) =>
+        // A single `default` could be the record it copies.
+        record.Fields is [{ Default: { } only }] ? TypedDefault(only, record.Fields[0].Type)
+        : string.Join(", ", record.Fields.Select(f => f.Default is null ? "default!" : DefaultExpression(f.Default)));
+
+    /// <summary>A default as an argument, with None's type, where `default` alone could be another constructor's.</summary>
+    private string TypedDefault(ParameterDefault @default, TypeSymbol type) => DefaultExpression(@default) is var text && text == "default" ? $"default({TypeName(type)})" : text;
+
+    /// <summary>
+    /// A constructor without a class's first optional that has a value as its default, and what follows, for C# and for dependency
+    /// injection, which leave them out: <c>public Shop(Db db) : this(db, Option&lt;int&gt;.Some(5))</c>. Null if there's no need of one,
+    /// or the class has its own that takes the same.
+    /// </summary>
+    private string? DefaultsConstructor(ClassSymbol @class)
+    {
+        int first = @class.Parameters.ToList().FindIndex(p => p.Default?.Some is not null);
+        if (first < 0 || @class.Constructors.Any(c => c.Method.Parameters.Select(p => p.Type).SequenceEqual(@class.Parameters.Take(first).Select(p => p.Type))))
+            return null;
+        var taken = @class.Parameters.Take(first).ToList();
+        var parameters = WithDefaults(taken.Select(p => $"{InlineAttributes(p)}{TypeName(p.Type)} {Escape(p.Name)}"), taken.Select(p => p.Default));
+        var arguments = taken.Select(p => Escape(p.Name)).Concat(@class.Parameters.Skip(first).Select(p => TypedDefault(p.Default!, p.Type)));
+        return $"public {Escape(@class.Name)}({string.Join(", ", parameters)}) : this({string.Join(", ", arguments)}) {{ }}";
+    }
 
     private string InterpolatedString(BoundInterpolatedStringExpression interpolated)
     {

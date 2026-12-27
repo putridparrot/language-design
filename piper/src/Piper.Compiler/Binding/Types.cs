@@ -255,6 +255,9 @@ public sealed class ClassSymbol : NamedTypeDefinition
     /// <summary>The base constructor's arguments, converted to its parameters' types.</summary>
     public ImmutableArray<BoundExpression> BaseArguments { get; internal set; } = [];
 
+    /// <summary>The names of those given by name, by position; empty when none is.</summary>
+    public ImmutableArray<string?> BaseArgumentNames { get; internal set; } = [];
+
     /// <summary>The constructor of a .NET <see cref="Base"/> it calls, if known.</summary>
     public System.Reflection.ConstructorInfo? ClrBaseConstructor { get; internal set; }
 

@@ -1806,6 +1806,10 @@ public sealed partial class Binder
             return null;
         var names = arguments.Select(a => a is NamedArgumentSyntax named ? named.Name.Text : null).ToImmutableArray();
         var byParameter = parameters.Select((p, i) => indices.IndexOf(i) is >= 0 and var j ? boundArguments[j] : p.Default!.Value).ToImmutableArray();
+        // Those .NET has no default for are given here, by name.
+        var given = Enumerable.Range(0, ParameterDefault.NotInDotNet(parameters.Select(p => p.Default))).Where(i => !indices.Contains(i)).ToList();
+        if (given.Count > 0)
+            (boundArguments, names) = ([.. boundArguments, .. given.Select(i => byParameter[i])], [.. names, .. given.Select(i => parameters[i].Name)]);
         return (boundArguments, names.All(n => n is null) ? [] : names, byParameter);
     }
 

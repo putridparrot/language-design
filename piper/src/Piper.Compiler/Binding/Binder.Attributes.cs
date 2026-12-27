@@ -41,7 +41,7 @@ public sealed partial class Binder
             {
                 if (symbols.FirstOrDefault(f => f.Name == syntax.Name.Text) is { } field)
                     field.Attributes = BindAttributeList(syntax.Attributes, AttributeTargets.Property | AttributeTargets.Field | AttributeTargets.Parameter, "a field",
-                        given: (field.Type, syntax.Default is not null));
+                        given: (field.Type, syntax.Default is not null, IsGivenByCalls(symbols.Select(f => f.Default), symbols.IndexOf(field))));
             }
 
             // Required trait methods have no body, so they aren't among the functions below.
@@ -73,7 +73,7 @@ public sealed partial class Binder
         foreach (var syntax in @class.Declaration.Parameters.Where(p => !p.Attributes.IsEmpty))
         {
             if (@class.Parameters.FirstOrDefault(p => p.Name == syntax.Name.Text) is { } parameter)
-                parameter.Attributes = BindAttributeList(syntax.Attributes, AttributeTargets.Parameter, "a parameter", given: (parameter.Type, syntax.Default is not null));
+                parameter.Attributes = BindAttributeList(syntax.Attributes, AttributeTargets.Parameter, "a parameter", given: (parameter.Type, syntax.Default is not null, IsGivenByCalls(@class.Parameters.Select(p => p.Default), @class.Parameters.IndexOf(parameter))));
         }
         foreach (var syntax in @class.Declaration.Fields.Where(f => !f.Attributes.IsEmpty))
         {
@@ -105,7 +105,7 @@ public sealed partial class Binder
     {
         function.Attributes = BindAttributeList(syntax.Attributes, AttributeTargets.Method, "a function", function: function);
         foreach (var (parameter, parameterSyntax) in function.Parameters.Zip(syntax.Parameters))
-            parameter.Attributes = BindAttributeList(parameterSyntax.Attributes, AttributeTargets.Parameter, "a parameter", given: (parameter.Type, parameterSyntax.Default is not null));
+            parameter.Attributes = BindAttributeList(parameterSyntax.Attributes, AttributeTargets.Parameter, "a parameter", given: (parameter.Type, parameterSyntax.Default is not null, IsGivenByCalls(function.Parameters.Select(p => p.Default), function.Parameters.IndexOf(parameter))));
     }
 
     /// <param name="targets">
@@ -116,7 +116,7 @@ public sealed partial class Binder
     /// <param name="function">The function they're on, for what <c>[Conditional]</c> needs of one.</param>
     /// <param name="given">The parameter's type, and whether it has a default, for what <c>[CallerLineNumber]</c> and its like need.</param>
     private ImmutableArray<BoundAttribute> BindAttributeList(ImmutableArray<AttributeSyntax> syntax, AttributeTargets targets, string what,
-        bool isAttributeClass = false, FunctionSymbol? function = null, (TypeSymbol Type, bool HasDefault)? given = null)
+        bool isAttributeClass = false, FunctionSymbol? function = null, (TypeSymbol Type, bool HasDefault, bool IsGiven)? given = null)
     {
         var attributes = ImmutableArray.CreateBuilder<BoundAttribute>();
         foreach (var attribute in syntax)
@@ -170,7 +170,7 @@ public sealed partial class Binder
                 continue;
             }
             if ((type == typeof(System.Diagnostics.ConditionalAttribute) ? ConditionalMistake(bound, function)
-                    : target == AttributeTargets.Parameter && given is { } parameter ? CallerInfoMistake(type, parameter.Type, parameter.HasDefault)
+                    : target == AttributeTargets.Parameter && given is { } parameter ? CallerInfoMistake(type, parameter.Type, parameter.HasDefault, parameter.IsGiven)
                     : null) is { } mistake)
             {
                 _diagnostics.ReportMisplacedAttribute(attribute.Name.Span, bound.Type.Name, mistake);
@@ -239,11 +239,15 @@ public sealed partial class Binder
         return null;
     }
 
+    /// <summary>Whether a parameter with a default is one that Piper gives in each call (see <see cref="ParameterDefault.NotInDotNet"/>).</summary>
+    private static bool IsGivenByCalls(IEnumerable<ParameterDefault?> defaults, int index) => index < ParameterDefault.NotInDotNet(defaults);
+
     /// <summary>
     /// Why a parameter can't have an attribute that C# fills in where a call leaves it out (<c>[CallerLineNumber]</c>), or null if
     /// it can, or it's another attribute: it needs a default, to be left out at all, and a type that holds what C# gives.
     /// </summary>
-    private static string? CallerInfoMistake(Type attribute, TypeSymbol type, bool hasDefault)
+    /// <param name="isGiven">Piper gives its default in each call, so C# never fills it in.</param>
+    private static string? CallerInfoMistake(Type attribute, TypeSymbol type, bool hasDefault, bool isGiven)
     {
         bool isLine = attribute == typeof(System.Runtime.CompilerServices.CallerLineNumberAttribute);
         if (!isLine && attribute != typeof(System.Runtime.CompilerServices.CallerMemberNameAttribute) &&
@@ -260,7 +264,9 @@ public sealed partial class Binder
             if (!holds)
                 return $"it gives {(isLine ? "an int" : "a string")}, which a parameter of type '{type.Name}' can't take";
         }
-        return hasDefault ? null : $"it's given where a call leaves the parameter out, so that needs a default: '= {(isLine ? "0" : "\"\"")}'";
+        if (hasDefault)
+            return isGiven ? "it has to come after any optional whose default isn't null, as each call gives those before one their defaults" : null;
+        return $"it's given where a call leaves the parameter out, so that needs a default: '= {(isLine ? "0" : "\"\"")}'";
     }
 
     /// <summary>The targets Piper accepts in <c>[target: …]</c>, as C# spells them.</summary>

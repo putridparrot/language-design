@@ -97,7 +97,10 @@ internal static class PiperForms
             else if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Option<>))
             {
                 var inner = type.GetGenericArguments()[0];
-                if (string.IsNullOrWhiteSpace(text))
+                // Not sent, it has its default; sent empty, it's been cleared.
+                if (text is null && PiperDefaultAttribute.TryGet(parameters[i], out var otherwise))
+                    values[i] = otherwise;
+                else if (string.IsNullOrWhiteSpace(text))
                     values[i] = Activator.CreateInstance(type);
                 else if (ReadField(inner, name, text, out var value) is { } error)
                     errors[name] = error;
@@ -106,8 +109,8 @@ internal static class PiperForms
             }
             else if (text is null || (text.Trim().Length == 0 && type != typeof(string)))
             {
-                if (parameters[i].HasDefaultValue)
-                    values[i] = parameters[i].DefaultValue;
+                if (PiperDefaultAttribute.TryGet(parameters[i], out var otherwise))
+                    values[i] = otherwise;
                 else
                     errors[name] = $"{Label(name)} is required.";
             }

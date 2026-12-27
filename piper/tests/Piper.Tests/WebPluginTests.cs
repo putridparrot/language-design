@@ -1597,7 +1597,7 @@ public class WebPluginTests
             newtype LotId = int;
             enum Category { Art, Clocks }
 
-            record NewLot(title: string, startPrice: decimal, reserve: decimal?, category: Category, featured: bool)
+            record NewLot(title: string, startPrice: decimal, reserve: decimal?, category: Category, featured: bool, copies: int = 1, days: int? = 7, step: decimal? = 0.5m)
                 requires title.Trim().Length > 0 else "Give the lot a title."
                 requires (reserve ?? startPrice) >= startPrice else "The reserve can't be below the starting price.";
 
@@ -1615,7 +1615,7 @@ public class WebPluginTests
                 get Search "/search/{group}" (group: string, q: string?, page: int?, exact: bool, featured: LotId?) => <p>{q ?? ""}</p>;
                 get NewLot "/lots/new" () => NewLotPage(None, None);
                 post Create "/lots" (form: Form<NewLot>) => match form.Result {
-                    Ok(lot) => <p>Listed {lot.title}: {lot.category.Name}, from {lot.startPrice:F2}{if lot.featured { <b> (featured)</b> }}</p>,
+                    Ok(lot) => <p>Listed {lot.title}: {lot.category.Name}, from {lot.startPrice:F2}{if lot.featured { <b> (featured)</b> }} {lot.copies} {lot.days ?? -1} {lot.step ?? -1m}</p>,
                     Err(errors) => NewLotPage(Some(form), Some(errors)),
                 };
             }
@@ -1650,6 +1650,8 @@ public class WebPluginTests
                     $"{(int)response.StatusCode} {Regex.Replace(text, "<input type=\"hidden\"[^>]*>", "")}"
                 }
                 PrintLine(await Post($"__RequestVerificationToken={token}&title=Clock&startPrice=12.50&category=Clocks&featured=on"));
+                // A field that isn't sent has its default; one sent empty was cleared.
+                PrintLine(await Post($"__RequestVerificationToken={token}&title=Clock&startPrice=12.50&category=Clocks&copies=2&days=&step=3"));
                 PrintLine(await Post($"__RequestVerificationToken={token}&title=&startPrice=lots&category=Art"));
                 PrintLine(await Post($"__RequestVerificationToken={token}&title=Vase&startPrice=40&reserve=10&category=Art"));
                 PrintLine(await Post($"__RequestVerificationToken={token}&title=+&startPrice=40&category=Art"));
@@ -1670,7 +1672,8 @@ public class WebPluginTests
             /search/art?exact=false
             /search/clocks?exact=true&q=a%26b%20c&page=2&featured=7
             True
-            200 <p>Listed Clock: Clocks, from 12.50<b> (featured)</b></p>
+            200 <p>Listed Clock: Clocks, from 12.50<b> (featured)</b> 1 7 0.5</p>
+            200 <p>Listed Clock: Clocks, from 12.50 2 -1 3</p>
             200 <form method="post" action="/lots"><input name="title" value=""><span class="error">Give the lot a title.</span><span class="error">&#39;lots&#39; isn&#39;t a number.</span><p class="error"></p></form>
             200 <form method="post" action="/lots"><input name="title" value="Vase"><span class="error"></span><span class="error"></span><p class="error">The reserve can&#39;t be below the starting price.</p></form>
             200 <form method="post" action="/lots"><input name="title" value=" "><span class="error">Give the lot a title.</span><span class="error"></span><p class="error"></p></form>
