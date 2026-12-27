@@ -1,6 +1,6 @@
 # Piper: the compiler's tests and the apps' on every push and pull request that touches piper/, on Linux and Windows,
 # and a build of the Visual Studio extension; and, for a tag such as piper-v0.2.0, the packages of that release (the
-# PiperLang tool, PiperLang.Build, PiperLang.Runtime and the VS Code extension) as the run's artifacts, published to
+# PiperLang tool, PiperLang.Build, PiperLang.Runtime, PiperLang.Templates and the VS Code extension) as the run's artifacts, published to
 # nuget.org (by trusted publishing) and the Marketplace once a reviewer approves the `release` environment. The Visual
 # Studio extension is then attached to the tag's GitHub release.
 name: piper
@@ -113,7 +113,7 @@ jobs:
           prefix="${version%%-*}"
           suffix=""
           if [[ "$version" == *-* ]]; then suffix="${version#*-}"; fi
-          for project in src/Piper.Runtime src/Piper.Cli src/Piper.Build; do
+          for project in src/Piper.Runtime src/Piper.Cli src/Piper.Build src/Piper.Templates; do
             dotnet pack "$project" -c Release -o packages -p:PiperRelease=true -p:VersionPrefix="$prefix" -p:VersionSuffix="$suffix"
           done
       - uses: actions/upload-artifact@v7
@@ -173,7 +173,7 @@ jobs:
         id: login
         with:
           user: ${{ secrets.NUGET_USER }}
-      - name: NuGet (PiperLang, PiperLang.Build, PiperLang.Runtime)
+      - name: NuGet (PiperLang, PiperLang.Build, PiperLang.Runtime, PiperLang.Templates)
         run: dotnet nuget push "*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
       - uses: actions/setup-node@v7
         with:

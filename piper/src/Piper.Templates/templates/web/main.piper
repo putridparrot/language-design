@@ -1,0 +1,68 @@
+// PiperWebApp: a web API. `dotnet run` (or F5) serves it on http://localhost:5080, and `piper test .` runs its tests. Try:
+//   curl "http://localhost:5080/api/hello?name=Ada"
+//   curl -X POST http://localhost:5080/api/notes -H "Content-Type: application/json" -d "{\"text\":\"Try Piper\"}"
+//   curl http://localhost:5080/api/notes
+
+using System.Collections.Generic;
+using System.Threading;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+
+// What the API sends and receives. Records become JSON objects: { "id": 1, "text": "…" }.
+record Note(id: int, text: string);
+record NewNote(text: string);
+
+// One store for the whole app (a singleton), so what one request adds the next one sees. Requests run at once, so
+// the list is only touched inside the lock: one request at a time.
+class NoteStore {
+    let gate = Lock();
+    let notes: List<Note> = [];
+
+    // A copy, so the caller can't see the list change under it.
+    fn All() => List<Note> {
+        lock gate { return List<Note>(notes); }
+    }
+
+    fn Add(text: string) => Note {
+        lock gate {
+            let note = Note(notes.Count + 1, text);
+            notes.Add(note);
+            return note;
+        }
+    }
+}
+
+fn Greeting(name: string) => string = $"Hello, {name}!";
+
+fn AddNote(request: NewNote, store: NoteStore) => IResult {
+    if request.text.Trim() == "" {
+        return Results.BadRequest("A note needs some text");
+    }
+    let note = store.Add(request.text.Trim());
+    return Results.Created($"/api/notes/{note.id}", note);
+}
+
+fn Main(args: string[]) {
+    let builder = WebApplication.CreateBuilder(args);
+    builder.Services.AddSingleton<NoteStore>();
+    let app = builder.Build();
+
+    // A handler's parameters come from the query string (name), the request's JSON body (a NewNote), or the services (store).
+    app.MapGet("/api/hello", (name: string) => Greeting(name));
+    app.MapGet("/api/notes", (store: NoteStore) => store.All());
+    app.MapPost("/api/notes", (request: NewNote, store: NoteStore) => AddNote(request, store));
+
+    app.Run();
+}
+
+test "greets by name" {
+    AssertEqual("Hello, Ada!", Greeting("Ada"));
+}
+
+test "numbers notes in order" {
+    let store = NoteStore();
+    store.Add("first");
+    AssertEqual(2, store.Add("second").id);
+    AssertEqual(2, store.All().Count);
+}

@@ -1,0 +1,35 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Mark Timmings",
+  "classifications": ["Piper", "Console"],
+  "identity": "PiperLang.Templates.Console",
+  "groupIdentity": "PiperLang.Templates.Console",
+  "name": "Piper Console App",
+  "shortName": "piper-console",
+  "description": "A command-line program written in Piper, with a test.",
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  },
+  "sourceName": "PiperConsoleApp",
+  "defaultName": "PiperConsoleApp",
+  "preferNameDirectory": true,
+  "symbols": {
+    "skipRestore": {
+      "type": "parameter",
+      "datatype": "bool",
+      "description": "Don't restore the project's packages once it's made.",
+      "defaultValue": "false"
+    }
+  },
+  "primaryOutputs": [{ "path": "PiperConsoleApp.csproj" }],
+  "postActions": [
+    {
+      "condition": "(!skipRestore)",
+      "description": "Restore the project's NuGet packages.",
+      "manualInstructions": [{ "text": "Run 'dotnet restore'" }],
+      "actionId": "210D431B-A78B-4D2F-B762-4ED3E3EA9025",
+      "continueOnError": true
+    }
+  ]
+}

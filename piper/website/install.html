@@ -168,6 +168,14 @@ its C#. Reference it from the project:</p>
 &lt;/ItemGroup&gt;
 </code></pre>
 
+<p>To start with a new project, install the templates, which Visual Studio's <b>Create a new project</b> lists too
+(<code>piper-web</code> makes a web API):</p>
+
+<pre><code class="lang-shell">
+dotnet new install PiperLang.Templates
+dotnet new piper-console -o Hello
+</code></pre>
+
 <p>The project's <code>.piper</code> files become one Piper program that the C# can call: functions are static methods
 of a class named after their file (<code>geometry.piper</code> → <code>Geometry</code>), and records, enums and traits
 are ordinary C# types. Errors are reported against <code>.piper</code> lines, and stack traces and the debugger show
