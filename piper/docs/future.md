@@ -5,7 +5,7 @@ change listed in the CHANGELOG; additions are still preferred.
 
 ## Next
 
-Per-user rate limits, from [Web](#web-in-order), or a `services` block including another, from [Services](#services).
+A `services` block including another, and replacing a registration in a test, from [Services](#services).
 
 ## Builds
 
@@ -985,8 +985,8 @@ Results answered as 200, 404 or ProblemDetails (see [JSON](language.md#json) and
    each status an error's `[Status]`es give), and ~~OpenAPI tags~~ (`tags "Books"`, or the declaration's name).
    ~~OpenAPI schemas for Piper's types~~ are done too, opted in to with the `openapi` plugin (Options as their value or
    null, newtypes as their value, enums as their variants), for Microsoft.AspNetCore.OpenApi; Swashbuckle would need
-   a schema filter of its own. Still to come: per-user rate limits, partitioned by the signed-in user or the client's
-   address rather than shared by everyone. ~~An optional query parameter described as its type~~ (found by
+   a schema filter of its own. ~~Per-user rate limits~~ are done, `per user` or `per address`,
+   rather than shared by everyone. ~~An optional query parameter described as its type~~ (found by
    samples/todo-api), done: `done: bool?` was described as a `string`, as it's bound by its Option's `TryParse`.
 3. **Hosting and operations.** ~~A `server` declaration~~ is done (see [plugins](plugins.md#a-server)): services,
    policies and endpoints with their middleware in order, ProblemDetails, OpenAPI, health and readiness checks,

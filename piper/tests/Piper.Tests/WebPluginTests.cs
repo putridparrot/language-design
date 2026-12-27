@@ -2128,6 +2128,158 @@ public class WebPluginTests
     }
 
     /// <summary>
+    /// A limit for each caller: by a user's id, not their name, which another may have; by address where nobody's signed in, an
+    /// IPv6 one's /64; and two policies, or a user and an address, never share a count.
+    /// </summary>
+    [Fact]
+    public void Rate_limits_can_be_per_user_or_per_address()
+    {
+        var result = Compile(""""
+            using System;
+            using System.Linq;
+            using System.Net;
+            using System.Net.Http;
+            using System.Security.Claims;
+            using System.Threading.Tasks;
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.AspNetCore.Hosting;
+            using Microsoft.AspNetCore.Http;
+            using Microsoft.Extensions.Logging;
+
+            const Most = 2;
+
+            policies Security {
+                ratelimit "fixed" fixed Most per hour per user;
+                ratelimit "sliding" sliding 1 per hour segments 2 per user;
+                ratelimit "bucket" bucket 1 refill 1 per hour per user;
+                ratelimit "address" fixed 1 per hour per address;
+                ratelimit "concurrent" concurrent 1 per user;
+                ratelimit "shared" fixed 1 per hour;
+            }
+
+            endpoints Api {
+                get "/fixed" ratelimit "fixed" () => "ok";
+                get "/sliding" ratelimit "sliding" () => "ok";
+                get "/bucket" ratelimit "bucket" () => "ok";
+                get "/address" ratelimit "address" () => "ok";
+                get "/shared" ratelimit "shared" () => "ok";
+                // While it runs, another by the same user is refused, but not one by another user.
+                get "/concurrent" ratelimit "concurrent" async (inner: string?, context: HttpContext) => {
+                    if inner is Some(_) { return "ok"; }
+                    let at = $"{context.Request.Scheme}://{context.Request.Host}/concurrent?inner=yes";
+                    return $"{await Call(at, "id=1", "10.0.0.1")} {await Call(at, "id=2", "10.0.0.1")}";
+                }
+            }
+
+            async fn Call(url: string, user: string, address: string) => Task<int> {
+                using let client = HttpClient();
+                client.DefaultRequestHeaders.Add("Test-User", user);
+                client.DefaultRequestHeaders.Add("Test-Address", address);
+                using let response = await client.GetAsync(url);
+                (int)response.StatusCode
+            }
+
+            async fn Main() {
+                let builder = WebApplication.CreateBuilder();
+                builder.Logging.ClearProviders();
+                let urls: string[] = ["http://127.0.0.1:0"];
+                builder.WebHost.UseUrls(urls);
+                Security(builder.Services);
+                let app = builder.Build();
+                // Who and where each request says it's from.
+                app.Use(async (context: HttpContext, next: RequestDelegate) => {
+                    context.Connection.RemoteIpAddress = IPAddress.Parse(context.Request.Headers["Test-Address"].ToString());
+                    let user = context.Request.Headers["Test-User"].ToString();
+                    if user != "" {
+                        let identity = ClaimsIdentity("Test");
+                        for claim in user.Split(',') {
+                            let parts = claim.Split('=');
+                            identity.AddClaim(Claim(match parts[0] { "id" => ClaimTypes.NameIdentifier, "name" => ClaimTypes.Name, _ => parts[0] }, parts[1]));
+                        }
+                        context.User = ClaimsPrincipal(identity);
+                    }
+                    await next(context);
+                });
+                UseSecurity(app);
+                Api(app);
+                await app.StartAsync();
+                let at = app.Urls.First();
+                async fn Show(path: string, user: string, address: string) => Task {
+                    PrintLine($"{path} {user} {address} {await Call(at + path, user, address)}");
+                }
+                // Two each, wherever they are.
+                await Show("/fixed", "id=1,name=Sam", "10.0.0.1");
+                await Show("/fixed", "id=1,name=Sam", "10.0.0.2");
+                await Show("/fixed", "id=1,name=Sam", "10.0.0.3");
+                await Show("/fixed", "id=2,name=Sam", "10.0.0.1");
+                await Show("/sliding", "sub=1", "10.0.0.1");
+                await Show("/sliding", "sub=1", "10.0.0.1");
+                await Show("/sliding", "sub=2", "10.0.0.1");
+                await Show("/bucket", "name=Sam", "10.0.0.1");
+                await Show("/bucket", "name=Sam", "10.0.0.1");
+                await Show("/bucket", "name=10.0.0.4", "10.0.0.1");
+                await Show("/bucket", "", "10.0.0.4");
+                await Show("/bucket", "", "10.0.0.4");
+                await Show("/bucket", "dept=IT", "10.0.0.4");
+                await Show("/address", "id=1", "10.0.0.1");
+                await Show("/address", "id=2", "10.0.0.1");
+                await Show("/address", "id=2", "::ffff:10.0.0.1");
+                await Show("/address", "", "2001:db8:0:1::1");
+                await Show("/address", "", "2001:db8:0:1:ffff::2");
+                await Show("/address", "", "2001:db8:0:2::1");
+                await Show("/shared", "id=1", "10.0.0.1");
+                await Show("/shared", "id=2", "10.0.0.2");
+                using let client = HttpClient();
+                client.DefaultRequestHeaders.Add("Test-User", "id=1");
+                client.DefaultRequestHeaders.Add("Test-Address", "10.0.0.1");
+                PrintLine(await client.GetStringAsync(at + "/concurrent"));
+                await app.StopAsync();
+            }
+            """");
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        Assert.Empty(result.Diagnostics);
+        var run = Runner.Run(result.Files, references: result.References);
+        Assert.True(run.Success, string.Join("\n", run.Errors));
+        Assert.Equal("""
+            /fixed id=1,name=Sam 10.0.0.1 200
+            /fixed id=1,name=Sam 10.0.0.2 200
+            /fixed id=1,name=Sam 10.0.0.3 429
+            /fixed id=2,name=Sam 10.0.0.1 200
+            /sliding sub=1 10.0.0.1 200
+            /sliding sub=1 10.0.0.1 429
+            /sliding sub=2 10.0.0.1 200
+            /bucket name=Sam 10.0.0.1 200
+            /bucket name=Sam 10.0.0.1 429
+            /bucket name=10.0.0.4 10.0.0.1 200
+            /bucket  10.0.0.4 200
+            /bucket  10.0.0.4 429
+            /bucket dept=IT 10.0.0.4 429
+            /address id=1 10.0.0.1 200
+            /address id=2 10.0.0.1 429
+            /address id=2 ::ffff:10.0.0.1 429
+            /address  2001:db8:0:1::1 200
+            /address  2001:db8:0:1:ffff::2 429
+            /address  2001:db8:0:2::1 200
+            /shared id=1 10.0.0.1 200
+            /shared id=2 10.0.0.2 429
+            429 200
+
+            """.ReplaceLineEndings("\n"), run.Output.ReplaceLineEndings("\n"));
+    }
+
+    [Theory]
+    [InlineData("fixed 10 per minute per team", "team", "Expected whose limit it is: 'per user' or 'per address'.")]
+    [InlineData("fixed 10 per user per minute", "user", "Whose limit it is comes last, such as 'fixed 100 per minute per user'.")]
+    [InlineData("bucket 10 refill 1 per address per minute", "address", "Whose limit it is comes last, such as 'fixed 100 per minute per address'.")]
+    [InlineData("concurrent 10 per", "; }", "Expected whose limit it is")]
+    public void Whose_rate_limit_it_is_is_checked(string limit, string at, string message) =>
+        AssertPolicyError($$"""
+            policies Security { ratelimit "api" {{limit}}; }
+            endpoints Routes { get "/a" ratelimit "api" () => "a"; }
+            fn Main() {}
+            """, at, message);
+
+    /// <summary>
     /// The one error <paramref name="text"/> has, the plugin's, at <paramref name="at"/>, ignoring the warning that
     /// endpoints with policy words but no <c>policies</c> block get.
     /// </summary>
