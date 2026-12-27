@@ -1,6 +1,6 @@
 {
   "$schema": "http://json.schemastore.org/template",
-  "author": "Mark Timmings",
+  "author": "putridparrot",
   "classifications": ["Piper", "Web", "API"],
   "identity": "PiperLang.Templates.Web",
   "groupIdentity": "PiperLang.Templates.Web",

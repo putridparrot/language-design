@@ -1,6 +1,13 @@
 # Changelog
 
+## 0.7.1
+
+- The author of the project templates and the NuGet packages is putridparrot, as the editor extensions' publisher is.
+
 ## 0.7.0
+
+0.4.0, 0.5.0 and 0.6.0 weren't published to nuget.org, so upgrading from 0.3.0 brings their changes too, including the breaking ones in 0.4.0
+and 0.5.0.
 
 - New: project templates for `dotnet new` and Visual Studio's **Create a new project**, in the `PiperLang.Templates` package: `piper-console`
   and `piper-web`. They make .NET projects that compile their Piper with `PiperLang.Build`. It loads no plugins, so the web API uses ASP.NET
