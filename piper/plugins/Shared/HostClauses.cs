@@ -85,7 +85,7 @@ internal static class HostClauses
         ["sources"] = "Where configuration (secrets among it) comes from beyond appsettings.json and the environment, from any provider: `sources (configuration: IConfigurationBuilder) => configuration.AddAzureKeyVault(…);` or AWS's, HashiCorp Vault's, Kubernetes secrets as files. Added before anything reads configuration, wherever it's written.",
         ["telemetry"] = "Traces, metrics and logs over OpenTelemetry (OTLP) to `OTEL_EXPORTER_OTLP_ENDPOINT` (Aspire's dashboard, Jaeger, a collector), named as the declaration is or as given: `telemetry \"stock-api\";`. Needs the telemetry plugin.",
         ["logging"] = "`logging off;` removes the logging providers, for a program that writes nothing to the console.",
-        ["config"] = "Reads a `config` record from the configuration as it starts (stopping it, listing every problem, if one is missing or invalid), and registers it, and as `IOptions<T>`. `config smtp: Smtp;` names it for the clauses after.",
+        ["config"] = "Reads a `config` record from the configuration as it starts (stopping it, listing every problem, if one is missing or invalid), and registers it, and as `IOptions<T>`. An `IOptionsMonitor<T>` or, for a request, an `IOptionsSnapshot<T>` has it as it is after appsettings.json changes. `config smtp: Smtp;` names it for the clauses after.",
         ["services"] = "A `services` block registering the program's services: `services AppServices;`, with its arguments if it takes any.",
         ["singleton"] = "Registers one instance, shared by everything: `AddSingleton`.",
         ["scoped"] = "Registers one instance per scope (a request, a worker's run): `AddScoped`.",
@@ -172,6 +172,9 @@ internal static class HostClauses
                 parts.Building.Add(p.Template.Statement(
                     $"{DependencyInjection}.ServiceCollectionServiceExtensions.AddSingleton<Microsoft.Extensions.Options.IOptions<$config>>(builder.Services, Microsoft.Extensions.Options.Options.Create($value));",
                     ("config", config), ("value", value)));
+                // And as IOptionsMonitor<Smtp> and IOptionsSnapshot<Smtp>, which are read again when it changes.
+                parts.Building.Add(p.Template.Statement("Piper.Hosting.PiperConfig.Reload<$config>(builder, $value, $from);",
+                    ("config", config), ("value", value), ("from", from)));
                 p.Expect(TokenKind.Semicolon);
                 return true;
             }

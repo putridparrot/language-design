@@ -5,8 +5,7 @@ change listed in the CHANGELOG; additions are still preferred.
 
 ## Next
 
-Reloading configuration when appsettings.json changes, which is what's left of [Services](#services), or per-user rate limits,
-from [Web](#web-in-order).
+Per-user rate limits, from [Web](#web-in-order), or a `services` block including another, from [Services](#services).
 
 ## Builds
 
@@ -997,7 +996,7 @@ Results answered as 200, 404 or ProblemDetails (see [JSON](language.md#json) and
      authentication scheme, and ~~cycles between services~~. The same is done for
      [`services` blocks used without a server](#checking-a-services-block-a-design).
    - ~~**Configuration in the server**~~, done: `config Smtp;` reads a `config` record as the app starts and registers
-     it (and as `IOptions<Smtp>`). Still to come: reloading it when appsettings.json changes (`IOptionsMonitor`).
+     it (and as `IOptions<Smtp>`), and `IOptionsMonitor<Smtp>` has it as it is after appsettings.json changes.
    - ~~**HTTPS**~~, done: `https;` redirects HTTP to HTTPS (with HSTS outside Development), and `https certificate
      path password p;` or `… key keyPath;` serves a .pfx or PEM certificate, from a `config` if wanted. ~~Trusting a
      TLS-ending proxy's forwarded headers~~ is done too: `forwarded;` (or `forwarded from "10.0.0.0/8";`), so `https`
@@ -1025,8 +1024,8 @@ Server-side HTML belongs with [UI](#ui) (htmx over plain endpoints), not Razor.
 - **Keyed services,** done: `singleton Cache["fast"] => MemoryCache;`, taken with `[FromKeyedServices("fast")]`.
 - **Open generics,** done: `scoped Repository<> => SqlRepository<>;` (see [the design](#more-ways-to-register-a-service-a-design) of all three).
 - **Configuration and options:** typed configuration is done (the `config` plugin), and a `server` registers one with
-  `config Smtp;` (as `IOptions<Smtp>` too), and so does a `host`, for programs without a web server. Still to come:
-  reloading it when appsettings.json changes.
+  `config Smtp;` (as `IOptions<Smtp>` too), and so does a `host`, for programs without a web server. ~~Reloading
+  it when appsettings.json changes~~ is done too: `IOptionsMonitor<Smtp>` and `IOptionsSnapshot<Smtp>`.
 - **Databases:** the `data` plugin covers EF Core models and queries, and ~~registering a database with DI~~ is done: a
   server's or host's `database db: TrackerDb from "Database";` (or `(settings.provider, settings.connection)`), the
   provider chosen by configuration (sqlite, sqlserver, postgres), scoped, and `db` a factory for the clauses after

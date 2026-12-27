@@ -843,6 +843,7 @@ public class WebPluginTests
             endpoints Api {
                 get "/name" (shop: Shop) => shop.name;
                 get "/options" (options: IOptions<Shop>) => options.Value.name;
+                get "/now" (monitor: IOptionsMonitor<Shop>, snapshot: IOptionsSnapshot<Shop>) => monitor.CurrentValue.name + ", " + snapshot.Value.name;
             }
 
             server S {
@@ -859,6 +860,7 @@ public class WebPluginTests
                 using let site = await TestClient.Start(() => S());
                 AssertEqual("Piper Books", await site.GetStringAsync("/name"));
                 AssertEqual("Piper Books", await site.GetStringAsync("/options"));
+                AssertEqual("Piper Books, Piper Books", await site.GetStringAsync("/now"));
             }
 
             async test "a missing value stops the app as it starts" {

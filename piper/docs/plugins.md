@@ -1108,6 +1108,21 @@ async fn Main() => Task = await TrackerServer(Load(), SystemClock()).RunAsync();
   listing every problem, rather than failing the first request that needs it. It's registered as a singleton, and as
   `IOptions<Smtp>` for code written for .NET's options. `config smtp: Smtp;` also names it for the clauses after:
   `urls smtp.url;`, `policies Security(smtp);`.
+- **Settings that change as it runs:** a `Smtp` is what it was at startup, and so is what the clauses made with it. To
+  have a change to appsettings.json (or any source that says when it changes) without a restart, take .NET's own types
+  instead, which `config Smtp;` registers too, in a `host` as well:
+
+  ```piper
+  class Mailer(smtp: IOptionsMonitor<Smtp>) {              // using Microsoft.Extensions.Options;
+      fn Send(message: string) => Post(smtp.CurrentValue.host, message);          // as it is now
+  }
+  get "/from" (smtp: IOptionsSnapshot<Smtp>) => smtp.Value.from;                  // the same all through a request
+  ```
+
+  `smtp.OnChange((now, _) => …)` runs when a setting has really changed, not each time the file is saved. A change to what
+  the `config` doesn't allow is logged as an error, under `Piper.Configuration`, with every problem, and the settings there were are
+  kept, where .NET's own would throw at whatever asked next. Environment variables are read only as it starts, and win over
+  appsettings.json. A singleton that takes an `IOptionsSnapshot`, which is scoped, is an error: it takes an `IOptionsMonitor`.
 - **`https`:** HTTP requests are redirected to HTTPS (`UseHttpsRedirection`), and outside Development browsers are
   told to use only HTTPS from then on (`UseHsts`). The certificate it serves can be given, for every https:// address:
   - `https certificate "server.pfx";`, or `… password secret;` for a .pfx file with one;
