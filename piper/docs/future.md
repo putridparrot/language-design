@@ -5,12 +5,8 @@ change listed in the CHANGELOG; additions are still preferred.
 
 ## Next
 
-What to pick up first.
-
-1. **Release 0.4.0:** several implementations, keys and open generics in `services` are in the changelog's Unreleased section, with
-   its breaking changes, and nothing has been released since 0.3.0.
-2. **Then, from the lists below:** reloading configuration when appsettings.json changes, which is what's left of
-   [Services](#services), or per-user rate limits, from [Web](#web-in-order).
+Reloading configuration when appsettings.json changes, which is what's left of [Services](#services), or per-user rate limits,
+from [Web](#web-in-order).
 
 ## Builds
 
