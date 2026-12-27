@@ -976,7 +976,9 @@ endpoints Api "/api" authorize idempotent {                // the group's posts,
   - **422** for the key on a different request (another method, route, query or body);
   - **400** for a key that's empty or longer than 255 characters.
 - **Failures run again:** a response of 500 or over, or an exception, isn't kept, so a retry runs again.
-- **Per user:** keys are kept per signed-in user, so one user's key can't replay another's response. The middleware
+- **Per user:** keys are kept per signed-in user, so one user's key can't replay another's response. A user is told by their id
+  (.NET's name identifier claim, or a token's `sub`) and who issued it, by their name if they have no id, or by all their claims if they
+  have neither. Callers who aren't signed in share their keys, so a client should make each one a new UUID. The middleware
   runs after the policies', so a repeat is authorized and rate limited as the first was.
 - **Where keys are kept:** the `IIdempotencyStore` the server registers. Without one, it's an in-memory store, which
   suits one process and tests. For a service with several pods, the data plugin's `idempotency;` adds a table to a

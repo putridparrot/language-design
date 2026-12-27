@@ -12,6 +12,9 @@
 - Configuration can change as a program runs: `config Smtp;` in a `server` or `host` also registers an `IOptionsMonitor<Smtp>`, whose
   `CurrentValue` is read again when appsettings.json changes, and an `IOptionsSnapshot<Smtp>`, the same all through a request. A change
   to settings the `config` doesn't allow is logged, and those there were are kept.
+- Fixed: an `idempotent` endpoint told users apart only by name, so one could be answered with another's response, if both sent the same
+  `Idempotency-Key` with the same request and had the same name, or none. It's by their id now. A key first used before upgrading, by
+  someone signed in, isn't recognised after it, so a retry that spans the two runs again.
 - Fixed: a mistake in what a plugin's syntax uses twice, such as a misspelt type, could be reported twice.
 
 ## 0.4.0
