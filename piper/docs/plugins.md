@@ -993,7 +993,8 @@ policies Security {
     ratelimit "api" fixed 100 per minute;
     ratelimit "burst" sliding 20 per 10 seconds segments 5;
     ratelimit "tokens" bucket 50 refill 10 per second;
-    ratelimit "uploads" concurrent 2;
+    ratelimit "uploads" concurrent 2 per user;              // for each user, not shared by everyone
+    ratelimit "sign-in" fixed 5 per minute per address;
     cors "partners" origins "https://partner.example";
     cache "short" expire 30 seconds;
 }
@@ -1019,6 +1020,14 @@ Admin(app);
   A call over the limit is answered **429 Too Many Requests**, not ASP.NET Core's default 503. Counts are
   expressions, so constants and configuration work. Times are `per minute`, `per 10 seconds`, or `expire 30 seconds`,
   in milliseconds, seconds, minutes or hours.
+- **Whose limit it is** comes last. Without it, everyone shares one, so one busy client can use it up for the rest.
+  - `per user`: each signed-in user has their own, by their id (.NET's name identifier claim, or a token's `sub`), or their name if
+    there's none. Where nobody is signed in, it's by address.
+  - `per address`: each client's address has its own, whoever is signed in, as suits signing in. For IPv6 it's the /64
+    network, as one client commonly has all of one.
+
+  Behind a proxy, every client has the proxy's address unless the server is [`forwarded`](#a-server). Counts are kept in
+  memory, so with several pods each counts for itself.
 - **Authorization:** `roles` requires one of the roles, `claim` a claim (with one of the values given, if any), and a
   policy with neither any signed-in user.
 - **Signing in** (cookies, JWT bearer tokens, an identity provider) is the program's own setup, as JWT bearer needs a

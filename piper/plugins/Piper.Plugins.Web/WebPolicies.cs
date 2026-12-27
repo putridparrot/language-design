@@ -202,7 +202,7 @@ public sealed partial class WebPlugin
     /// policies   = "policies" IDENT "{" { policy } "}" ;
     /// policy     = "authorize" STRING { "roles" STRING { "," STRING } | "claim" STRING [ "=" STRING { "," STRING } ] } ";"
     ///            | "ratelimit" STRING ( "fixed" expr "per" duration | "sliding" expr "per" duration "segments" expr
-    ///                                 | "bucket" expr "refill" expr "per" duration | "concurrent" expr ) ";"
+    ///                                 | "bucket" expr "refill" expr "per" duration | "concurrent" expr ) [ "per" ( "user" | "address" ) ] ";"
     ///            | "cors" STRING "origins" STRING { "," STRING } ";"
     ///            | "cache" STRING "expire" duration ";" ;
     /// duration   = [ expr ] ( "second" | "seconds" | "minute" | "minutes" | "hour" | "hours" | "millisecond" | "milliseconds" ) ;
@@ -357,28 +357,31 @@ public sealed partial class WebPlugin
         return requirements;
     }
 
-    /// <summary>A rate limiter: <c>fixed 100 per minute</c>, <c>sliding 20 per 10 seconds segments 5</c>, <c>bucket 50 refill 10 per second</c>, <c>concurrent 2</c>.</summary>
+    /// <summary>
+    /// A rate limiter: <c>fixed 100 per minute</c>, <c>sliding 20 per 10 seconds segments 5</c>, <c>bucket 50 refill 10 per second</c>,
+    /// <c>concurrent 2</c>; one that everyone shares, or with <c>per user</c> or <c>per address</c> after it, one for each.
+    /// </summary>
     private static StatementSyntax? RateLimiter(PluginParser p, LiteralExpressionSyntax policy)
     {
         const string Limiters = "Microsoft.AspNetCore.RateLimiting.RateLimiterOptionsExtensions";
+        const string Partitioned = "Piper.Web.PiperRateLimits";
         if (p.AtWord("fixed"))
         {
             p.ReadWord();
             var permits = p.ParseExpression();
-            p.ExpectWord("per");
-            return p.Template.Statement($"{Limiters}.AddFixedWindowLimiter(options, $name, limiter => {{ limiter.PermitLimit = $permits; limiter.Window = $window; }});",
-                ("name", policy), ("permits", permits), ("window", Duration(p, countOptional: true)));
+            var window = LimitPeriod(p);
+            return Limiter($"{Limiters}.AddFixedWindowLimiter(options, $name, limiter => {{ limiter.PermitLimit = $permits; limiter.Window = $window; }});",
+                $"{Partitioned}.Fixed(options, $name, $perUser, $permits, $window);", ("permits", permits), ("window", window));
         }
         if (p.AtWord("sliding"))
         {
             p.ReadWord();
             var permits = p.ParseExpression();
-            p.ExpectWord("per");
-            var window = Duration(p, countOptional: true);
+            var window = LimitPeriod(p);
             p.ExpectWord("segments");
             var segments = p.ParseExpression();
-            return p.Template.Statement($"{Limiters}.AddSlidingWindowLimiter(options, $name, limiter => {{ limiter.PermitLimit = $permits; limiter.Window = $window; limiter.SegmentsPerWindow = $segments; }});",
-                ("name", policy), ("permits", permits), ("window", window), ("segments", segments));
+            return Limiter($"{Limiters}.AddSlidingWindowLimiter(options, $name, limiter => {{ limiter.PermitLimit = $permits; limiter.Window = $window; limiter.SegmentsPerWindow = $segments; }});",
+                $"{Partitioned}.Sliding(options, $name, $perUser, $permits, $window, $segments);", ("permits", permits), ("window", window), ("segments", segments));
         }
         if (p.AtWord("bucket"))
         {
@@ -386,17 +389,47 @@ public sealed partial class WebPlugin
             var tokens = p.ParseExpression();
             p.ExpectWord("refill");
             var refill = p.ParseExpression();
-            p.ExpectWord("per");
-            return p.Template.Statement($"{Limiters}.AddTokenBucketLimiter(options, $name, limiter => {{ limiter.TokenLimit = $tokens; limiter.TokensPerPeriod = $refill; limiter.ReplenishmentPeriod = $period; }});",
-                ("name", policy), ("tokens", tokens), ("refill", refill), ("period", Duration(p, countOptional: true)));
+            var period = LimitPeriod(p);
+            return Limiter($"{Limiters}.AddTokenBucketLimiter(options, $name, limiter => {{ limiter.TokenLimit = $tokens; limiter.TokensPerPeriod = $refill; limiter.ReplenishmentPeriod = $period; }});",
+                $"{Partitioned}.Bucket(options, $name, $perUser, $tokens, $refill, $period);", ("tokens", tokens), ("refill", refill), ("period", period));
         }
         if (p.AtWord("concurrent"))
         {
             p.ReadWord();
-            return p.Template.Statement($"{Limiters}.AddConcurrencyLimiter(options, $name, limiter => {{ limiter.PermitLimit = $permits; }});",
-                ("name", policy), ("permits", p.ParseExpression()));
+            return Limiter($"{Limiters}.AddConcurrencyLimiter(options, $name, limiter => {{ limiter.PermitLimit = $permits; }});",
+                $"{Partitioned}.Concurrent(options, $name, $perUser, $permits);", ("permits", p.ParseExpression()));
         }
         p.Report(p.Current.Span, "Expected the kind of limit: 'fixed 100 per minute', 'sliding 100 per minute segments 6', 'bucket 50 refill 10 per second' or 'concurrent 4'.");
+        SkipToSemicolon(p);
+        return null;
+
+        StatementSyntax Limiter(string shared, string partitioned, params (string, object)[] holes) => PerCaller(p) is { } perUser
+            ? p.Template.Statement(partitioned, [("name", policy), ("perUser", p.Template.Expression(perUser ? "true" : "false")), .. holes])
+            : p.Template.Statement(shared, [("name", policy), .. holes]);
+    }
+
+    /// <summary>A limit's window, <c>per minute</c>; <c>per user per minute</c> is reported, as whose it is comes last, whatever the kind of limit.</summary>
+    private static ExpressionSyntax LimitPeriod(PluginParser p)
+    {
+        p.ExpectWord("per");
+        if ((p.AtWord("user") || p.AtWord("address")) && p.Peek(1) is { Kind: TokenKind.Identifier, Text: "per" })
+        {
+            var whose = p.ReadWord();
+            p.Report(whose.Span, $"Whose limit it is comes last, such as 'fixed 100 per minute per {whose.Text}'.");
+            p.ExpectWord("per");
+        }
+        return Duration(p, countOptional: true);
+    }
+
+    /// <summary>Whether a limit is for each user (true) or each address (false), <c>per user</c>; null if it's shared.</summary>
+    private static bool? PerCaller(PluginParser p)
+    {
+        if (!p.AtWord("per"))
+            return null;
+        p.ReadWord();
+        if (p.AtWord("user") || p.AtWord("address"))
+            return p.ReadWord().Text == "user";
+        p.Report(p.Current.Span, "Expected whose limit it is: 'per user' or 'per address'.");
         SkipToSemicolon(p);
         return null;
     }

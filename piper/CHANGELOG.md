@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **Breaking:** a singleton whose class takes an `IOptionsSnapshot<Smtp>`, which is scoped, is an error. Take an `IOptionsMonitor<Smtp>`.
+- A rate limit can be for each caller, rather than shared by everyone: `ratelimit "api" fixed 100 per minute per user;`, by signed-in user
+  (or by address, where nobody is), or `per address`. Every kind of limit can be.
 - Configuration can change as a program runs: `config Smtp;` in a `server` or `host` also registers an `IOptionsMonitor<Smtp>`, whose
   `CurrentValue` is read again when appsettings.json changes, and an `IOptionsSnapshot<Smtp>`, the same all through a request. A change
   to settings the `config` doesn't allow is logged, and those there were are kept.
