@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Feature flags change without a restart: the local provider reads its section again when appsettings.json changes. A change it can't read
+  is logged, and the flags stay as they were.
+- Feature flags can come from a flag service: the new `openfeature` plugin gives `IFeatureFlags` any OpenFeature provider (flagd, LaunchDarkly
+  and others), named by `OpenFeatureFlags.Register("flagd", …)` and chosen by `Features:Provider`.
+- A provider of your own can follow its settings as they change: `settings.OnChange(…)`.
+
 ## 0.5.0
 
 - **Breaking:** a singleton whose class takes an `IOptionsSnapshot<Smtp>`, which is scoped, is an error. Take an `IOptionsMonitor<Smtp>`.

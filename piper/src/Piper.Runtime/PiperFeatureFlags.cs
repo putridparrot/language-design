@@ -7,8 +7,8 @@ namespace Piper.Runtime;
 /// <summary>
 /// Feature flags: whether a feature is on, for everyone or for a key (a user, a tenant, an order), and which of a
 /// flag's variants a key gets. A service, as every cloud-type service is: the local provider, <c>config</c>, reads
-/// them from configuration (<see cref="ConfiguredFeatureFlags"/>); others (a flag service, OpenFeature's providers) come
-/// with plugins, chosen by <c>Features:Provider</c>.
+/// them from configuration (<see cref="ConfiguredFeatureFlags"/>); others, a flag service's, come with the <c>openfeature</c>
+/// plugin, chosen by <c>Features:Provider</c>.
 /// <code>
 /// // appsettings.json: "Features": { "new-checkout": 10, "dark-mode": true, "banner": { "blue": 50, "green": 50 } }
 /// provider flags: IFeatureFlags from "Features";       // in a server or host
@@ -44,14 +44,54 @@ public interface IFeatureFlags
 /// (off) for the share left over.</item>
 /// </list>
 /// A value it can't read, or shares adding up to more than 100, is a <see cref="ProviderException"/> as the program
-/// starts. As configuration is read when the provider is made, a change takes effect when the program restarts.
+/// starts. When the configuration changes (appsettings.json is saved), the flags are read again, all at once. A change to what
+/// can't be read is reported (<see cref="PiperDiagnostics"/>), and the flags stay as they were.
 /// </summary>
 public sealed class ConfiguredFeatureFlags : IFeatureFlags
 {
-    private readonly Dictionary<string, (string Variant, double Share)[]> _flags = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Lock _reading = new();
+    private readonly string? _provider;
+
+    // Replaced as a whole, so an answer is from one reading or the next, never some of each.
+    private volatile Dictionary<string, (string Variant, double Share)[]> _flags;
+    private string? _problem;
 
     public ConfiguredFeatureFlags(ProviderSettings settings)
     {
+        _provider = settings["Provider"];
+        _flags = Read(settings);
+        settings.OnChange(Changed);
+    }
+
+    private void Changed(ProviderSettings settings)
+    {
+        lock (_reading)
+        {
+            try
+            {
+                if (!string.Equals(settings["Provider"], _provider, StringComparison.OrdinalIgnoreCase))
+                    throw new ProviderException($"{settings.Section}:Provider was changed, which takes a restart.");
+                var flags = Read(settings);
+                _problem = null;
+                if (flags.Count == _flags.Count && flags.All(f => _flags.TryGetValue(f.Key, out var was) && was.SequenceEqual(f.Value)))
+                    return;
+                _flags = flags;
+            }
+            catch (ProviderException e)
+            {
+                // One change is often said more than once.
+                if (_problem != e.Message)
+                    PiperDiagnostics.Log($"{settings.Section} was changed, but not to feature flags that can be used, so they're still what they were.", e);
+                _problem = e.Message;
+                return;
+            }
+        }
+        PiperDiagnostics.Log($"{settings.Section} was changed, and its feature flags read again.", null);
+    }
+
+    private static Dictionary<string, (string Variant, double Share)[]> Read(ProviderSettings settings)
+    {
+        var flags = new Dictionary<string, (string Variant, double Share)[]>(StringComparer.OrdinalIgnoreCase);
         var variants = new Dictionary<string, List<(string, double)>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, value) in settings.All)
         {
@@ -60,7 +100,7 @@ public sealed class ConfiguredFeatureFlags : IFeatureFlags
             var colon = key.IndexOf(':');
             if (colon < 0)
             {
-                _flags[key] = [("on", Share(settings.Section, key, value, onOff: true))];
+                flags[key] = [("on", Share(settings.Section, key, value, onOff: true))];
                 continue;
             }
             var flag = key[..colon];
@@ -73,8 +113,9 @@ public sealed class ConfiguredFeatureFlags : IFeatureFlags
         {
             if (list.Sum(v => v.Item2) > 100)
                 throw new ProviderException($"{settings.Section}:{flag}'s variants add up to {list.Sum(v => v.Item2)}%, more than 100%.");
-            _flags[flag] = [.. list.OrderBy(v => v.Item1, StringComparer.Ordinal)];
+            flags[flag] = [.. list.OrderBy(v => v.Item1, StringComparer.Ordinal)];
         }
+        return flags;
     }
 
     /// <summary>Flags given in code, for a test or a program that chooses them itself: <c>ConfiguredFeatureFlags([("dark-mode", "on")])</c>.</summary>

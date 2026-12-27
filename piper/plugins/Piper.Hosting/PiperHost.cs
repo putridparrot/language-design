@@ -2,6 +2,7 @@ using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Primitives;
 
 namespace Piper.Hosting;
 
@@ -30,7 +31,11 @@ public static class PiperHost
 
     /// <summary>The settings in <paramref name="section"/> of the configuration, for a provider to read (a <c>database</c> clause's).</summary>
     public static Piper.Runtime.ProviderSettings Settings(Microsoft.Extensions.Configuration.IConfiguration configuration, string section) =>
-        new(section, Microsoft.Extensions.Configuration.ConfigurationExtensions.AsEnumerable(configuration.GetSection(section), makePathsRelative: true));
+        new(section, Values(configuration, section), changed =>
+            ChangeToken.OnChange(configuration.GetReloadToken, () => changed(new(section, Values(configuration, section)))));
+
+    private static IEnumerable<KeyValuePair<string, string?>> Values(Microsoft.Extensions.Configuration.IConfiguration configuration, string section) =>
+        Microsoft.Extensions.Configuration.ConfigurationExtensions.AsEnumerable(configuration.GetSection(section), makePathsRelative: true);
 
     /// <summary><c>logging off;</c>: no logging providers, so the program writes nothing to the console.</summary>
     public static void LoggingOff(IHostApplicationBuilder builder) => builder.Logging.ClearProviders();

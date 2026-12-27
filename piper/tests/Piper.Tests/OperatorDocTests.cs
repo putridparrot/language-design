@@ -236,7 +236,7 @@ public class OperatorDocTests
         Assert.Contains("- `Data:Connection`: `string`, required by `sqlite`, `sqlserver` or `postgres`", page);
         Assert.Contains("to choose its `IDistributedLocks`:\n", page);
         Assert.Contains("## Features (Shop)\n", page);
-        Assert.Contains("- `Features:Provider`: `string`, `config` if it isn't set\n- `Features:<flag>`: one for each flag", page);
+        Assert.Contains("- `Features:Provider`: `string`, `config` if it isn't set; or `openfeature`, or one the program names with `OpenFeatureFlags.Register` (the openfeature plugin), with its own settings\n- `Features:<flag>`: for `config`, one for each flag", page);
     }
 
     /// <summary>A service of the program's own has providers only it knows, and a section named by code no name to give.</summary>
@@ -273,8 +273,8 @@ public class OperatorDocTests
         {
             var entry = System.Text.RegularExpressions.Regex.Match(documented, $@"\[""{service}""\] = (.*)").Groups[1].Value;
             Assert.True(entry.Length > 0, $"HostDocs has no {service}.");
-            // The data plugin registers its databases together, not by a name written there.
-            Assert.True(provider.Length == 0 ? entry.Contains("{Databases}") : entry.Contains($"\"{provider}\"") || entry.Contains($"`{provider}`"),
+            // The data plugin registers its databases together, not by a name written there, and the openfeature plugin what a program names.
+            Assert.True(provider.Length == 0 ? entry.Contains("{Databases}") || entry.Contains("the program names") : entry.Contains($"\"{provider}\"") || entry.Contains($"`{provider}`"),
                 $"HostDocs has no {provider} provider of {service}.");
         }
     }

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The openfeature plugin: no syntax of its own, but feature flags (Piper.Runtime's IFeatureFlags) from any OpenFeature
+    provider, over OpenFeature's .NET SDK, which it brings in. A program lists it in its piper.json ("plugins":
+    ["hosting", "openfeature"]) with its provider's package, and chooses it by configuration (Features:Provider).
+    Without it, a program has no OpenFeature packages at all.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <!-- One place whatever the configuration, so piper.json files can point at it. -->
+    <OutDir>$(MSBuildThisFileDirectory)bin\plugin\</OutDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The compiler loads the plugin, so it provides Piper.Compiler; don't copy it next to the plugin. -->
+    <ProjectReference Include="..\..\src\Piper.Compiler\Piper.Compiler.csproj" Private="false" ExcludeAssets="runtime" />
+    <!-- What the program calls (IPiperPlugin.References): built first, and copied beside the plugin. -->
+    <ProjectReference Include="..\Piper.OpenFeature\Piper.OpenFeature.csproj" ReferenceOutputAssembly="false" />
+    <None Include="..\Piper.OpenFeature\bin\runtime\Piper.OpenFeature.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+</Project>

@@ -1545,7 +1545,7 @@ let store = PiperHost.Provider<IEventStore>(configuration, "Events");
 | `IEventStore` (persisted actors) | `memory` | `sqlite`, `sqlserver`, `postgres` (the data plugin; each with its EF Core package) |
 | `IMessageTransport` (messaging) | `memory` | `rabbitmq` (the rabbitmq plugin); adapters to come for Azure Service Bus, Amazon SQS and Google Pub/Sub |
 | `IActorTransport` (remote actors) | `memory` | `http` (HTTP/2); both come with the remote-actors plugin. `proto` (Proto.Actor's gRPC remoting, the proto-actor plugin) |
-| `IFeatureFlags` (feature flags) | `config` (the section's own values) | to come: a flag service, OpenFeature's providers |
+| `IFeatureFlags` (feature flags) | `config` (the section's own values) | any OpenFeature provider the program names, or `openfeature` (the [openfeature plugin](#flags-from-a-flag-service)) |
 | `IDistributedLocks` (locks) | `memory` (within the process) | `sqlite`, `sqlserver`, `postgres` (the data plugin: leases in a database the processes share) |
 
 - **Code doesn't depend on this:** an actor, a function or a test takes the service as a value
@@ -1579,15 +1579,49 @@ match flags.Variant("banner", user.id) { Some("blue") => …, Some(_) => …, No
   (`10` or `"10%"`), or an object of variants with their shares, each key getting one, or none (off) for the share
   left over. A key's place is a hash of the flag's name and the key, so its answer is the same on every node and after
   a restart, and raising a share only adds keys. A flag that isn't set is off; `IsOn(flag)` with no key is on only for
-  a flag on for everyone. A value it can't read, or shares over 100%, stops the program as it starts. It reads the
-  configuration once, so a change takes effect on a restart. `ConfiguredFeatureFlags([("dark-mode", "on")])` makes one
+  a flag on for everyone. A value it can't read, or shares over 100%, stops the program as it starts. `ConfiguredFeatureFlags([("dark-mode", "on")])` makes one
   in code, for a test.
+- **Changes need no restart:** when appsettings.json is saved, or another source says it changed, the flags are read again, all at
+  once. A change it can't read is logged, and the flags stay as they were. Changing `Provider` does take a restart. Someone's answer
+  can change between two requests, or during one, so code that needs it to stay the same asks once and keeps the answer.
 - **In a simulation** (a `simulate` test), each flag's answer for each key is one of the run's choices, kept for the
   rest of the run: so runs try both sides of every flag, and a failing run shrinks towards the configured answers,
   leaving changed only the flags that cause it. The timeline says which answer each run took
   (`flag new-checkout for ada: on (configured off)`). A provider of its own does the same through `FeatureFlagRuns`.
 - **In a workflow,** reading a flag is an error (PIP0513), as its answer could change before a replay:
   `await flow.IsOn(flags, "new-checkout", key)` and `flow.Variant(…)` record it as a step.
+
+#### Flags from a flag service
+
+The openfeature plugin gives a program flags from any service with an [OpenFeature](https://openfeature.dev) provider (flagd,
+LaunchDarkly and many others), over OpenFeature's .NET SDK (open source), which it brings in. The program brings the provider's
+package and names it; configuration chooses it, and code asks `IFeatureFlags` as before:
+
+```json
+// piper.json
+{ "plugins": ["web", "openfeature"], "packages": { "OpenFeature.Providers.Flagd": "0.8.3" } }
+
+// appsettings.json, where the flags are flagd's; without a Provider, they're the section's own
+"Features": { "Provider": "flagd", "Connection": "http://localhost:8013" }
+```
+
+```piper
+fn Main() {
+    OpenFeatureFlags.Register("flagd", settings => FlagdProvider(Uri(settings.Required("Connection"))));    // before the server is built
+    Shop().Run();
+}
+```
+
+- **What's asked:** the key is OpenFeature's targeting key. A boolean flag is on or off. A string flag's value is its variant, and it's
+  off if that's empty or `off`. A flag that isn't there is off.
+- **Changes** take effect as the service sends them.
+- **When the service is down,** flags are off, and it's logged. As it starts, a program waits up to 10 seconds for the provider to be
+  ready, then goes on. `OpenFeatureFlags(provider, within: 2s)` makes one in code that waits for less.
+- **Asking doesn't `await`:** most providers keep the flags in memory, and answer at once. With one that calls its service for every
+  answer, the thread asking waits for it.
+- **OpenFeature set up by the program itself:** `"Provider": "openfeature"` uses the provider given to `Api.Instance.SetProviderAsync`.
+  Hooks and a context given to `Api.Instance` apply either way, and `OpenFeatureFlags`'s `Client` is OpenFeature's own, for what
+  `IFeatureFlags` doesn't have.
 
 ### Distributed locks
 
