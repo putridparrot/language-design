@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - **Breaking:** a singleton whose class takes an `IOptionsSnapshot<Smtp>`, which is scoped, is an error. Take an `IOptionsMonitor<Smtp>`.
 - **Breaking:** a `services` block registers its services in a collection once: using it again on the same one does nothing.
