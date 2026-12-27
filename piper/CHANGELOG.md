@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- New: project templates for `dotnet new` and Visual Studio's **Create a new project**, in the `PiperLang.Templates` package: `piper-console`
+  and `piper-web`. They make .NET projects that compile their Piper with `PiperLang.Build`. It loads no plugins, so the web API uses ASP.NET
+  Core directly; `piper new --template web` still makes one that uses them.
 - The schemas of an OpenAPI document, and of the tools an `mcp` clause serves, say what a type's `requires` does: `code.Length >= 2 &&
   code.Length <= 10` is `minLength: 2, maxLength: 10`. What a schema has no way to say is in the description, as its `else` message or as
   written, so a condition may now be read by whoever can read the document.

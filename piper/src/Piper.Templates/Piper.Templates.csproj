@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The PiperLang.Templates package: .NET project templates, for `dotnet new` and for the New Project dialogs of the IDEs
+    that show its templates. What they make are .csproj projects that compile their Piper with PiperLang.Build; `piper new`
+    makes program folders without one. There's no code here, only templates/, packed as content/.
+  -->
+  <PropertyGroup>
+    <PackageId>PiperLang.Templates</PackageId>
+    <PackageType>Template</PackageType>
+    <Title>Piper project templates</Title>
+    <Description>Project templates for Piper: a console app and a web API, for dotnet new and Visual Studio.</Description>
+    <PackageTags>piper;language;dotnet-new;templates</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>package-icon.png</PackageIcon>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <!-- No lib/ folder, on purpose. -->
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+    <!-- NuGet leaves out what starts with a dot, such as .template.config. -->
+    <NoDefaultExcludes>true</NoDefaultExcludes>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);IncludeTemplates</TargetsForTfmSpecificContentInPackage>
+    <TemplatesDir>$(MSBuildThisFileDirectory)templates\</TemplatesDir>
+    <FilledTemplatesDir>$(MSBuildThisFileDirectory)obj\templates\</FilledTemplatesDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\assets\package-icon.png" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <!--
+    The projects made reference the PiperLang.Build released with this package. A local pack's fourth part is the minute it
+    was packed, which no PiperLang.Build shares, so it uses the release's; -p:PiperBuildVersion=... gives another.
+  -->
+  <Target Name="IncludeTemplates">
+    <PropertyGroup Condition="'$(PiperBuildVersion)' == ''">
+      <PiperBuildVersion>$(VersionPrefix)</PiperBuildVersion>
+      <PiperBuildVersion Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</PiperBuildVersion>
+    </PropertyGroup>
+    <ItemGroup>
+      <_TemplateProject Include="$(TemplatesDir)**\*.csproj" Exclude="$(TemplatesDir)**\bin\**;$(TemplatesDir)**\obj\**" />
+      <_TemplateFile Include="$(TemplatesDir)**\*" Exclude="@(_TemplateProject);$(TemplatesDir)**\bin\**;$(TemplatesDir)**\obj\**" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(FilledTemplatesDir)%(_TemplateProject.RecursiveDir)%(_TemplateProject.Filename).csproj"
+                      Lines="$([System.IO.File]::ReadAllText('%(_TemplateProject.FullPath)').Replace('__PIPER_VERSION__', '$(PiperBuildVersion)').TrimEnd())"
+                      Overwrite="true" />
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="@(_TemplateFile)" PackagePath="content\%(RecursiveDir)%(Filename)%(Extension)" />
+      <TfmSpecificPackageFile Include="@(_TemplateProject->'$(FilledTemplatesDir)%(RecursiveDir)%(Filename).csproj')" PackagePath="content\%(RecursiveDir)%(Filename).csproj" />
+    </ItemGroup>
+  </Target>
+
+</Project>

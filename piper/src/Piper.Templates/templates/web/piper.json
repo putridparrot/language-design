@@ -1,0 +1,4 @@
+{
+  // For the editor, `piper run` and `piper test`. `dotnet build` goes by the .csproj, so list what it references here too.
+  "frameworks": ["Microsoft.AspNetCore.App"]
+}

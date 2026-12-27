@@ -119,6 +119,10 @@ reported against `.piper` lines, and stack traces and the debugger show Piper so
 project references, as its C# can: its `PackageReference`s, `ProjectReference`s, `Reference`s and shared frameworks
 (`<FrameworkReference Include="Microsoft.AspNetCore.App" />`).
 
+To start a new project that way, `dotnet new install PiperLang.Templates`, then `dotnet new piper-console -o Hello`, or
+`piper-web` for a web API. Visual Studio lists them too, in **Create a new project**. `PiperLang.Build` loads no plugins, so
+a program that uses them needs a `piper.json` and the `piper` tool (`piper new`) instead.
+
 The program can start from either language: a `fn Main` in Piper, or the project's C#. A project with top-level statements in
 C# starts from those; one with a `Main` in both says which with `<StartupObject>` (`PiperEntryPoint` for Piper's).
 
@@ -205,13 +209,14 @@ dotnet test
 dotnet pack src/Piper.Runtime -c Release -o packages # the runtime library compiled Piper code uses
 dotnet pack src/Piper.Cli -c Release -o packages     # the Piper tool
 dotnet pack src/Piper.Build -c Release -o packages   # the Piper.Build MSBuild package
+dotnet pack src/Piper.Templates -c Release -o packages # the `dotnet new` templates
 ```
 
 Inputs can be any mix of `.piper` files and directories; they are compiled together as one program,
 producing one `.cs` file per `.piper` file. The generated code needs C# 14 (.NET 10 SDK).
 
 CI ([.github/workflows/piper.yml](../.github/workflows/piper.yml)) runs `dotnet test` and each app's `piper test` on
-Linux and Windows for every push and pull request. Pushing a tag `piper-v1.1.0` also packs the three packages above as
+Linux and Windows for every push and pull request. Pushing a tag `piper-v1.1.0` also packs the four packages above as
 1.1.0, kept as the run's artifact.
 
 ## Layout
@@ -231,6 +236,7 @@ Linux and Windows for every push and pull request. Pushing a tag `piper-v1.1.0` 
 | [editors/vscode](editors/vscode) | The VS Code extension: highlighting, and a client for the language server |
 | [src/Piper.Runtime](src/Piper.Runtime) | The `Piper.Runtime` package: `Option`, `Result` and the interop helpers, shared by all compiled Piper code |
 | [src/Piper.Build](src/Piper.Build) | The `Piper.Build` package: MSBuild targets that compile a project's `.piper` files |
+| [src/Piper.Templates](src/Piper.Templates) | The `PiperLang.Templates` package: `dotnet new` templates, for the command line and Visual Studio |
 | [plugins/Piper.Plugins.Actors](plugins/Piper.Plugins.Actors) | A sample compiler plugin: `actor` declarations, with private state, tells and asks |
 | [plugins/Piper.Plugins.Actors.Remote](plugins/Piper.Plugins.Actors.Remote) | The same `actor` syntax on Piper's own actor system, for actors in other processes and on other machines (HTTP/2 or in-memory transports, no packages) |
 | [plugins/Piper.Plugins.Actors.Proto](plugins/Piper.Plugins.Actors.Proto) | The `proto-actor` plugin: an optional transport for remote actors on Proto.Actor's remoting (gRPC), chosen by configuration |

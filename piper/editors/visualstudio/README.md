@@ -32,6 +32,18 @@ open it again.
 To update the compiler, close Visual Studio first, as its language server holds the tool's files, then run
 `dotnet tool update -g PiperLang`.
 
+## New projects
+
+The project templates are a package of their own. Install them once, and **Create a new project** lists **Piper Console
+App** and **Piper Web API** (search for `Piper`):
+
+```
+dotnet new install PiperLang.Templates
+```
+
+They make ordinary .NET projects, so F5 and the build are Visual Studio's own. For a program folder with a `piper.json`,
+which can use plugins, run `piper new` and open it with **File > Open > Folder**.
+
 ## Trust
 
 A program's `piper.json` can list plugins, packages and assemblies, and loading them can run code. So the language server

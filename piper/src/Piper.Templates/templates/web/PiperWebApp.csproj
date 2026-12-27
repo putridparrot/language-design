@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <!-- Compiles the project's .piper files, along with any C#. -->
+  <ItemGroup>
+    <PackageReference Include="PiperLang.Build" Version="__PIPER_VERSION__" />
+  </ItemGroup>
+
+</Project>
