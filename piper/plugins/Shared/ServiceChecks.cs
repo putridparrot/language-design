@@ -85,6 +85,9 @@ internal static class ServiceChecks
 
         public bool HasAuthenticationScheme { get; set; }
 
+        /// <summary>For each function registering services, those that a block including it registers itself instead.</summary>
+        public IReadOnlyDictionary<FunctionSymbol, HashSet<Service>> Replaced { get; init; } = new Dictionary<FunctionSymbol, HashSet<Service>>();
+
         /// <summary>The <c>services</c> blocks used, whose own mistakes the services plugin reports.</summary>
         public List<BoundFunction> Blocks { get; } = [];
 
@@ -99,7 +102,7 @@ internal static class ServiceChecks
     /// <summary>What <paramref name="function"/> registers, and the Piper functions it calls.</summary>
     public static Registrations RegisteredBy(BoundProgram program, BoundFunction function)
     {
-        var registered = new Registrations(program.IsA);
+        var registered = new Registrations(program.IsA) { Replaced = ReplacedIn(program, function, null) };
         Collect(program, function, registered, []);
         Need(registered, registered.Made.SelectMany(m => m.Takes));
         return registered;
@@ -109,7 +112,7 @@ internal static class ServiceChecks
     /// <param name="includes">Whether a call in the function itself is for that collection.</param>
     public static Registrations RegisteredBy(BoundProgram program, BoundFunction function, Func<BoundNode, bool> includes)
     {
-        var registered = new Registrations(program.IsA);
+        var registered = new Registrations(program.IsA) { Replaced = ReplacedIn(program, function, includes) };
         Collect(program, function, registered, [], includes);
         Need(registered, registered.Made.SelectMany(m => m.Takes));
         return registered;
@@ -287,12 +290,115 @@ internal static class ServiceChecks
     public static void CheckBlock(PluginAnalysis analysis, PluginExpansion expansion, BoundFunction function)
     {
         var words = expansion.Words.OrderBy(w => w.Span.Start).ToList();
-        foreach (var mistake in Mistakes(RegisteredBy(analysis.Program, function), "scope"))
+        var registered = RegisteredBy(analysis.Program, function);
+        // A mistake that's all in a block it includes is reported there.
+        var included = InBlocks(analysis, registered);
+        foreach (var mistake in Mistakes(registered, "scope").Where(m => !included.Contains(m.Key)))
         {
             // From its lifetime's word to its end, as SingletonChecks finds it.
             var registration = mistake.Call is { } call && IsClause(call, function) ? ClauseSpan(call, words) : null;
             analysis.ReportError(expansion.File, registration ?? expansion.KeywordToken.Span, mistake.Message);
         }
+    }
+
+    /// <summary>
+    /// Checks what a <c>services</c> block includes: not itself, through another; and not two that each register a service, as which
+    /// it's then given would depend on their order. It's told by the block registering it itself, or by one including the other.
+    /// </summary>
+    public static void CheckIncludes(PluginAnalysis analysis, PluginExpansion expansion, BoundFunction function, IReadOnlyList<Token> names)
+    {
+        var program = analysis.Program;
+        var included = Included(program, function, null).ToList();
+        // What each name includes: the block itself, and those it includes in turn.
+        var reached = new List<(Token Name, HashSet<BoundFunction> Blocks)>();
+        foreach (var name in names)
+        {
+            if (included.FirstOrDefault(i => i.Symbol.Name == name.Text) is not { } block)
+                continue;
+            var blocks = AllIncluded(program, block);
+            blocks.Add(block);
+            if (!blocks.Contains(function))
+                reached.Add((name, blocks));
+            else
+                analysis.ReportError(expansion.File, name.Span, block == function ? $"{name.Text} can't include itself."
+                    : $"{function.Symbol.Name} can't include {name.Text}, which includes it.");
+        }
+
+        var sources = reached.SelectMany(r => r.Blocks).Distinct().ToList();
+        var includes = sources.ToDictionary(s => s, s => AllIncluded(program, s));
+        var registers = sources.ToDictionary(s => s, OwnServices);
+        foreach (var service in registers.Values.SelectMany(r => r).Distinct().Except(OwnServices(function)))
+        {
+            // One that includes another that registers it replaces what that does, whichever comes first.
+            var registering = sources.Where(s => registers[s].Contains(service)).ToList();
+            var left = registering.Where(s => !registering.Any(o => o != s && includes[o].Contains(s))).ToList();
+            // Two that are both in one of those included are reported there.
+            if (left.SelectMany(s => left.Select(o => (First: s, Second: o)))
+                .FirstOrDefault(p => p.First != p.Second && !reached.Any(r => r.Blocks.Contains(p.First) && r.Blocks.Contains(p.Second))) is not { First: { } first, Second: { } second })
+                continue;
+            analysis.ReportError(expansion.File, reached.First(r => r.Blocks.Contains(second)).Name.Span,
+                $"{first.Symbol.Name} and {second.Symbol.Name} both register {Said(service)}, so which is used would depend on their order. " +
+                $"Register {Said(service)} here too, to say which, or write 'many' in each to have both.");
+        }
+
+        static string Said(Service service) =>
+            service.Type is GenericTypeDefinition or ClrTypeSymbol { Type.IsGenericTypeDefinition: true } ? Generic(service.Type) : service.Text;
+    }
+
+    /// <summary>The program's functions that <paramref name="function"/> gives a service collection to: the blocks it includes, or uses.</summary>
+    private static IEnumerable<BoundFunction> Included(BoundProgram program, BoundFunction function, Func<BoundNode, bool>? includes) =>
+        BoundTreeWalker.DescendantsAndSelf(function.Body).OfType<BoundCallExpression>()
+            .Where(c => c.Arguments.Any(a => IsServicesOrBuilder(a.Type) || a.Type is ClrTypeSymbol { Type.Name: "ServiceCollection" }) && (includes is null || includes(c)))
+            .Select(c => program.Functions.FirstOrDefault(f => f.Symbol == c.Function)).OfType<BoundFunction>().Distinct();
+
+    /// <summary>Those, and those they include in turn.</summary>
+    private static HashSet<BoundFunction> AllIncluded(BoundProgram program, BoundFunction function, Func<BoundNode, bool>? includes = null)
+    {
+        var all = new HashSet<BoundFunction>();
+        var pending = new Queue<BoundFunction>(Included(program, function, includes));
+        while (pending.TryDequeue(out var next))
+        {
+            if (!all.Add(next))
+                continue;
+            foreach (var further in Included(program, next, null))
+                pending.Enqueue(further);
+        }
+        return all;
+    }
+
+    /// <summary>
+    /// What a declaration's own clauses register, without <c>many</c>: what a block has instead of what those it includes do. An
+    /// open generic is its definition.
+    /// </summary>
+    private static HashSet<Service> OwnServices(BoundFunction function)
+    {
+        var many = WithMany(BoundTreeWalker.DescendantsAndSelf(function.Body));
+        return [.. BoundTreeWalker.DescendantsAndSelf(function.Body).OfType<BoundClrInvocationExpression>()
+            .Where(c => IsClause(c, function) && c.Member.Name.StartsWith("Add", StringComparison.Ordinal) && !many.Contains(c))
+            .Select(c => OpenOf(c) is var (open, _) ? new Service(open) : c.TypeArguments.IsEmpty ? null : RegisteredAs(c)).OfType<Service>()];
+    }
+
+    /// <summary>The registrations written with <c>many</c>, which are given to a variable that says so (see RegistrationClauses).</summary>
+    private static HashSet<BoundClrInvocationExpression> WithMany(IEnumerable<BoundNode> nodes) =>
+        [.. nodes.OfType<BoundVariableDeclaration>().Where(d => RegistrationClauses.IsMany(d.Variable.Name))
+            .SelectMany(d => BoundTreeWalker.DescendantsAndSelf(d.Initializer!).OfType<BoundClrInvocationExpression>().Take(1))];
+
+    /// <summary>For each function registering services for <paramref name="function"/>, those that a block including it has instead.</summary>
+    private static Dictionary<FunctionSymbol, HashSet<Service>> ReplacedIn(BoundProgram program, BoundFunction function, Func<BoundNode, bool>? includes)
+    {
+        var replaced = new Dictionary<FunctionSymbol, HashSet<Service>>();
+        var blocks = AllIncluded(program, function, includes);
+        foreach (var block in blocks.Append(function).Where(IsBlock).Distinct())
+        {
+            var own = OwnServices(block);
+            foreach (var included in AllIncluded(program, block).Where(i => i != block))
+            {
+                if (!replaced.TryGetValue(included.Symbol, out var services))
+                    replaced[included.Symbol] = services = [];
+                services.UnionWith(own);
+            }
+        }
+        return replaced;
     }
 
     /// <summary>
@@ -305,7 +411,7 @@ internal static class ServiceChecks
         var words = expansion.Words.OrderBy(w => w.Span.Start).ToList();
         var seen = new HashSet<Service>();
         foreach (var call in BoundTreeWalker.DescendantsAndSelf(function.Body).OfType<BoundClrInvocationExpression>()
-                     .Where(c => IsClause(c, function)).OrderBy(c => c.SourceSpan!.Value.End))
+                     .Where(c => IsClause(c, function) && !c.Member.Name.StartsWith("Remove", StringComparison.Ordinal)).OrderBy(c => c.SourceSpan!.Value.End))
         {
             var at = ClauseSpan(call, words) ?? expansion.KeywordToken.Span;
             if (OpenOf(call) is var (open, made) && !Conforms(open, made, analysis.Program.IsA))
@@ -613,9 +719,10 @@ internal static class ServiceChecks
         if (!visited.Add(function.Symbol))
             return;
         var nodes = BoundTreeWalker.DescendantsAndSelf(function.Body).ToList();
-        // Registrations written with `many` are given to a variable that says so (see RegistrationClauses).
-        var many = nodes.OfType<BoundVariableDeclaration>().Where(d => RegistrationClauses.IsMany(d.Variable.Name))
-            .SelectMany(d => BoundTreeWalker.DescendantsAndSelf(d.Initializer!).OfType<BoundClrInvocationExpression>().Take(1)).ToHashSet();
+        var many = WithMany(nodes);
+        // One of `many` isn't replaced: registering it both ways is a mistake.
+        var replaced = registered.Replaced.GetValueOrDefault(function.Symbol);
+        bool IsReplaced(Service service, BoundClrInvocationExpression call) => replaced is not null && replaced.Contains(service) && !many.Contains(call);
         foreach (var node in nodes.Where(n => includes is null || includes(n)))
         {
             switch (node)
@@ -638,8 +745,13 @@ internal static class ServiceChecks
                         registered.HasAuthenticationScheme = true;
                     if (!parameters.Any(p => p.ParameterType.Name == "IServiceCollection") && invocation.Receiver?.Type is not ClrTypeSymbol { Type.Name: "IServiceCollection" })
                         break;
+                    // What's removed is only what a block then registers itself (see Replaced), or the program does by hand.
+                    if (member.Name.StartsWith("Remove", StringComparison.Ordinal))
+                        break;
                     if (OpenOf(invocation) is var (open, madeAs))
                     {
+                        if (IsReplaced(new Service(open), invocation))
+                            break;
                         bool conforms = Conforms(open, madeAs, registered.IsA);
                         var made = conforms && madeAs is ClassSymbol generic
                             ? new Made(new Service(Construct(open, [.. generic.TypeParameters])), generic.SelfType, LifetimeOf(member.Name), Takes(generic.SelfType, generic), invocation) { IsGeneric = true }
@@ -659,6 +771,8 @@ internal static class ServiceChecks
                         registered.UnknownKeys.Add(invocation.TypeArguments[0]);
                         break;
                     }
+                    if (IsReplaced(service, invocation))
+                        break;
                     if (service.Key is not null)
                         registered.Services.TryAdd(service, lifetime);
                     else

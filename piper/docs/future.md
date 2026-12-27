@@ -5,7 +5,7 @@ change listed in the CHANGELOG; additions are still preferred.
 
 ## Next
 
-A `services` block including another, and replacing a registration in a test, from [Services](#services).
+Nothing chosen yet. The items below that aren't struck through are what's left.
 
 ## Builds
 
@@ -1036,8 +1036,8 @@ Server-side HTML belongs with [UI](#ui) (htmx over plain endpoints), not Razor.
   and so is ~~a `LeftJoin`'s other row typed as optional~~ (see [its design](#a-row-that-may-be-missing-a-design)).
 - ~~**Background work**~~ in a `server`, done: `hosted Mailer;` (`AddHostedService`), and `worker` handlers whose
   parameters are services, run for the app's life or `every` period (apps/auction's clock is one), and in a `host` too.
-- **Composition and testing:** a `services` block including another (a library's), and replacing a registration in a
-  test (`services Test: AppServices { singleton Clock = FixedClock("noon"); }`).
+- ~~**Composition and testing**~~, done: a `services` block includes another, and replaces what it registers, as a test does
+  (`services Test { services AppServices; singleton Clock = FixedClock("noon"); }`), written as a `server` uses one.
 - ~~**Hosts beyond the web**~~, done: the `hosting` plugin's `host`, over `Host.CreateApplicationBuilder`, gives console
   programs and workers configuration, logging and a lifetime, with a server's clauses (apps/grid's worker nodes are
   hosts). ~~Checking the services its handlers take~~, as a server's are, is done too (the checks are shared).

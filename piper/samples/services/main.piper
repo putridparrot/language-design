@@ -42,6 +42,12 @@ services AppServices {
     transient Reminder;                      // a class DI constructs, a new one each time
 }
 
+// The same services, but for the clock: a block's own registrations replace those of the blocks it includes.
+services TestServices {
+    services AppServices;
+    singleton Clock = FixedClock("midnight");
+}
+
 fn Main() {
     let provider = AppServices(ServiceCollection()).BuildServiceProvider();
 
@@ -58,7 +64,9 @@ fn Main() {
 }
 
 test "the log keeps what reminders write" {
-    let provider = AppServices(ServiceCollection()).BuildServiceProvider();
+    let provider = TestServices(ServiceCollection()).BuildServiceProvider();
     provider.GetRequiredService<Reminder>().Remind("test");
-    AssertEqual(provider.GetRequiredService<Log>().Lines().Count, 1);
+    let lines = provider.GetRequiredService<Log>().Lines();
+    AssertEqual(lines.Count, 1);
+    AssertEqual(lines[0], "midnight: test");
 }

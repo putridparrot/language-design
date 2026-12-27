@@ -3,11 +3,16 @@
 ## Unreleased
 
 - **Breaking:** a singleton whose class takes an `IOptionsSnapshot<Smtp>`, which is scoped, is an error. Take an `IOptionsMonitor<Smtp>`.
+- **Breaking:** a `services` block registers its services in a collection once: using it again on the same one does nothing.
+- A `services` block can include another, and replace some of what it registers, as a test does: `services Test { services AppServices;
+  singleton Clock = FixedClock("noon"); }`. Which is written first doesn't matter. Two included blocks that register the same service are
+  an error, unless the block registers it too, and so is a block that includes itself.
 - A rate limit can be for each caller, rather than shared by everyone: `ratelimit "api" fixed 100 per minute per user;`, by signed-in user
   (or by address, where nobody is), or `per address`. Every kind of limit can be.
 - Configuration can change as a program runs: `config Smtp;` in a `server` or `host` also registers an `IOptionsMonitor<Smtp>`, whose
   `CurrentValue` is read again when appsettings.json changes, and an `IOptionsSnapshot<Smtp>`, the same all through a request. A change
   to settings the `config` doesn't allow is logged, and those there were are kept.
+- Fixed: a mistake in what a plugin's syntax uses twice, such as a misspelt type, could be reported twice.
 
 ## 0.4.0
 

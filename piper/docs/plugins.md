@@ -637,6 +637,7 @@ become:
 
 ```piper
 fn AppServices(services: IServiceCollection) => IServiceCollection {
+    if !PiperServices.Begin(services, AppServices) { return services; }     // once for each collection
     ServiceCollectionServiceExtensions.AddSingleton<Clock>(services, __provider_1 => FixedClock("noon"));
     ServiceCollectionServiceExtensions.AddScoped<Greeter, FriendlyGreeter>(services);
     ServiceCollectionServiceExtensions.AddTransient<Mailer>(services);
@@ -710,6 +711,21 @@ A program calls them as `AppServices(builder.Services)` and `Api(app)`.
   parameter must have, so with `class SqlRepository<T: Entity>`, taking a `Repository<int>` is an error here: `its T has to be an
   Entity, which int isn't`. .NET makes each instance itself, so an open generic can't be given a value or a factory (`=`), and it can't
   have a key.
+- **Including another block**, as a `server` or `host` uses one, and replacing some of its services, as a test does:
+
+  ```piper
+  services TestServices {
+      services AppServices;                       // everything it registers,
+      singleton Clock = FixedClock("midnight");   // but this Clock, not its own
+  }
+  ```
+
+  A block's own registrations replace those of the blocks it includes, wherever each is written, whatever their lifetimes, and with a key
+  or for an open generic too. A `many` adds to theirs instead. A block registers its services in a collection once, however many include it,
+  so two that share a third don't register its `many` handlers twice. Two included blocks that register the same service are an error where
+  they meet, as which is used would depend on their order (`Basics and Other both register Clock`): register it there too, to
+  say which. So is a block that includes itself, through others too. The checks below are of what's left once it's replaced. The name can also be a function
+  written by hand that takes the services, and more in brackets (`services AddStore("shop.db");`). It isn't a block, so it runs each time it's included.
 - **What's wrong wherever it's used** is an error at the registration to change: a singleton whose class takes a scoped
   service of the same block (`Cache is a singleton, but takes Session, which is scoped: it would keep the first scope's for every
   other`), which .NET allows without a word unless it's asked to validate, and a class that needs itself, through the

@@ -38,6 +38,7 @@ public sealed class ServicesPlugin : IPiperPlugin
                 ["scoped"] = "One instance per scope, such as a web request: `AddScoped`.",
                 ["transient"] = "A new instance each time it's asked for: `AddTransient`.",
                 [RegistrationClauses.ManyWord.Key] = RegistrationClauses.ManyWord.Value,
+                ["services"] = "Includes another block's services: `services Basics;`. What this block registers itself replaces what they do, wherever it's written.",
             },
         },
     ];
@@ -55,13 +56,14 @@ public sealed class ServicesPlugin : IPiperPlugin
                 SingletonChecks.Check(analysis, expansion, function);
                 ServiceChecks.CheckClauses(analysis, expansion, function);
                 ServiceChecks.CheckBlock(analysis, expansion, function);
+                ServiceChecks.CheckIncludes(analysis, expansion, function, expansion.Data as IReadOnlyList<Token> ?? []);
             }
         }
         ProviderChecks.Check(analysis);
     }
 
     /// <summary>
-    /// services     = "services" IDENT "{" { registration } "}" ;
+    /// services     = "services" IDENT "{" { registration | "services" IDENT [ arguments ] ";" } "}" ;
     /// registration: see RegistrationClauses, which a <c>server</c> and a <c>host</c> read theirs with too.
     /// </summary>
     private static IEnumerable<DeclarationSyntax> Services(PluginParser p)
@@ -70,6 +72,8 @@ public sealed class ServicesPlugin : IPiperPlugin
         p.Expect(TokenKind.OpenBrace);
 
         var registrations = new List<StatementSyntax>();
+        var includes = new List<StatementSyntax>();
+        var included = new List<Token>();
         var clauses = new RegistrationClauses("services");
         while (p.Current.Kind is not (TokenKind.CloseBrace or TokenKind.EndOfFile))
         {
@@ -78,14 +82,53 @@ public sealed class ServicesPlugin : IPiperPlugin
                 registrations.Add(clauses.Read(p));
                 continue;
             }
-            p.Report(p.Current.Span, "Expected 'singleton', 'scoped' or 'transient'.");
+            if (p.AtWord("services"))
+            {
+                // `services Basics;`, as a `server` writes it.
+                p.ReadWord();
+                var block = p.Expect(TokenKind.Identifier);
+                var arguments = Arguments(p);
+                p.Expect(TokenKind.Semicolon);
+                if (block.IsMissing)
+                    continue;
+                if (included.Any(i => i.Text == block.Text))
+                    p.Report(block.Span, $"'{block.Text}' is already included.");
+                included.Add(block);
+                includes.Add(p.Template.Statement("$block(services, $arguments);", ("block", block), ("arguments", arguments)));
+                continue;
+            }
+            p.Report(p.Current.Span, "Expected 'singleton', 'scoped', 'transient' or 'services'.");
             SkipClause(p);
         }
         p.Expect(TokenKind.CloseBrace);
 
+        p.Data = included;
+        // What it includes comes first, and its own then replaces that, wherever each is written. Included by several, or given
+        // the same collection again, it registers once.
+        if (includes.Count > 0)
+            registrations = [.. includes, .. clauses.Replacing, .. registrations];
         return p.Template.Declarations(
-            $"fn $name(services: {DependencyInjection}.IServiceCollection) => {DependencyInjection}.IServiceCollection {{ $registrations; services }}",
+            $"fn $name(services: {DependencyInjection}.IServiceCollection) => {DependencyInjection}.IServiceCollection {{ " +
+            "if !Piper.Runtime.PiperServices.Begin(services, $name) { return services; } $registrations; services }",
             ("name", name), ("registrations", registrations));
+    }
+
+    /// <summary>What an included block is given, <c>(settings)</c>, if it's a function that takes more than the services.</summary>
+    private static List<ExpressionSyntax> Arguments(PluginParser p)
+    {
+        var arguments = new List<ExpressionSyntax>();
+        if (p.Current.Kind != TokenKind.OpenParen)
+            return arguments;
+        p.NextToken();
+        while (p.Current.Kind is not (TokenKind.CloseParen or TokenKind.EndOfFile))
+        {
+            arguments.Add(p.ParseExpression());
+            if (p.Current.Kind != TokenKind.Comma)
+                break;
+            p.NextToken();
+        }
+        p.Expect(TokenKind.CloseParen);
+        return arguments;
     }
 
     /// <summary>Skips to the end of a clause that can't be read: past its `;`, or up to the block's `}`.</summary>
