@@ -404,6 +404,7 @@ public sealed partial class CSharpEmitter
             // A generic record's converter is closed with its type arguments by the runtime, as an attribute can't.
             var converter = record.TypeParameters.IsEmpty ? $"{Escape(record.Name)}.{JsonConverterName}" : "global::Piper.Runtime.PiperRecordJsonConverterFactory";
             _writer.WriteLine($"[global::System.Text.Json.Serialization.JsonConverter(typeof({converter}))]");
+            EmitContractSchema(record.ContractSchema);
         }
         // A field that's None unless given is `= default` in C#, which reflection reports as null; .NET's JSON schema
         // writer (OpenAPI's) writes a constructor parameter's default, and can't write null as a struct. So JSON makes the
@@ -946,6 +947,13 @@ public sealed partial class CSharpEmitter
         }
     }
 
+    /// <summary>What conditions say of the type's JSON, for schemas of it (see <see cref="ContractSchemas"/>), if anything.</summary>
+    private void EmitContractSchema(string? schema)
+    {
+        if (schema is not null)
+            _writer.WriteLine($"[global::Piper.Runtime.PiperSchemaAttribute({Literal(schema)})]");
+    }
+
     /// <summary>
     /// A record's conditions checkable one by one, before it's made: a static method per condition, giving its message
     /// if it fails, and a table of them naming the fields each mentions. A form read into the record checks every
@@ -1011,6 +1019,8 @@ public sealed partial class CSharpEmitter
                 _writer.WriteLine($"[global::Piper.Runtime.PiperEnumTextAttribute({Literal(text)})]");
             if (!variant.Invariants.IsEmpty)
             {
+                if (!HasJsonConverter(@enum))
+                    EmitContractSchema(variant.ContractSchema);
                 // Checked as a record's are, by its first property's initializer, which also its JSON is made through.
                 var parameters = string.Join(", ", WithDefaults(variant.Fields.Select(f =>
                     $"{string.Concat(f.Attributes.Where(a => a.Target != "property").Select(a => $"[{Attribute(a)}] "))}{TypeName(f.Type, variantNames)} {Escape(f.Name)}"), variant.Fields.Select(f => f.Default)));

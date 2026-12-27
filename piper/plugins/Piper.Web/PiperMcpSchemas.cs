@@ -38,7 +38,10 @@ internal sealed class PiperMcpSchemas(JsonSerializerOptions options, bool readin
         if (OptionValue(type) is { } value)
             return OrNull(Of(value));
         if (PiperNewtype.ValueType(type) is { } newtype)
-            return Of(newtype);
+        {
+            var (limits, about) = Requires(type);
+            return Limited(Limited(Of(newtype), limits.Values.FirstOrDefault()), about);
+        }
 
         if (_within.Contains(type))
         {
@@ -80,7 +83,7 @@ internal sealed class PiperMcpSchemas(JsonSerializerOptions options, bool readin
         if (new PiperEnumJsonConverterFactory().CanConvert(type))
             return Enum(type);
         if (HasPiperRecordConverter(type))
-            return Object(Fields(type));
+            return Limited(Object(Fields(type)), Requires(type).Description);
 
         JsonTypeInfo info;
         try
@@ -158,13 +161,14 @@ internal sealed class PiperMcpSchemas(JsonSerializerOptions options, bool readin
         if (fieldless.Count > 0)
             choices.Add(new JsonObject { ["type"] = "string", ["enum"] = new JsonArray([.. fieldless.Select(v => (JsonNode)v.Name)]) });
         foreach (var variant in variants.Except(fieldless))
-            choices.Add(Object([new Field(PiperEnumJsonConverterFactory.Kind, Name(variant), true, null), .. Fields(variant)]));
+            choices.Add(Limited(Object([new Field(PiperEnumJsonConverterFactory.Kind, Name(variant), true, null), .. Fields(variant)]), Requires(variant).Description));
         return choices.Count == 1 ? choices[0] : new JsonObject { ["anyOf"] = new JsonArray([.. choices]) };
     }
 
     /// <summary>A Piper record's or variant's fields, which are its primary constructor's parameters.</summary>
     private IEnumerable<Field> Fields(Type record)
     {
+        var limits = Requires(record).Fields;
         foreach (var parameter in Constructor(record))
         {
             var property = record.GetProperty(parameter.Name!, BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
@@ -172,8 +176,36 @@ internal sealed class PiperMcpSchemas(JsonSerializerOptions options, bool readin
                 continue;
             var name = property.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name
                        ?? options.PropertyNamingPolicy?.ConvertName(property.Name) ?? property.Name;
-            yield return Of(name, parameter);
+            var field = Of(name, parameter);
+            yield return field with { Schema = Limited(field.Schema, limits.GetValueOrDefault(parameter.Name!)) };
         }
+    }
+
+    /// <summary>
+    /// What a type's `requires` say of it, for what's read: it says how to be accepted. An answer has already met them, and
+    /// a client that checks answers has nothing to gain by checking them again.
+    /// </summary>
+    private (IReadOnlyDictionary<string, JsonObject> Fields, string? Description) Requires(Type type) =>
+        reading ? PiperSchemaAttribute.Read(type) : (new Dictionary<string, JsonObject>(), null);
+
+    /// <summary>A schema with a field's limits added. They're for numbers, strings and lists alone, so null is still allowed beside one.</summary>
+    private static JsonObject Limited(JsonObject schema, JsonObject? limits)
+    {
+        foreach (var (keyword, value) in limits ?? [])
+        {
+            if (keyword == "description")
+                Limited(schema, (string?)value);
+            else
+                schema[keyword] = value?.DeepClone();
+        }
+        return schema;
+    }
+
+    private static JsonObject Limited(JsonObject schema, string? description)
+    {
+        if (description is not null)
+            schema["description"] = PiperSchemaAttribute.Describe((string?)schema["description"], description);
+        return schema;
     }
 
     /// <summary>What JSON reads or writes of any other type: its properties, those its constructor needs being required.</summary>

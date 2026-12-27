@@ -2991,8 +2991,11 @@ earlier versions `piper mcp` speaks are answered too, also without a session. Th
 
 **What it doesn't cover:**
 
-- **`requires` in the schema.** They're checked on every call, and the error says what was broken, but the schema doesn't
-  state them until the compiler writes them out in a form that can be read at run time.
+- ~~**`requires` in the schema.**~~ Done, for OpenAPI documents too: the compiler writes on the type what its conditions
+  say as JSON Schema, and the rest in words (see [plugins](plugins.md#what-requires-says-in-a-schema)). A schema stricter
+  than the condition would have a client refuse what's allowed, so only what's known to be the same is translated. Regular
+  expressions aren't, as .NET's differ from JSON Schema's (`\d` is any script's digits, and `$` allows a last line break).
+  Nor are they in the schemas of answers, which have met them already.
 - **OAuth discovery** (a protected resource's metadata), by which a client finds where to sign in. Until then, a client
   is given its token or key in its own settings.
 - **Listing only what the caller may use.** Every tool is listed, and a call that isn't allowed is refused.
@@ -3007,7 +3010,7 @@ earlier versions `piper mcp` speaks are answered too, also without a session. Th
 3. ~~`idempotencyKey`, policies on the clause, and the earlier protocol versions.~~
 4. ~~The tracker serving its API to agents, tried with the official TypeScript clients (1.32 and 2.4); the reference,
    `piper doc`'s endpoints page and the website.~~
-5. Later, each on its own: `requires` in schemas, OAuth discovery, and the rest above.
+5. Later, each on its own: ~~`requires` in schemas~~ (done), OAuth discovery, and the rest above.
 
 **Decided:**
 

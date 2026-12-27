@@ -42,6 +42,7 @@ internal readonly record struct Vec(double x, double y)
 }
 
 [global::System.Text.Json.Serialization.JsonConverter(typeof(Size.PiperJsonConverter))]
+[global::Piper.Runtime.PiperSchemaAttribute("{\"fields\":{\"w\":{\"minimum\":0},\"h\":{\"minimum\":0}}}")]
 internal readonly record struct Size(double w, double h) : Shape
 {
     public double w { get; init; } = global::Piper.Runtime.PiperContract.Invariant(global::Piper.Runtime.PiperContract.Invariant(w, w >= 0.0, "w >= 0.0", $"w = {w}"), h >= 0.0, "h >= 0.0", $"h = {h}");

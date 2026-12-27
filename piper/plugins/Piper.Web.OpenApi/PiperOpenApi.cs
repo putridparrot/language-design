@@ -46,7 +46,7 @@ public sealed class PiperParameterTransformer : IOpenApiOperationTransformer
         {
             if (description.Type is not { } type)
                 continue;
-            var (value, optional) = ValueOf(type);
+            var (value, optional, newtypes) = ValueOf(type);
             if (value == type)
                 continue;
             if (parameters.OfType<OpenApiParameter>().FirstOrDefault(p => string.Equals(p.Name, description.Name, StringComparison.OrdinalIgnoreCase)) is not { } parameter)
@@ -54,17 +54,23 @@ public sealed class PiperParameterTransformer : IOpenApiOperationTransformer
             // A route constraint (`{id:int}`) has already described a route value; only the requirement is left.
             if (parameter.In != ParameterLocation.Path)
                 parameter.Schema = await context.GetOrCreateSchemaAsync(value, null, cancellationToken);
+            foreach (var newtype in newtypes)
+            {
+                if (parameter.Schema is OpenApiSchema described)
+                    PiperSchemaTransformer.AddRequires(described, newtype);
+            }
             if (optional)
                 parameter.Required = false;
         }
     }
 
     /// <summary>
-    /// The type a parameter's text is read as, through Options and newtypes, and whether it may be left out. An optional
+    /// The type a parameter's text is read as, through Options and newtypes, whether it may be left out, and those newtypes. An optional
     /// handler parameter is a <c>Nullable&lt;Option&lt;T&gt;&gt;</c>, so ASP.NET Core lets a request leave it out.
     /// </summary>
-    private static (Type Value, bool Optional) ValueOf(Type type)
+    private static (Type Value, bool Optional, List<Type> Newtypes) ValueOf(Type type)
     {
+        var newtypes = new List<Type>();
         bool optional = false;
         while (true)
         {
@@ -79,9 +85,12 @@ public sealed class PiperParameterTransformer : IOpenApiOperationTransformer
                 type = type.GetGenericArguments()[0];
             }
             else if (PiperNewtype.ValueType(type) is { } value)
+            {
+                newtypes.Add(type);
                 type = value;
+            }
             else
-                return (type, optional);
+                return (type, optional, newtypes);
         }
     }
 }
@@ -96,6 +105,8 @@ public sealed class PiperParameterTransformer : IOpenApiOperationTransformer
 /// <c>kind</c> (its name) and its fields;</item>
 /// <item>a record with invariants is an object of its fields, those that aren't optional required.</item>
 /// </list>
+/// What a <c>requires</c> says is said too: as limits (<c>minimum</c>, <c>maxLength</c>) where a schema has them, and
+/// otherwise in the description.
 /// </summary>
 public sealed class PiperSchemaTransformer : IOpenApiSchemaTransformer
 {
@@ -155,6 +166,7 @@ public sealed class PiperSchemaTransformer : IOpenApiSchemaTransformer
                 schema.AllOf = [value];
             else
                 CopyInto(schema, value);
+            AddRequires(schema, type);
             return;
         }
 
@@ -186,7 +198,7 @@ public sealed class PiperSchemaTransformer : IOpenApiSchemaTransformer
                     },
                     Required = new HashSet<string> { PiperEnumJsonConverterFactory.Kind },
                 };
-                await AddFields(shape, fields, SchemaOf, options);
+                await AddFields(shape, variant, fields, SchemaOf, options);
                 variants.Add(shape);
             }
             Clear(schema);
@@ -200,17 +212,28 @@ public sealed class PiperSchemaTransformer : IOpenApiSchemaTransformer
             schema.Type = JsonSchemaType.Object;
             schema.Properties = new Dictionary<string, IOpenApiSchema>();
             schema.Required = new HashSet<string>();
-            await AddFields(schema, Parameters(type, options), SchemaOf, options);
+            await AddFields(schema, type, Parameters(type, options), SchemaOf, options);
         }
     }
 
-    private static async Task AddFields(OpenApiSchema shape, IEnumerable<(string Name, ParameterInfo Parameter)> fields, Func<Type, Task<OpenApiSchema>> schemaOf, JsonSerializerOptions options)
+    private static async Task AddFields(OpenApiSchema shape, Type record, IEnumerable<(string Name, ParameterInfo Parameter)> fields, Func<Type, Task<OpenApiSchema>> schemaOf, JsonSerializerOptions options)
     {
+        var (limits, about) = PiperSchemaAttribute.Read(record);
+        if (about is not null)
+            shape.Description = PiperSchemaAttribute.Describe(shape.Description, about);
         foreach (var (name, parameter) in fields)
         {
             var type = parameter.ParameterType;
             var schema = await schemaOf(type);
             shape.Properties![name] = schema;
+            if (limits.TryGetValue(parameter.Name!, out var limit))
+            {
+                // What's shared by every use of a type can't say what's so of this one, so the record does.
+                if (!IsShared(schema))
+                    Limit(schema, limit);
+                else if ((string?)limit["description"] is { } said)
+                    shape.Description = PiperSchemaAttribute.Describe(shape.Description, said);
+            }
             if (!PiperDefaultAttribute.TryGet(parameter, out var value))
             {
                 if (!IsOption(type))
@@ -218,6 +241,56 @@ public sealed class PiperSchemaTransformer : IOpenApiSchemaTransformer
             }
             else if (value is not null && !IsComponent(schema) && JsonSerializer.SerializeToNode(value, type, options) is { } shown)
                 schema.Default = shown;
+        }
+    }
+
+    /// <summary>What a newtype's <c>requires</c> say, on the schema of its value.</summary>
+    internal static void AddRequires(OpenApiSchema schema, Type newtype)
+    {
+        var (limits, about) = PiperSchemaAttribute.Read(newtype);
+        foreach (var limit in limits.Values)
+            Limit(schema, limit);
+        if (about is not null)
+            schema.Description = PiperSchemaAttribute.Describe(schema.Description, about);
+    }
+
+    private static void Limit(OpenApiSchema schema, JsonObject limits)
+    {
+        foreach (var (keyword, value) in limits)
+        {
+            switch (keyword)
+            {
+                case "minimum":
+                    schema.Minimum = value!.ToJsonString();
+                    break;
+                case "exclusiveMinimum":
+                    schema.ExclusiveMinimum = value!.ToJsonString();
+                    break;
+                case "maximum":
+                    schema.Maximum = value!.ToJsonString();
+                    break;
+                case "exclusiveMaximum":
+                    schema.ExclusiveMaximum = value!.ToJsonString();
+                    break;
+                case "minLength":
+                    schema.MinLength = (int)value!;
+                    break;
+                case "maxLength":
+                    schema.MaxLength = (int)value!;
+                    break;
+                case "minItems":
+                    schema.MinItems = (int)value!;
+                    break;
+                case "maxItems":
+                    schema.MaxItems = (int)value!;
+                    break;
+                case "pattern":
+                    schema.Pattern = (string?)value;
+                    break;
+                case "description":
+                    schema.Description = PiperSchemaAttribute.Describe(schema.Description, (string)value!);
+                    break;
+            }
         }
     }
 
@@ -262,6 +335,10 @@ public sealed class PiperSchemaTransformer : IOpenApiSchemaTransformer
     private static bool IsComponent(OpenApiSchema schema) =>
         schema.Metadata?.ContainsKey(SchemaId) == true && (schema.Properties?.Count > 0 || schema.OneOf?.Count > 0 || schema.AllOf?.Count > 0);
 
+    /// <summary>One written once in the document, whatever it is: a newtype or an enum of names too.</summary>
+    private static bool IsShared(OpenApiSchema schema) =>
+        schema.Metadata is { } metadata && metadata.TryGetValue(SchemaId, out var id) && id is string { Length: > 0 };
+
     private static void Clear(OpenApiSchema schema)
     {
         schema.Type = null;
@@ -275,6 +352,14 @@ public sealed class PiperSchemaTransformer : IOpenApiSchemaTransformer
         schema.Enum = null;
         schema.AdditionalProperties = null;
         schema.Pattern = null;
+        schema.Minimum = null;
+        schema.ExclusiveMinimum = null;
+        schema.Maximum = null;
+        schema.ExclusiveMaximum = null;
+        schema.MinLength = null;
+        schema.MaxLength = null;
+        schema.MinItems = null;
+        schema.MaxItems = null;
     }
 
     private static void CopyInto(OpenApiSchema target, OpenApiSchema source)
@@ -290,5 +375,14 @@ public sealed class PiperSchemaTransformer : IOpenApiSchemaTransformer
         target.Enum = source.Enum;
         target.AdditionalProperties = source.AdditionalProperties;
         target.Pattern = source.Pattern;
+        target.Minimum = source.Minimum;
+        target.ExclusiveMinimum = source.ExclusiveMinimum;
+        target.Maximum = source.Maximum;
+        target.ExclusiveMaximum = source.ExclusiveMaximum;
+        target.MinLength = source.MinLength;
+        target.MaxLength = source.MaxLength;
+        target.MinItems = source.MinItems;
+        target.MaxItems = source.MaxItems;
+        target.Description = source.Description;
     }
 }

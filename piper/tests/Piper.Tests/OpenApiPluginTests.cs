@@ -31,6 +31,8 @@ public class OpenApiPluginTests
 
     private const string Program = """"
         using System;
+        using System.Collections.Generic;
+        using System.Linq;
         using System.Net.Http;
         using Microsoft.AspNetCore.Builder;
         using Microsoft.AspNetCore.Hosting;
@@ -53,6 +55,16 @@ public class OpenApiPluginTests
         }
 
         enum Shelf { Fiction, Science }
+        newtype Seats = int requires value > 0 && value <= 20;
+        newtype Email = string requires value.Contains("@") else "That isn't an email address.";
+        enum Pay { Cash, Card(number: string) requires number.Length == 16 }
+        record Booking(code: string, seats: Seats, spare: Seats?, email: Email, price: decimal, names: List<string>, note: string?, shelf: Shelf, low: int, high: int, pay: Pay, plain: int)
+            requires code.Length >= 2 && code.Length <= 10 && code.All(c => char.IsAsciiLetterUpper(c))
+            requires price > 0m && price < 1000.5m
+            requires names.Count > 0 && names.Count <= 3
+            requires shelf != Shelf.Science else "Science is closed."
+            requires seats.value != 13 else "Thirteen is unlucky."
+            requires low <= high;
 
         record Placement(book: BookId, shelf: Shelf);
 
@@ -83,6 +95,8 @@ public class OpenApiPluginTests
             post "/spots" (spot: Spot) => spot;
             post "/retries" (retry: Retry) => retry;
             post "/limits" (limits: Limits) => limits;
+            post "/bookings" (booking: Booking, seats: Seats, spare: Seats?, email: Email, plain: int) => booking;
+            get "/seats/{seats:int}" (seats: Seats) => seats;
             post "/steps" (step: Step) => step;
         }
 
@@ -105,7 +119,7 @@ public class OpenApiPluginTests
 
     private static JsonElement Document()
     {
-        var result = Compilation.Compile([new SourceText(Program.Replace("app.Urls.First()", "System.Linq.Enumerable.First(app.Urls)"), "main.piper")],
+        var result = Compilation.Compile([new SourceText(Program, "main.piper")],
             new CompilationOptions { Plugins = Plugins.Value.Plugins, References = Plugins.Value.References });
         Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
         var run = Runner.Run(result.Files, references: result.References);
@@ -209,6 +223,49 @@ public class OpenApiPluginTests
         Assert.Equal("object", Types(loan));
         Assert.Equal("integer", Types(loan.GetProperty("properties").GetProperty("days")));
         Assert.Equal(["book", "days"], loan.GetProperty("required").EnumerateArray().Select(r => r.GetString()!).Order());
+    }
+
+    /// <summary>What a schema limits, but for the pattern .NET gives a number it also reads from a string.</summary>
+    private static string Limits(JsonElement schema) =>
+        string.Join(" ", schema.EnumerateObject().Where(p => p.Name is not ("type" or "format" or "items" or "$ref") && !p.Value.ToString().StartsWith("^-?")).Select(p => $"{p.Name}={p.Value}"));
+
+    [Fact]
+    public void What_requires_says_is_limits_or_else_words()
+    {
+        var booking = Schema("Booking");
+        Assert.Equal("Requires: low <= high\nThirteen is unlucky.\nScience is closed.", booking.GetProperty("description").GetString());
+        var fields = booking.GetProperty("properties");
+        var code = fields.GetProperty("code");
+        Assert.Equal((2, 10), (code.GetProperty("minLength").GetInt32(), code.GetProperty("maxLength").GetInt32()));
+        Assert.Equal("Requires: code.Length >= 2 && code.Length <= 10 && code.All(c => char.IsAsciiLetterUpper(c))", code.GetProperty("description").GetString());
+        Assert.Equal("maximum=20 minimum=1", Sorted(Schema("Seats")));
+        Assert.Equal("maximum=20 minimum=1", Sorted(fields.GetProperty("spare")));
+        Assert.Equal("integer,null", Types(fields.GetProperty("spare")));
+        Assert.Equal("pattern=@", Sorted(Schema("Email")));
+        Assert.Equal("exclusiveMaximum=1000.5 exclusiveMinimum=0", Sorted(fields.GetProperty("price")));
+        Assert.Equal("maxItems=3 minItems=1", Sorted(fields.GetProperty("names")));
+        Assert.Equal("", Sorted(fields.GetProperty("note")));
+        // One type's limits don't reach another of the same .NET type, nor a field's the schema its type's uses share.
+        Assert.Equal("", Sorted(fields.GetProperty("plain")));
+        Assert.False(Schema("Shelf").TryGetProperty("description", out _));
+        Assert.Equal(["high", "low", "seats", "shelf"], fields.EnumerateObject().Where(f => f.Name is "high" or "low" or "seats" or "shelf" && !f.Value.TryGetProperty("description", out _)).Select(f => f.Name).Order());
+        var card = Schema("Pay").GetProperty("oneOf")[1].GetProperty("properties").GetProperty("number");
+        Assert.Equal("maxLength=16 minLength=16", Sorted(card));
+
+        static string Sorted(JsonElement schema) => string.Join(" ", Limits(schema).Split(' ').Order());
+    }
+
+    [Fact]
+    public void A_newtypes_requires_limit_a_parameter()
+    {
+        var parameters = Generated.Value.GetProperty("paths").GetProperty("/api/bookings").GetProperty("post").GetProperty("parameters")
+            .EnumerateArray().ToDictionary(p => p.GetProperty("name").GetString()!, p => p.GetProperty("schema"));
+        foreach (var name in new[] { "seats", "spare" })
+            Assert.Equal((1, 20), (parameters[name].GetProperty("minimum").GetInt32(), parameters[name].GetProperty("maximum").GetInt32()));
+        Assert.Equal("@", parameters["email"].GetProperty("pattern").GetString());
+        Assert.False(parameters["plain"].TryGetProperty("minimum", out _));
+        var route = Generated.Value.GetProperty("paths").GetProperty("/api/seats/{seats}").GetProperty("get").GetProperty("parameters")[0].GetProperty("schema");
+        Assert.Equal((1, 20), (route.GetProperty("minimum").GetInt32(), route.GetProperty("maximum").GetInt32()));
     }
 
     [Fact]

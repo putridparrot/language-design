@@ -7,6 +7,7 @@ using Piper.Runtime;
 #pragma warning restore CS0612, CS0618
 
 [global::System.Text.Json.Serialization.JsonConverter(typeof(Percentage.PiperJsonConverter))]
+[global::Piper.Runtime.PiperSchemaAttribute("{\"fields\":{\"value\":{\"minimum\":0,\"maximum\":100}}}")]
 internal sealed record Percentage(int @value)
 {
     public int @value { get; init; } = global::Piper.Runtime.PiperContract.Invariant(@value, @value >= 0 && @value <= 100, "value >= 0 && value <= 100", $"value = {@value}");
@@ -42,6 +43,7 @@ internal sealed record Percentage(int @value)
 }
 
 [global::System.Text.Json.Serialization.JsonConverter(typeof(Range.PiperJsonConverter))]
+[global::Piper.Runtime.PiperSchemaAttribute("{\"description\":\"Requires: low <= high\"}")]
 internal sealed record Range(int low, int high)
 {
     public int low { get; init; } = global::Piper.Runtime.PiperContract.Invariant(low, low <= high, "low <= high", $"low = {low}, high = {high}");
