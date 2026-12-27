@@ -713,7 +713,8 @@ A program calls them as `AppServices(builder.Services)` and `Api(app)`.
 - **What's wrong wherever it's used** is an error at the registration to change: a singleton whose class takes a scoped
   service of the same block (`Cache is a singleton, but takes Session, which is scoped: it would keep the first scope's for every
   other`), which .NET allows without a word unless it's asked to validate, and a class that needs itself, through the
-  constructors of what it takes (`Billing → Orders → Billing`). A service that nothing in the block registers isn't
+  constructors of what it takes (`Billing → Orders → Billing`), and one that takes an optional with no default (`label: string?`): DI
+  never has a `string?` to give, nor a `Cache?` where a `Cache` is registered, so write `label: string? = null`. A service that nothing in the block registers isn't
   reported, as the block may be only part of a program's. A `server` or `host` using it knows the whole, and checks that.
 - **Without the web:** a console program builds a provider from the function and asks it for services:
 
@@ -725,7 +726,8 @@ A program calls them as `AppServices(builder.Services)` and `Api(app)`.
   All that's registered is in sight where a function makes the `ServiceCollection()` and builds the provider, so it's checked
   for what's missing. DI makes a service only when it's asked for: one asked for there that can't be made is an error (`Reminder
   can't be made, so asking for it throws: Reminder → Clock, which nothing registers`), and any other class lacking something is a
-  warning at `BuildServiceProvider()`. A `test` is checked only for what it asks for, as it may build part of a program. Where a
+  warning at `BuildServiceProvider()`. Where a function builds several providers, each has only what its own collection was given.
+  A `test` is checked only for what it asks for, as it may build part of a program. Where a
   registration could be out of sight, as for a [server](#a-server), the error is a warning, and the warning isn't given.
   `GetService<T>()` isn't checked: it gives a `T?`.
 

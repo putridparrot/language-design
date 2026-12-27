@@ -67,7 +67,9 @@ public sealed class PiperEnumJsonConverterFactory : JsonConverterFactory
                         throw new JsonException($"'{kind.GetString()}' isn't a variant of {type.Name}.");
                     try
                     {
-                        return (TEnum)document.RootElement.Deserialize(variant.Type, options)!;
+                        return variant.Shape is { } shape
+                            ? (TEnum)((IPiperJsonShape)document.RootElement.Deserialize(shape, options)!).Make()
+                            : (TEnum)document.RootElement.Deserialize(variant.Type, options)!;
                     }
                     catch (ArgumentException e)
                     {
@@ -121,9 +123,24 @@ public sealed class PiperEnumJsonConverterFactory : JsonConverterFactory
                 .Select(nested => nested.IsGenericTypeDefinition && t.IsGenericType ? nested.MakeGenericType(t.GetGenericArguments()) : nested)
                 .Where(nested => nested.BaseType == t)
                 .Select(nested => new Variant(nested.GetCustomAttribute<PiperEnumTextAttribute>()?.Text ?? nested.Name, nested,
-                    nested.GetConstructors().Any(c => c.GetParameters().Length > 0)))
+                    nested.GetConstructors().Any(c => c.GetParameters().Length > 0), ShapeOf(nested)))
                 .ToDictionary(variant => variant.Name));
+
+        private static Type? ShapeOf(Type variant) =>
+            variant.GetNestedTypes(BindingFlags.NonPublic).FirstOrDefault(t => typeof(IPiperJsonShape).IsAssignableFrom(t)) is not { } shape ? null
+            : shape.IsGenericTypeDefinition ? shape.MakeGenericType(variant.GetGenericArguments()) : shape;
     }
 
-    private sealed record Variant(string Name, Type Type, bool HasFields);
+    /// <param name="Shape">What it's read as, if not itself (<see cref="IPiperJsonShape"/>).</param>
+    private sealed record Variant(string Name, Type Type, bool HasFields, Type? Shape);
+}
+
+/// <summary>
+/// A copy of an enum variant's fields without its invariants, which the compiler nests in one with a default .NET can't keep
+/// (<c>days: int? = 7</c>): JSON makes it with its defaults, sets what's sent, and then makes the variant, checking it.
+/// </summary>
+public interface IPiperJsonShape
+{
+    /// <summary>The variant, or an <see cref="ArgumentException"/> if its invariants don't hold.</summary>
+    object Make();
 }

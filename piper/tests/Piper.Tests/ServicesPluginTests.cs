@@ -123,6 +123,10 @@ public class ServicesPluginTests
     [InlineData("singleton Orders; transient Billing;", "transient Billing", "Billing can't be made, as it needs itself: Billing → Orders → Billing.")]
     [InlineData("singleton Clock => Loud;", "singleton Clock => Loud", "Clock can't be made, as it needs itself: Clock (Loud) → Clock (Loud).")]
     [InlineData("singleton Cache; singleton Orders; transient Report;", null, null)]
+    [InlineData("singleton Session; singleton Labelled;", "singleton Labelled", "Labelled can't be made, as dependency injection never has a string? to give its 'label'. Give it a default: 'label: string? = null'.")]
+    [InlineData("singleton Session; singleton Store => Hopeful;", "singleton Store", "Hopeful can't be made, as dependency injection never has a Session? to give its 'session', even with a Session registered. Take a Session, or give it a default: 'session: Session? = null'.")]
+    [InlineData("transient Holder<>;", "transient Holder<>", "Holder<T> can't be made, as dependency injection never has a T? to give its 'item'.")]
+    [InlineData("transient Defaulted; transient Several; transient Labelled = Labelled(\"x\");", null, null)]
     [InlineData("scoped Session; scoped Cache; transient Store => Cache;", null, null)]
     [InlineData("scoped Session; singleton Cache = provider => Cache(Session());", null, null)]
     public void A_block_is_checked_for_what_is_wrong_wherever_its_used(string registrations, string? at, string? message)
@@ -134,6 +138,11 @@ public class ServicesPluginTests
             class Cache(session: Session): Store { }
             class Orders(billing: Billing) { }
             class Billing(orders: Orders) { }
+            class Labelled(label: string?) { }
+            class Hopeful(session: Session?): Store { }
+            class Holder<T>(item: T?) { }
+            class Defaulted(label: string? = null, session: Session? = null, n: int? = 5) { }
+            class Several(label: string?) { Several(): this(null) { } }
             class Loud(clock: Clock): Clock { fn Now() => string = clock.Now() + "!"; }
             services Registrations { {{registrations}} }
             fn Main() {}
@@ -245,12 +254,14 @@ public class ServicesPluginTests
         class Uses<T>(repo: Repo<T>) { }
         class Greeting(text: string = "hello") { }
         class Keyed([FromKeyedServices("early")] clock: Clock) { fn Text() => string = clock.Now(); }
+        class Labelled(label: string?) { }
         class Outer(services: IServiceCollection) { fn Add() { services.AddSingleton<Store>(); } }
         services Lacking { singleton Report; singleton Top; singleton Left; }
         class Every(clocks: System.Collections.Generic.IEnumerable<Clock>) { }
         class Late(store: Store): Clock { fn Now() => string = "late"; }
         services Several { singleton many Clock = FixedClock("noon"); singleton many Clock => Late; singleton Every; }
         services Clocks { singleton Clock = FixedClock("noon"); singleton Store; }
+        fn Other() { let _ = Several(ServiceCollection()).AddSingleton<Store>().BuildServiceProvider(); }
         fn Use(provider: IServiceProvider) { }
         fn Extra(services: IServiceCollection) { services.AddSingleton<Clock>(FixedClock("noon")); }
 
@@ -310,6 +321,32 @@ public class ServicesPluginTests
     [InlineData("let p = Several(ServiceCollection()).AddSingleton<Store>().BuildServiceProvider(); let _ = p.GetRequiredService<Every>(); let _ = p.GetServices<Clock>(); let _ = p.GetServices<Report>();")]
     [InlineData("let made = (s: IServiceCollection) => s.BuildServiceProvider().GetRequiredService<Report>(); let _ = made(Clocks(ServiceCollection()));")]
     public void A_provider_that_can_make_what_its_asked_for_reports_nothing(string body) => Assert.Empty(CompileProvider(body).Diagnostics);
+
+    /// <summary>What's registered in one provider's collection isn't in another's, and each is checked for `many`.</summary>
+    [Theory]
+    [InlineData("let a = Several(ServiceCollection()).AddSingleton<Store>().BuildServiceProvider(); let b = Clocks(ServiceCollection()).BuildServiceProvider(); let _ = b.GetRequiredService<Clock>(); let _ = a.GetServices<Clock>();", null)]
+    [InlineData("let a = Several(ServiceCollection()).AddSingleton<Store>().BuildServiceProvider(); let b = Clocks(ServiceCollection()).BuildServiceProvider(); let _ = b.GetRequiredService<Clock>(); let _ = a.GetRequiredService<Clock>();", "Clock is registered with 'many', so there can be several: ask for them all, with GetServices<Clock>().")]
+    [InlineData("let s = ServiceCollection(); let t = ServiceCollection(); s.AddSingleton<Left>(); t.AddSingleton<Store>(); let _ = t.BuildServiceProvider(); let _ = s.BuildServiceProvider().GetRequiredService<Left>();", "Left can't be made, so asking for it throws: Left → Store, which nothing registers.")]
+    [InlineData("let s = ServiceCollection(); let t = ServiceCollection(); Extra(t); let _ = t.BuildServiceProvider(); let _ = s.BuildServiceProvider().GetRequiredService<Clock>();", "Nothing registers Clock")]
+    [InlineData("let s = ServiceCollection(); let t = ServiceCollection(); let both = (c: IServiceCollection) => { c.AddSingleton<Store>(); }; both(s); both(t); let _ = t.BuildServiceProvider(); let _ = s.BuildServiceProvider().GetRequiredService<Store>();", null)]
+    [InlineData("Other(); let _ = Clocks(ServiceCollection()).BuildServiceProvider().GetRequiredService<Clock>();", null)]
+    public void Each_provider_has_its_own_services(string body, string? message)
+    {
+        var diagnostics = CompileProvider(body).Diagnostics;
+        if (message is null)
+            Assert.Empty(diagnostics);
+        else
+            Assert.Contains(message, Assert.Single(diagnostics).Message);
+    }
+
+    /// <summary>One registered by hand that takes an optional DI can't give; a `services` block reports its own, once.</summary>
+    [Fact]
+    public void A_provider_that_can_never_make_a_class_is_warned_about()
+    {
+        var warning = Assert.Single(CompileProvider("let s = ServiceCollection(); s.AddSingleton<Labelled>(); Use(s.BuildServiceProvider());").Diagnostics);
+        Assert.Equal("PIP0505", warning.Code);
+        Assert.Contains("Labelled can't be made by this provider, and throws if it's asked for: Labelled can't be made, as dependency injection never has a string?", warning.Message);
+    }
 
     /// <summary>Where a registration may be out of sight, it's a warning where it's asked for, and nothing where it isn't.</summary>
     [Theory]

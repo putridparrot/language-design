@@ -790,8 +790,7 @@ public sealed partial class Binder
     /// or enum member, an operator on those) or `null` for an optional. Parameters with defaults come last, as in C#.
     /// </summary>
     /// <param name="forbiddenIn">What can't have defaults here (operators), or null.</param>
-    /// <param name="isVariant">It's an enum variant's field, whose optional can only be null.</param>
-    private ParameterDefault? BindDefault(ParameterSyntax syntax, TypeSymbol type, ref bool sawDefault, string? forbiddenIn, bool isVariant = false)
+    private ParameterDefault? BindDefault(ParameterSyntax syntax, TypeSymbol type, ref bool sawDefault, string? forbiddenIn)
     {
         if (syntax.Default is not { } defaultSyntax)
         {
@@ -812,11 +811,6 @@ public sealed partial class Binder
         var @default = new ParameterDefault(value, _file.Source.ToString(defaultSyntax.Span));
         if (value is BoundVariantCreationExpression { Variant.Name: "None", Arguments.IsEmpty: true })
             return @default;
-        if (@default.Some is not null && isVariant)
-        {
-            _diagnostics.ReportInvalidDefault(defaultSyntax.Span, "An enum variant's optional field can only have 'null' as its default.");
-            return @default;
-        }
         if (!IsAttributeConstant(@default.Some ?? value))
         {
             _diagnostics.ReportInvalidDefault(defaultSyntax.Span, "A default value must be a constant (a literal, or a .NET constant or enum member), or null for an optional.");
@@ -833,7 +827,7 @@ public sealed partial class Binder
         return @default;
     }
 
-    private ImmutableArray<FieldSymbol> BindFields(ImmutableArray<ParameterSyntax> syntax, string owner, bool isVariant = false)
+    private ImmutableArray<FieldSymbol> BindFields(ImmutableArray<ParameterSyntax> syntax, string owner)
     {
         bool sawDefault = false;
         var fields = ImmutableArray.CreateBuilder<FieldSymbol>();
@@ -851,7 +845,7 @@ public sealed partial class Binder
             else if (ReservedMemberNames.Contains(field.Name.Text))
                 _diagnostics.ReportReservedMemberName(field.Name.Span, field.Name.Text);
             else
-                fields.Add(Declared(new FieldSymbol(field.Name.Text, type) { Documentation = field.Documentation, Default = BindDefault(field, type, ref sawDefault, null, isVariant) }, field.Name));
+                fields.Add(Declared(new FieldSymbol(field.Name.Text, type) { Documentation = field.Documentation, Default = BindDefault(field, type, ref sawDefault, null) }, field.Name));
         }
         return fields.ToImmutable();
     }
@@ -879,7 +873,7 @@ public sealed partial class Binder
             else
                 variants.Add(Declared(new VariantSymbol(name.Text, @enum)
                 {
-                    Fields = BindFields(syntax.Fields, name.Text, isVariant: true),
+                    Fields = BindFields(syntax.Fields, name.Text),
                     Documentation = syntax.Documentation,
                     Text = syntax.Text?.Value as string,
                 }, name));

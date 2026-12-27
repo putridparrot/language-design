@@ -59,6 +59,8 @@ public class OpenApiPluginTests
         record Note(text: string, tag: string?? = None, [System.Text.Json.Serialization.JsonIgnore] seen: int? = None, count: int = 3);
         record struct Spot(x: int, label: string? = None);
         record Retry(url: string, after: int = 2, times: int? = 5, wait: decimal? = 1.5m, last: int = 9);
+        record Limits(url: string, after: int = 2, times: int? = 5) requires after > 0;
+        enum Step { Stop, Wait(why: string, hours: int = 3, days: int? = 7, note: string? = null) }
 
         fn Find(id: BookId) => Book? = None;
         fn Lend(loan: Loan) => Result<Loan, LoanError> = Err(LoanError.Closed);
@@ -80,6 +82,8 @@ public class OpenApiPluginTests
             post "/notes" (note: Note) => note;
             post "/spots" (spot: Spot) => spot;
             post "/retries" (retry: Retry) => retry;
+            post "/limits" (limits: Limits) => limits;
+            post "/steps" (step: Step) => step;
         }
 
         async fn Main() {
@@ -177,6 +181,19 @@ public class OpenApiPluginTests
         Assert.Equal(["url"], retry.GetProperty("required").EnumerateArray().Select(r => r.GetString()!));
         decimal Default(string field) => retry.GetProperty("properties").GetProperty(field).GetProperty("default").GetDecimal();
         Assert.Equal([2, 5, 1.5m, 9], [Default("after"), Default("times"), Default("wait"), Default("last")]);
+    }
+
+    /// <summary>So are those of a record with invariants, and of an enum's variant, which JSON makes in ways of their own.</summary>
+    [Fact]
+    public void Defaults_beside_invariants_and_in_variants_are_described()
+    {
+        static void Has(System.Text.Json.JsonElement schema, string[] required, params (string Field, int Default)[] defaults)
+        {
+            Assert.Equal(required, schema.GetProperty("required").EnumerateArray().Select(r => r.GetString()!));
+            Assert.Equal(defaults, schema.GetProperty("properties").EnumerateObject().Where(p => p.Value.TryGetProperty("default", out _)).Select(p => (p.Name, p.Value.GetProperty("default").GetInt32())));
+        }
+        Has(Schema("Limits"), ["url"], ("after", 2), ("times", 5));
+        Has(Schema("Step").GetProperty("oneOf")[1], ["kind", "why"], ("hours", 3), ("days", 7));
     }
 
     [Fact]

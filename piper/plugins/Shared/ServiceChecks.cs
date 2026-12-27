@@ -105,6 +105,16 @@ internal static class ServiceChecks
         return registered;
     }
 
+    /// <summary>What <paramref name="function"/>, and the Piper functions it calls, register in one of its collections.</summary>
+    /// <param name="includes">Whether a call in the function itself is for that collection.</param>
+    public static Registrations RegisteredBy(BoundProgram program, BoundFunction function, Func<BoundNode, bool> includes)
+    {
+        var registered = new Registrations(program.IsA);
+        Collect(program, function, registered, [], includes);
+        Need(registered, registered.Made.SelectMany(m => m.Takes));
+        return registered;
+    }
+
     /// <summary>What every function of the program registers, wherever it's used.</summary>
     public static Registrations RegisteredBy(BoundProgram program)
     {
@@ -233,9 +243,41 @@ internal static class ServiceChecks
         }
 
         // A mistake that's all in one `services` block is reported there.
-        var inBlocks = registered.Blocks.SelectMany(b => Mistakes(RegisteredBy(analysis.Program, b), "request")).Select(m => m.Key).ToHashSet();
+        var inBlocks = InBlocks(analysis, registered);
         foreach (var mistake in Mistakes(registered, "request").Where(m => !inBlocks.Contains(m.Key)))
             Report(analysis, registered, file, owner.Span, mistake.Message);
+    }
+
+    /// <summary>The mistakes that are all in one of the <c>services</c> blocks used, by their keys.</summary>
+    private static HashSet<string> InBlocks(PluginAnalysis analysis, Registrations registered) =>
+        registered.Blocks.SelectMany(b => Mistakes(RegisteredBy(analysis.Program, b), "request")).Select(m => m.Key).ToHashSet();
+
+    /// <summary>
+    /// The classes registered, but not in a <c>services</c> block (which reports its own), that take an optional DI can't give (see
+    /// <see cref="NotGiven"/>), and why.
+    /// </summary>
+    public static IEnumerable<(Made Made, string Message)> NeverMade(PluginAnalysis analysis, Registrations registered)
+    {
+        var inBlocks = InBlocks(analysis, registered);
+        return registered.Made.SelectMany(made => NotGiven(made).Where(m => !inBlocks.Contains(m.Key)).Select(m => (made, m.Message)));
+    }
+
+    /// <summary>
+    /// The optionals a class's constructor takes that have no default. DI has no <c>string?</c> to give, even where there's a
+    /// <c>string</c>, so it can never make the class. Not for one with other constructors, which may be used instead.
+    /// </summary>
+    private static IEnumerable<(string Key, string Message)> NotGiven(Made made)
+    {
+        // For one made from an open generic, it's said of the generic.
+        if (made.Generic is not null || made.Implementation.OriginalDefinition is not ClassSymbol { Constructors.IsEmpty: true } definition)
+            yield break;
+        foreach (var parameter in definition.Parameters.Where(p => p.Default is null && p.Type.IsOption))
+        {
+            var wanted = parameter.Type.TypeArguments[0];
+            yield return ($"{made.Service}:{made.Implementation}:{parameter.Name}?",
+                $"{made.Implementation.Name} can't be made, as dependency injection never has a {parameter.Type.Name} to give its '{parameter.Name}'{(IsOwnService(wanted) ? $", even with a {wanted.Name} registered" : "")}. " +
+                (IsOwnService(wanted) ? $"Take a {wanted.Name}, or give it a default: '{parameter.Name}: {parameter.Type.Name} = null'." : $"Give it a default: '{parameter.Name}: {parameter.Type.Name} = null'."));
+        }
     }
 
     /// <summary>
@@ -306,13 +348,15 @@ internal static class ServiceChecks
 
     /// <summary>
     /// What's wrong whatever else is registered: a singleton keeping a scoped service, one of many taken as if it were the
-    /// only one, a service registered both with <c>many</c> and without, and one that needs itself. <c>Key</c> tells whether
+    /// only one, one that takes an optional DI can't give, a service registered both with <c>many</c> and without, and one that needs itself. <c>Key</c> tells whether
     /// two are the same mistake, and <c>Call</c> is the registration it's about.
     /// </summary>
     private static IEnumerable<(string Key, BoundClrInvocationExpression? Call, string Message)> Mistakes(Registrations registered, string scope)
     {
         foreach (var made in registered.Made)
         {
+            foreach (var (key, message) in NotGiven(made))
+                yield return (key, made.Call, message);
             for (int i = 0; i < made.Takes.Length; i++)
             {
                 // One that's so for any type is said of the open generic, not of each made from it.
@@ -555,7 +599,8 @@ internal static class ServiceChecks
     /// Registrations in <paramref name="function"/> and the Piper functions it calls: a generic .NET call given the
     /// service collection registers its type arguments; an authentication builder's Add… adds a scheme.
     /// </summary>
-    private static void Collect(BoundProgram program, BoundFunction function, Registrations registered, HashSet<FunctionSymbol> visited)
+    /// <param name="includes">Which calls in <paramref name="function"/> itself to read; all of them, if null.</param>
+    private static void Collect(BoundProgram program, BoundFunction function, Registrations registered, HashSet<FunctionSymbol> visited, Func<BoundNode, bool>? includes = null)
     {
         if (!visited.Add(function.Symbol))
             return;
@@ -563,7 +608,7 @@ internal static class ServiceChecks
         // Registrations written with `many` are given to a variable that says so (see RegistrationClauses).
         var many = nodes.OfType<BoundVariableDeclaration>().Where(d => RegistrationClauses.IsMany(d.Variable.Name))
             .SelectMany(d => BoundTreeWalker.DescendantsAndSelf(d.Initializer!).OfType<BoundClrInvocationExpression>().Take(1)).ToHashSet();
-        foreach (var node in nodes)
+        foreach (var node in nodes.Where(n => includes is null || includes(n)))
         {
             switch (node)
             {
