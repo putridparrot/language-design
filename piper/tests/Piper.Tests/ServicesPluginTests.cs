@@ -448,6 +448,28 @@ public class ServicesPluginTests
 
         """;
 
+    /// <summary>Dependency injection leaves out a parameter with a default, which .NET can't keep for an optional's: there's a constructor without it.</summary>
+    [Fact]
+    public void A_service_has_its_optional_parameters_defaults()
+    {
+        var result = Compile("""
+            using System;
+            using Microsoft.Extensions.DependencyInjection;
+            class Db() { }
+            class Shop(db: Db, before: int = 1, retries: int? = 5, label: string? = null) { fn Say() => string = $"{before} {retries ?? -1} {label ?? "none"}"; }
+            services App { singleton Db; singleton Shop; }
+            fn Main() {
+                using let app = App(ServiceCollection()).BuildServiceProvider();
+                PrintLine(app.GetRequiredService<Shop>().Say());
+            }
+            """);
+        Assert.True(result.Success, string.Join("\n", result.FormattedDiagnostics));
+        Assert.Empty(result.Diagnostics);
+        var run = Runner.Run(result.Files, references: result.References);
+        Assert.Empty(run.Errors);
+        Assert.Equal("1 5 none", run.Output.Trim());
+    }
+
     /// <summary>One registration gives every type's, as .NET does: one with its arguments is used before it, and an IEnumerable has both.</summary>
     [Fact]
     public void An_open_generic_registers_every_type()

@@ -60,7 +60,7 @@ public sealed partial class CSharpEmitter
     private string WitnessSignature(MethodSymbol method, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map, string modifiers, bool withSelf)
     {
         // Defaults too, so generic code calling the trait method through its witness can leave arguments out.
-        var parameters = method.Parameters.Select(p => $"{TypeName(TypeSubstitution.Substitute(p.Type, map))} {Escape(p.Name)}{DefaultValue(p.Default)}");
+        var parameters = WithDefaults(method.Parameters.Select(p => $"{TypeName(TypeSubstitution.Substitute(p.Type, map))} {Escape(p.Name)}"), method.Parameters.Select(p => p.Default));
         if (withSelf && !method.IsStatic)
             parameters = parameters.Prepend($"{Self} {SelfParameter}");
         return $"{modifiers}{TypeName(TypeSubstitution.Substitute(method.ReturnType, map))} {Escape(method.Name)}" +

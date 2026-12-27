@@ -307,7 +307,7 @@ public sealed partial class Binder
             @class.Fields = fields.ToImmutable();
             @class.Events = BindClassEvents(@class, file, names);
             BindClassIndexers(@class);
-            @class.BaseArguments = BindBaseArguments(@class, parameterScope);
+            (@class.BaseArguments, @class.BaseArgumentNames) = BindBaseArguments(@class, parameterScope);
             BindClassConstructors(@class, file);
 
             // The scope its instance methods are bound in: its fields and static fields, then the parameters no field
@@ -585,17 +585,17 @@ public sealed partial class Binder
         return true;
     }
 
-    private ImmutableArray<BoundExpression> BindBaseArguments(ClassSymbol @class, Scope parameterScope)
+    private (ImmutableArray<BoundExpression> Arguments, ImmutableArray<string?> Names) BindBaseArguments(ClassSymbol @class, Scope parameterScope)
     {
         var entry = @class.Declaration.Bases.FirstOrDefault();
         if (@class.Base is null || entry is null)
-            return [];
+            return ([], []);
         // No arguments: the base's parameterless constructor, which C# calls itself (it may be protected).
         if (entry.Arguments is null && @class.Base is ClrTypeSymbol { Type: var noArguments } &&
             AccessibleConstructors(noArguments).FirstOrDefault(c => c.GetParameters().Length == 0) is { } parameterless)
         {
             @class.ClrBaseConstructor = parameterless;
-            return [];
+            return ([], []);
         }
         var arguments = entry.Arguments ?? [];
 
@@ -603,14 +603,14 @@ public sealed partial class Binder
         {
             var map = TypeSubstitution.MapFor(@class.Base);
             var bound = WithScope(parameterScope, () => ResolveConstruction(baseClass, entry.Span, arguments, [], map, throughBase: true));
-            return bound is var (_, values, _, _) ? values : [];
+            return bound is var (_, values, names, _) ? (values, names) : ([], []);
         }
 
         var clr = (ClrTypeSymbol)@class.Base;
         var resolved = WithScope(parameterScope, () =>
             ResolveClrOverload(AccessibleConstructors(clr.Type), clr, clr.Name, arguments, [], entry.Span, clr.GenericMap));
         @class.ClrBaseConstructor = resolved?.Candidate.Member as ConstructorInfo;
-        return resolved?.Arguments ?? [];
+        return (resolved?.Arguments ?? [], resolved?.Names ?? []);
     }
 
     private T WithScope<T>(Scope scope, Func<T> bind)
