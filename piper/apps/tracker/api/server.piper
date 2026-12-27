@@ -66,6 +66,8 @@ server TrackerServer(settings: Settings, clock: Clock, notifier: Notifier, urls:
     }
     problems;
     endpoints Api;
+    // The same API as tools for AI agents, each named and described by its call in TrackerApi, for whoever is signed in.
+    mcp "/mcp" authorize { tools Api; }
 
     // /healthz while the process runs; /ready when the database answers too.
     health "/healthz" ready "/ready" {

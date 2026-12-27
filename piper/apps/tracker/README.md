@@ -87,6 +87,13 @@ curl -H "X-User: ada" "http://localhost:5080/api/projects/1/issues?status=InProg
 An action the issue's status doesn't allow is a 409, a missing issue or project a 404, and a request breaking a rule
 (a blank title, a lowercase project code) a 400.
 
+**For AI agents,** the same API is at `http://localhost:5080/mcp`, as tools (the `mcp` clause in
+[api/server.piper](api/server.piper)). A client signs in as above, by a header. For Claude Code:
+
+```
+claude mcp add --transport http tracker http://localhost:5080/mcp --header "X-User: ada"
+```
+
 **Settings,** from `appsettings.json` in the folder it runs from, or the environment:
 
 | Setting | Environment | Default |

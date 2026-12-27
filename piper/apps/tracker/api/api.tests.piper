@@ -51,6 +51,23 @@ async fn AddWebProject(running: Running) {
     AssertEqual(200, status);
 }
 
+/// An agent's tool calls are its user's requests: refused, limited and checked as theirs are.
+async test "agents use the API as tools, as whoever is signed in" {
+    let running = await StartTracker(60);
+    defer { Stop(running); }
+    await AddWebProject(running);
+    let add = """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"AddIssue","arguments":{"projectId":1,"issue":{"title":"From an agent","description":"","priority":"High"},"idempotencyKey":"once"}}}""";
+    AssertEqual(401, (await Call(running, "POST", "/mcp", "", "", add)).Item1);
+    Assert((await Post(running, "/mcp", add)).Item2.Contains("From an agent"));
+    // Called again with its key, as a client retrying does, it isn't added twice.
+    await Post(running, "/mcp", add);
+    Assert((await Get(running, "/api/issues/1")).Item2.Contains("From an agent"));
+    AssertEqual(404, (await Get(running, "/api/issues/2")).Item1);
+
+    let project = """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"AddProject","arguments":{"project":{"code":"API","name":"The API"}}}}""";
+    Assert((await Post(running, "/mcp", project)).Item2.Contains("403"));
+}
+
 async test "the API needs a signed-in user, except for its health" {
     let running = await StartTracker(60);
     defer { Stop(running); }

@@ -198,7 +198,7 @@ public sealed partial class WebPlugin : IPiperPlugin
             handlers.Add(handler);
             answered.Add((verb.Text.ToUpperInvariant(), JoinRoute((string?)prefix?.Value, (string)route.Value!), routeToken, handler));
             documented.Add(new EndpointDoc(verb.Text.ToUpperInvariant(), JoinRoute((string?)prefix?.Value, (string)route.Value!), handler,
-                p.DocumentationBefore(verb), [.. words.Values.Where(w => w.Concern != Concern.Tags).Select(DescribePolicy)]));
+                p.DocumentationBefore(verb), [.. words.Values.Where(w => w.Concern != Concern.Tags).Select(DescribePolicy)]) { Name = endpointName });
             if (endpointName is not null)
                 routeFunctions.Add(RouteFunction(endpointName, (string?)prefix?.Value + (string)route.Value!, routeToken.Span, handler, routeHoles));
 
@@ -208,6 +208,10 @@ public sealed partial class WebPlugin : IPiperPlugin
                     ("router", (object?)router ?? "app"), ("route", route), ("handler", handler))
                 : p.Template.Expression($"{Responses}.Answer({Routing}.{method}($router, $route, $handler), $layout)",
                     ("router", (object?)router ?? "app"), ("route", route), ("handler", handler), ("layout", layout));
+            // What it is, for a server's `mcp`: its group, name and `///` comment, or those of the api's call it answers.
+            endpoint = p.Template.Expression($"Piper.Web.PiperEndpoints.From($endpoint, $group, $name, $description{(api is null ? "" : ", typeof($api)")})",
+                [("endpoint", endpoint), ("group", Said(p, name, name.Text)), ("name", Said(p, name, endpointName?.Text)), ("description", Said(p, name, p.DocumentationBefore(verb)?.Trim())),
+                 .. api is null ? Array.Empty<(string, object)>() : [("api", (object)api)]]);
             mappings.Add(new ExpressionStatementSyntax(endpoint.Span, ApplyPolicies(p, endpoint, words.Values)));
         }
         p.Expect(TokenKind.CloseBrace);
@@ -228,6 +232,11 @@ public sealed partial class WebPlugin : IPiperPlugin
         return map.AddRange(p.Template.Declarations(
             $"class $routes {{\n{string.Join("\n", routeFunctions)}\n}}", [("routes", routes), .. routeHoles]));
     }
+
+    /// <summary>A string for the code a template writes, or None without one.</summary>
+    private static ExpressionSyntax Said(PluginParser p, Token at, string? text) => string.IsNullOrEmpty(text)
+        ? p.Template.Expression("None")
+        : new LiteralExpressionSyntax(at.Span, new Token(TokenKind.StringLiteral, at.Span, text, text) { IsGenerated = true }, text);
 
     /// <summary>
     /// <c>static fn Lot(id: LotId) =&gt; string = PiperRoutes.Path("/lots/", PiperRoutes.Segment(id));</c> for a named

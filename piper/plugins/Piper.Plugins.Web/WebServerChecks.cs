@@ -57,6 +57,13 @@ public sealed partial class WebPlugin
                 }
             }
 
+            foreach (var mcp in server.Mcp.Where(m => m.Words.Any(w => w.Text == "authorize") && !registered.HasAuthenticationScheme))
+            {
+                Report(analysis, registered, expansion.File, mcp.Word.Span,
+                    $"This mcp needs a signed-in user ('authorize'), but {server.Name.Text} adds no authentication scheme: " +
+                    "add one in 'configure', such as builder.Services.AddAuthentication(\"Bearer\").AddJwtBearer().");
+            }
+
             // A check's, hook's or worker's parameters all come from DI, records too; and what DI makes needs its own.
             var checks = HandlerLambdas(function.Body, call => IsPiperWebCall(call, "PiperHealth", "AddCheck"));
             var hooks = HandlerLambdas(function.Body, call => IsHostCall(call, "OnStarting") || IsHostCall(call, "OnStopping"));

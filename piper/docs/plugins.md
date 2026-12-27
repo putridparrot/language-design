@@ -1079,6 +1079,7 @@ server TrackerServer(settings: Settings, clock: Clock) {
     problems;                                       // errors as ProblemDetails
     openapi;                                        // /openapi/v1.json, with the openapi plugin
     endpoints Api, Admin;
+    mcp "/mcp" authorize { tools Api; }             // the endpoints as tools for AI agents (below)
     health "/healthz" ready "/ready" {
         check "database" async (db: TrackerDb) => await db.Database.CanConnectAsync();
     }
@@ -1254,6 +1255,52 @@ async fn Main() => Task = await TrackerServer(Load(), SystemClock()).RunAsync();
   SystemClock>`, `AddDbContext<Db>`). These are errors, or warnings where a registration could be out of sight: a
   method of the program's own given the services or the builder, or a registration taking a `Type`
   (`AddSingleton(typeof(Store))`), other than of open generics (`AddScoped(typeof(Repository<>), typeof(SqlRepository<>))`).
+
+#### Endpoints as tools for AI agents
+
+`mcp` in a `server` serves its endpoints as tools, by the [Model Context Protocol](https://modelcontextprotocol.io), so an
+agent (Claude, or any other that speaks it) can call them:
+
+```piper
+server App(settings: Settings) {
+    endpoints Api, Reports;
+    mcp "/mcp" authorize {
+        tools Api;                              // every endpoint in the group
+        tools Reports { Summary, ByProject };   // or only these
+    }
+}
+```
+
+A client is given the address, `https://…/mcp`, and whatever headers it signs in with. Nothing is served that a clause
+doesn't name. With `tools Api;`, an endpoint added to `Api` later is offered to agents too; name them to choose each one.
+
+- **A call is the request it stands for,** sent through the server's own pipeline without leaving the process. So
+  everything that holds for the endpoint holds for the tool: `authorize`, rate limits, route constraints, `requires` and
+  `idempotent`. It's made as the MCP request's caller: their headers are passed on, whichever they sign in by.
+- **Its name** is the endpoint's (`get Lot "/lots/{id:int}"`), or its call's in the `api` the group answers. One with
+  neither is an error, as a name made from the route would change when the route did.
+- **Its description** is the endpoint's `///` comment, or its `api` call's. It's what an agent chooses a tool by, so one
+  without is a warning.
+- **Its arguments** are what a caller sends, by the handler's parameters' names, with the body under its own:
+  `{ "projectId": 3, "issue": { "title": "Crash on save" } }`. An `idempotent` endpoint's tool also takes an
+  `idempotencyKey`, so an agent can try again without doing it twice. A header the client itself sends can't be changed
+  by an argument.
+- **Its answer** is the endpoint's JSON, with a schema. A list or a string is `{ "result": … }`, as clients of
+  earlier versions take only objects. An error (a 404, a refusal's ProblemDetails) is a tool error saying what was wrong.
+- **`authorize` and `ratelimit` after the address** are the address's own: with `authorize`, a client that isn't signed in
+  gets a 401, rather than tools that all refuse it. A server can have several, at different addresses, such as one
+  for admins.
+- **Pages, forms, files and live streams** can't be tools. An endpoint that is one, among those named, is an error; so are
+  two tools with one name.
+- **Browsers:** a page from another site is refused (403). On the machine it runs on, a page is let in only from an
+  address that's the machine's, such as `localhost`.
+- **The protocol** is Piper.Web's own code, with no package to add. It answers the current version (2026-07-28) and those
+  back to 2024-11-05, over HTTP, and keeps nothing between requests, so any instance can answer any of them.
+- **Not yet:** the schemas don't say what a `requires` does (it's checked, and the error says so); a client can't find out
+  for itself where to sign in (OAuth); and every tool is listed, whether or not the caller may use it.
+
+[apps/tracker](../apps/tracker/README.md) serves its API this way. (For an agent writing Piper, see
+[`piper mcp`](../README.md#ai-agents).)
 
 #### Testing a web app
 

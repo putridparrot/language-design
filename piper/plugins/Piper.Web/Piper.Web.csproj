@@ -23,6 +23,11 @@
     <None Include="Resources\htmx-sse.LICENSE.txt" />
   </ItemGroup>
 
+  <!-- The Model Context Protocol, shared with `piper mcp`, for a server's `mcp`. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\Piper.Mcp\McpProtocol.cs" Link="McpProtocol.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <!-- A program has its own Piper.Runtime; this must use that one, not a copy. -->

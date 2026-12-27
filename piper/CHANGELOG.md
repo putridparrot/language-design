@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A server's endpoints can be tools for AI agents, by the Model Context Protocol: `mcp "/mcp" authorize { tools Api; }` in a `server`, or
+  `tools Api { Issue, AddIssue };` for some of them. Each call is the request it stands for, so the endpoint's own policies, checks and
+  idempotency apply. Names and descriptions come from the endpoints, or the `api` they answer. It's in the web plugin, and needs no package.
 - Feature flags change without a restart: the local provider reads its section again when appsettings.json changes. A change it can't read
   is logged, and the flags stay as they were.
 - Feature flags can come from a flag service: the new `openfeature` plugin gives `IFeatureFlags` any OpenFeature provider (flagd, LaunchDarkly

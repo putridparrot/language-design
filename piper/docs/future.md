@@ -2915,4 +2915,104 @@ finds, and what was done.
     them), the endpoints' policies applying to each call (`authorize`, rate limits, `idempotent`). Descriptions come from
     the endpoints' `///` comments. As OpenAPI made an API describable to code, this makes it callable by agents with no
     hand-written tool definitions to drift from it.
-  - **To decide:** whether the server-side `mcp` is in the web plugin or a plugin of its own.
+
+    **Status:** ~~the clause~~ done (see [plugins](plugins.md#endpoints-as-tools-for-ai-agents)), in the web plugin; the
+    [design](#an-mcp-clause-in-a-server-a-design) says what's still to come.
+
+### An `mcp` clause in a server: a design
+
+**Status:** ~~built~~ done (see [plugins](plugins.md#endpoints-as-tools-for-ai-agents)), all but what it doesn't cover, below.
+
+**The problem.** A team that wants AI agents to use its service writes an MCP server beside it: a tool per endpoint, each
+with a description and a JSON schema written by hand, and code that calls the service. That repeats what the endpoints
+already say, drifts from them, and is a second way in, where a policy can be forgotten.
+
+**The clause:**
+
+```piper
+server App(settings: Settings) {
+    endpoints Api, Reports;
+    mcp "/mcp" authorize {
+        tools Api;                              // every endpoint in the group
+        tools Reports { Summary, ByProject };   // or only these
+    }
+}
+```
+
+- **`tools Group;`** serves every endpoint in the group, and **`tools Group { A, B };`** only those named. The group must
+  be one the server maps, with `endpoints`. Nothing is served unless a clause names it.
+- **Policies on the clause** (`authorize`, `ratelimit`, as on a group) apply to the MCP address itself, so a client that
+  isn't signed in gets a 401 it can act on, rather than a list of tools that all refuse it.
+
+**A tool call is a request.** Each call becomes the HTTP request it stands for, sent through the server's own pipeline in
+the same process. Whatever holds for the endpoint therefore holds for the tool, with no second copy of the rules:
+`authorize`, rate limits, route constraints, `requires`, `idempotent`, and errors as ProblemDetails. A trial in plain
+ASP.NET Core gave the right answer for signing in, roles, a per-user limit, a route constraint, a bad body and an
+exception.
+
+- **The caller's headers are passed on,** as a service may sign its users in by any of them (the tracker reads `X-User`).
+  Left out are those about the MCP request itself: its body's length and type, `Accept` and `Accept-Encoding`, `Origin`,
+  `Mcp-*`, `Idempotency-Key`, and forwarding headers, whose result (the scheme, host and caller's address) is passed on
+  instead.
+- **The MCP request's own context is put back after each call.** Without that, `IHttpContextAccessor` is empty
+  afterwards.
+
+**What an agent sees,** for the tracker's `AddIssue(projectId: ProjectId, issue: NewIssue)`:
+
+- **Its name:** the endpoint's (`get Lot "/lots/{id:int}"`), or that of the `api` call it answers, as here. An endpoint
+  with neither is an error, saying to name it: a name made from the route would change when the route did.
+- **Its description:** the `///` comment on the endpoint, or on the `api` call. None is a warning, as it's what an agent
+  chooses by.
+- **Its arguments:** what the caller sends, by parameter name, with the body under its own: `{ "projectId": 3, "issue":
+  { "title": … } }`. Services, the signed-in user and cancellation aren't arguments. Route, query and header values
+  can't then clash with the body's fields. An `idempotent` endpoint also takes an optional `idempotencyKey`.
+- **Its schemas:** made once, at the first request. .NET's `JsonSchemaExporter` describes the simple values, and Piper.Web
+  what's made of them: an `Option` is its value or null and isn't required (.NET's writer says only "anything"), a
+  newtype is its value, and an enum is its variants. A time isn't said to have a time zone where it may not, as a client
+  that checks answers would refuse it.
+- **Its answer:** a success is `structuredContent`, matching the tool's `outputSchema`, and the same as text for older
+  clients. An answer that isn't an object, such as a list, is `{ "result": … }`, as earlier versions of the protocol
+  allow only objects. A 4xx or 5xx is a tool error holding the ProblemDetails, so the agent can read what was wrong and
+  try again.
+- **Hints:** a `get` is read-only, a `delete` destructive, and a `put` or `delete` can be repeated.
+
+**The protocol.** Our own code, as `piper mcp`'s is, sharing its message handling as source. MCP's current version
+(2026-07-28) keeps no session, so every request is one POST answered with JSON, and any instance can answer it. The
+earlier versions `piper mcp` speaks are answered too, also without a session. The headers that repeat the message
+(`Mcp-Method`, `Mcp-Name`) must match it, and a browser's `Origin` from another site is refused, as the protocol asks.
+
+**Errors as it builds:**
+
+- a group the server doesn't map, or an endpoint the group doesn't have;
+- an endpoint with no name;
+- two tools with one name;
+- a page, a form or a live stream among those named, which can't be a tool. With `tools Group;` too, so that leaving one
+  out is written down, not silent.
+
+**What it doesn't cover:**
+
+- **`requires` in the schema.** They're checked on every call, and the error says what was broken, but the schema doesn't
+  state them until the compiler writes them out in a form that can be read at run time.
+- **OAuth discovery** (a protected resource's metadata), by which a client finds where to sign in. Until then, a client
+  is given its token or key in its own settings.
+- **Listing only what the caller may use.** Every tool is listed, and a call that isn't allowed is refused.
+- **Tool names in the recorded API shape,** so that renaming one is reported as a breaking change.
+- **Progress and streamed answers, resources and prompts.**
+
+**In order:**
+
+1. ~~The clause, its checks, and tools for endpoints with route and query values and JSON bodies, tested through a real
+   server over HTTP.~~
+2. ~~Schemas for Piper's types, answers and hints.~~
+3. ~~`idempotencyKey`, policies on the clause, and the earlier protocol versions.~~
+4. ~~The tracker serving its API to agents, tried with the official TypeScript clients (1.32 and 2.4); the reference,
+   `piper doc`'s endpoints page and the website.~~
+5. Later, each on its own: `requires` in schemas, OAuth discovery, and the rest above.
+
+**Decided:**
+
+- **In the web plugin,** not one of its own as OpenAPI is: OpenAPI's is separate because it brings a package. This brings
+  none, and it's off until a server names it.
+- **An endpoint must have a name,** rather than being given one from its verb and route.
+- **The body is under its parameter's name,** so its fields can't clash with the route's values.
+- **A whole group can be served.** An endpoint added to it later is offered to agents too, which the reference says.
