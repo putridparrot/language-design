@@ -31,6 +31,8 @@
   compiler may write; and an attribute for classes alone on a `newtype`, which is a C# struct.
 - Fixed: a default value for a parameter or field of a type .NET can't keep one of, such as `o: object = "hi"`, was an internal compiler
   error. It's explained, with what to write: `o: object? = null`, and `o ?? "hi"`.
+- Fixed: any other attribute that C# doesn't allow where it is, such as `[ModuleInitializer]` on a function with parameters, was an internal
+  compiler error. What C# says of it is reported at the attribute, when the program is built or run.
 
 ## 0.3.0
 

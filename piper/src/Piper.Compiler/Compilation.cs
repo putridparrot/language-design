@@ -10,7 +10,11 @@ using Piper.Text;
 namespace Piper;
 
 /// <summary>A generated C# file; <see cref="Name"/> is the Piper file's name with a .cs extension.</summary>
-public sealed record GeneratedFile(string Name, string Text);
+public sealed record GeneratedFile(string Name, string Text)
+{
+    /// <summary>The program's attributes in it, in order, so what C# says of one can be reported where it's written.</summary>
+    public ImmutableArray<GeneratedAttribute> Attributes { get; init; } = [];
+}
 
 public sealed record CompilationResult(ImmutableArray<SourceText> Sources, ImmutableArray<Diagnostic> Diagnostics, ImmutableArray<GeneratedFile> Files)
 {

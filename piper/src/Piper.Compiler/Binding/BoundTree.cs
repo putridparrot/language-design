@@ -1108,7 +1108,11 @@ public sealed record BoundAttribute(
     TypeSymbol Type,
     ImmutableArray<BoundExpression> Arguments,
     ImmutableArray<(string Name, BoundExpression Value)> NamedArguments,
-    string? Target = null);
+    string? Target = null)
+{
+    /// <summary>Where it's written; null for one that Piper or a plugin adds.</summary>
+    public (SourceText Source, TextSpan Span)? Written { get; init; }
+}
 
 /// <summary>
 /// A `requires` condition: <see cref="Condition"/> bound in the function's (or record's) scope, its source

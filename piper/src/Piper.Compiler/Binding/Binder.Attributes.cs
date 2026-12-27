@@ -352,7 +352,7 @@ public sealed partial class Binder
                 _diagnostics.ReportAttributeArgument(assignment.Value.Span, "Attribute arguments must be constants: literals, .NET enum members or constant fields.");
             named.Add((name.Text, value));
         }
-        return new BoundAttribute(type, resolved.Arguments, named.ToImmutable());
+        return new BoundAttribute(type, resolved.Arguments, named.ToImmutable()) { Written = syntax.Name.Parts[^1].IsGenerated ? null : (_file.Source, syntax.Name.Span) };
     }
 
     /// <summary>

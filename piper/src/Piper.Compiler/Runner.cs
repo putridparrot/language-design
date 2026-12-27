@@ -155,7 +155,8 @@ public static class Runner
     {
         // Parse doc comments, so `///` comments go into the XML documentation file (without warnings for missing ones).
         var options = new CSharpParseOptions(LanguageVersion.Latest, DocumentationMode.Parse);
-        var trees = files.Select(f => CSharpSyntaxTree.ParseText(f.Text, options, path: f.Name, encoding: System.Text.Encoding.UTF8)).ToList();
+        var generated = files.ToList();
+        var trees = generated.Select(f => CSharpSyntaxTree.ParseText(f.Text, options, path: f.Name, encoding: System.Text.Encoding.UTF8)).ToList();
         var compilation = CSharpCompilation.Create(
             assemblyName,
             trees,
@@ -169,10 +170,8 @@ public static class Runner
         using var pdb = new MemoryStream();
         using var documentation = new MemoryStream();
         var result = compilation.Emit(stream, pdb, documentation, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb));
-        var errors = result.Diagnostics
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .Select(FormatInternalError)
-            .ToImmutableArray();
+        var failed = result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+        ImmutableArray<string> errors = failed.Count == 0 ? [] : [.. new AttributeErrors(generated.Zip(trees)).Report(failed, FormatInternalError)];
 
         return result.Success
             ? new CSharpBuildResult(stream.ToArray(), pdb.ToArray(), errors) { Documentation = documentation.ToArray() }
