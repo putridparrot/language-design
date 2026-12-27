@@ -1,12 +1,12 @@
 # Changelog
 
-## 0.6.0
+## Unreleased
 
 - The schemas of an OpenAPI document, and of the tools an `mcp` clause serves, say what a type's `requires` does: `code.Length >= 2 &&
   code.Length <= 10` is `minLength: 2, maxLength: 10`. What a schema has no way to say is in the description, as its `else` message or as
   written, so a condition may now be read by whoever can read the document.
 
-## Unreleased
+## 0.6.0
 
 - A server's endpoints can be tools for AI agents, by the Model Context Protocol: `mcp "/mcp" authorize { tools Api; }` in a `server`, or
   `tools Api { Issue, AddIssue };` for some of them. Each call is the request it stands for, so the endpoint's own policies, checks and
