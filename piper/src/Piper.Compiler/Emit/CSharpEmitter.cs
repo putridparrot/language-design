@@ -448,7 +448,7 @@ public sealed partial class CSharpEmitter
             if (methods.Count > 0 || !record.Invariants.IsEmpty || value is not null)
                 _writer.WriteLine();
             _writer.WriteLine("[global::System.Text.Json.Serialization.JsonConstructor]");
-            _writer.WriteLine($"{(record.IsStruct ? "public" : "private")} {Escape(record.Name)}() : this({JsonDefaults(record)})");
+            _writer.WriteLine($"{(record.IsStruct ? "public" : "private")} {Escape(record.Name)}() : this({JsonDefaults(record.Fields)})");
             _writer.OpenBrace();
             _writer.CloseBrace();
         }
@@ -594,12 +594,8 @@ public sealed partial class CSharpEmitter
         const string json = "global::System.Text.Json";
         var type = $"{Escape(record.Name)}{TypeParameterList(record.TypeParameters)}";
         var fields = record.Fields.Select(f => Escape(f.Name)).ToList();
-        var shapeFields = string.Join(", ", WithDefaults(record.Fields.Select(f => $"{InlineAttributes(f)}{TypeName(f.Type)} {Escape(f.Name)}"), record.Fields.Select(f => f.Default)));
-
-        // One made without parameters has the defaults that .NET can't keep.
-        var shapeConstructor = record.Fields.Any(f => f.Default?.Some is not null)
-            ? $" {{ [{json}.Serialization.JsonConstructor] private PiperJsonShape() : this({JsonDefaults(record)}) {{ }} }}" : ";";
-        _writer.WriteLine($"private sealed record PiperJsonShape({shapeFields}){shapeConstructor}");
+        var shapeConstructor = GivesDefaults(record.Fields) ? $" {{ {JsonConstructor("PiperJsonShape", record.Fields)} }}" : ";";
+        _writer.WriteLine($"private sealed record PiperJsonShape({Fields(record.Fields)}){shapeConstructor}");
         _writer.WriteLine();
         _writer.WriteLine($"public sealed class {JsonConverterName} : {json}.Serialization.JsonConverter<{type}>");
         _writer.OpenBrace();
@@ -1016,11 +1012,20 @@ public sealed partial class CSharpEmitter
             if (!variant.Invariants.IsEmpty)
             {
                 // Checked as a record's are, by its first property's initializer, which also its JSON is made through.
-                var parameters = string.Join(", ", variant.Fields.Select(f =>
-                    $"{string.Concat(f.Attributes.Where(a => a.Target != "property").Select(a => $"[{Attribute(a)}] "))}{TypeName(f.Type, variantNames)} {Escape(f.Name)}{DefaultValue(f.Default)}"));
+                var parameters = string.Join(", ", WithDefaults(variant.Fields.Select(f =>
+                    $"{string.Concat(f.Attributes.Where(a => a.Target != "property").Select(a => $"[{Attribute(a)}] "))}{TypeName(f.Type, variantNames)} {Escape(f.Name)}"), variant.Fields.Select(f => f.Default)));
                 _writer.WriteLine($"public sealed record {Escape(variant.Name)}({parameters}) : {selfType}");
                 _writer.OpenBrace();
                 EmitInvariantProperties(variant.Fields, variant.InvariantFields, variant.Invariants, variantNames);
+                // Its defaults alone may break its invariants, so JSON makes a copy without any, and the variant from that.
+                if (GivesDefaults(variant.Fields))
+                {
+                    _writer.WriteLine($"private sealed record PiperJsonShape({Fields(variant.Fields, variantNames)}) : global::Piper.Runtime.IPiperJsonShape");
+                    _writer.OpenBrace();
+                    _writer.WriteLine(JsonConstructor("PiperJsonShape", variant.Fields));
+                    _writer.WriteLine($"object global::Piper.Runtime.IPiperJsonShape.Make() => new {Escape(variant.Name)}({string.Join(", ", variant.Fields.Select(f => Escape(f.Name)))});");
+                    _writer.CloseBrace();
+                }
                 _writer.CloseBrace();
                 continue;
             }
@@ -1029,6 +1034,7 @@ public sealed partial class CSharpEmitter
             // not as an empty record (`Food { }`), unless the enum has its own ToString.
             _writer.WriteLine(variant.Fields.IsEmpty && !@enum.Methods.Any(m => m.Name == "ToString")
                 ? $"{header} {{ public override string ToString() => {Literal(variant.Text ?? variant.Name)}; }}"
+                : GivesDefaults(variant.Fields) ? $"{header} {{ {JsonConstructor(Escape(variant.Name), variant.Fields)} }}"
                 : $"{header};");
         }
         EmitExtendConstants(@enum);
@@ -1314,7 +1320,7 @@ public sealed partial class CSharpEmitter
     }
 
     private string Fields(IEnumerable<FieldSymbol> fields, ISet<string>? shadowedNames = null) =>
-        string.Join(", ", fields.Select(f => $"{InlineAttributes(f)}{TypeName(f.Type, shadowedNames)} {Escape(f.Name)}{DefaultValue(f.Default)}"));
+        string.Join(", ", WithDefaults(fields.Select(f => $"{InlineAttributes(f)}{TypeName(f.Type, shadowedNames)} {Escape(f.Name)}"), fields.Select(f => f.Default)));
 
     /// <summary>A record's fields as its primary constructor's parameters; when its properties are redeclared (for invariants) their attributes go there.</summary>
     private string RecordFields(RecordSymbol record) =>
@@ -2351,11 +2357,18 @@ public sealed partial class CSharpEmitter
         }
     }
 
-    /// <summary>A record's fields' defaults, to make one with before JSON sets what's sent.</summary>
-    private string JsonDefaults(RecordSymbol record) =>
+    /// <summary>Whether some of a record's or variant's defaults are ones .NET can't keep (see <see cref="ParameterDefault.NotInDotNet"/>).</summary>
+    private static bool GivesDefaults(ImmutableArray<FieldSymbol> fields) => fields.Any(f => f.Default?.Some is not null);
+
+    /// <summary>The constructor JSON makes a record or variant with, without parameters, so that it has the defaults .NET can't keep.</summary>
+    private string JsonConstructor(string name, ImmutableArray<FieldSymbol> fields) =>
+        $"[global::System.Text.Json.Serialization.JsonConstructor] private {name}() : this({JsonDefaults(fields)}) {{ }}";
+
+    /// <summary>A record's or variant's fields' defaults, to make one with before JSON sets what's sent.</summary>
+    private string JsonDefaults(ImmutableArray<FieldSymbol> fields) =>
         // A single `default` could be the record it copies.
-        record.Fields is [{ Default: { } only }] ? TypedDefault(only, record.Fields[0].Type)
-        : string.Join(", ", record.Fields.Select(f => f.Default is null ? "default!" : DefaultExpression(f.Default)));
+        fields is [{ Default: { } only }] ? TypedDefault(only, fields[0].Type)
+        : string.Join(", ", fields.Select(f => f.Default is null ? "default!" : DefaultExpression(f.Default)));
 
     /// <summary>A default as an argument, with None's type, where `default` alone could be another constructor's.</summary>
     private string TypedDefault(ParameterDefault @default, TypeSymbol type) => DefaultExpression(@default) is var text && text == "default" ? $"default({TypeName(type)})" : text;

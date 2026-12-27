@@ -2,6 +2,7 @@ using System.Reflection;
 using Piper.Binding;
 using Piper.Plugins;
 using Piper.Plugins.Shared;
+using Piper.Text;
 using static Piper.Plugins.Shared.ServiceChecks;
 
 namespace Piper.Plugins.Services;
@@ -45,19 +46,43 @@ internal static class ProviderChecks
             else if (node is BoundUsingStatement { Variable: { } used } statement)
                 values[used] = statement.Resource;
         }
-        // What the function registers is read together, so with several providers a `many` may be another's.
-        bool isOnlyOne = builds.Count == 1;
-        // A collection the function is given may have more in it already.
-        builds.RemoveAll(b => !IsMadeHere(b.Arguments.FirstOrDefault() ?? b.Receiver, values));
-        if (builds.Count == 0)
-            return;
+        // Each collection made here has a provider's services: what's registered in one isn't in another. One the function is given
+        // may have more in it already, so its provider isn't checked.
+        var collections = builds.GroupBy(b => MadeHere(CollectionOf(b), values), ReferenceEqualityComparer.Instance).ToList();
+        foreach (var group in collections)
+        {
+            if (group.Key is BoundExpression collection)
+                Check(analysis, function, file, nodes, values, collection, [.. group], isOnlyCollection: collections.Count == 1, isTest);
+        }
+    }
 
-        var registered = RegisteredBy(analysis.Program, function);
+    /// <summary>Checks the providers built from one collection.</summary>
+    private static void Check(PluginAnalysis analysis, BoundFunction function, SourceText file, List<BoundNode> nodes, Dictionary<VariableSymbol, BoundExpression> values,
+        BoundExpression collection, List<BoundClrInvocationExpression> builds, bool isOnlyCollection, bool isTest)
+    {
+        // A call given a collection that can't be followed to where it's made could be for any.
+        bool mayBeAnothers = false;
+        bool Includes(BoundNode node)
+        {
+            var given = CollectionsGiven(node).ToList();
+            if (given.Count == 0)
+                return node is not BoundCallExpression;
+            var made = given.Select(g => MadeHere(g, values)).ToList();
+            if (made.Any(m => ReferenceEquals(m, collection)))
+                return true;
+            if (!made.Contains(null))
+                return false;
+            mayBeAnothers = true;
+            return true;
+        }
+        var registered = RegisteredBy(analysis.Program, function, Includes);
+        // With several providers of one collection, what's registered with `many` may be after the one asked.
+        bool isKnown = builds.Count == 1 && (isOnlyCollection || !mayBeAnothers);
         var reported = new HashSet<Made>();
         bool IsOneOfMany(Service service)
         {
             Need(registered, [service]);
-            return isOnlyOne && registered.Many.Contains(service);
+            return isKnown && registered.Many.Contains(service);
         }
         foreach (var asked in nodes.OfType<BoundClrInvocationExpression>().Where(IsAsk))
         {
@@ -89,6 +114,8 @@ internal static class ProviderChecks
         // Only the class that takes what's missing, not each that needs it in turn.
         foreach (var (made, missing) in Lacking(registered).Where(l => !reported.Contains(l.Made)))
             analysis.ReportWarning(file, at, $"{made.Service.Text} can't be made by this provider, and throws if it's asked for: {made.Text} → {missing.Text}, which nothing registers.{Keys(missing, registered)}");
+        foreach (var (made, message) in NeverMade(analysis, registered))
+            analysis.ReportWarning(file, at, $"{made.Service.Text} can't be made by this provider, and throws if it's asked for: {message}");
     }
 
     private static string Keys(Service missing, Registrations registered) => OtherKeys(missing, registered) is { } keys ? " " + keys : "";
@@ -100,16 +127,33 @@ internal static class ProviderChecks
         call.Member is { Name: "GetRequiredService" or "GetServices", DeclaringType.Name: "ServiceProviderServiceExtensions" }
             or { Name: "GetRequiredKeyedService" or "GetKeyedServices", DeclaringType.Name: "ServiceProviderKeyedServiceExtensions" } && call.TypeArguments.Length == 1;
 
-    /// <summary>Whether a service collection starts as a new one: <c>AppServices(ServiceCollection())</c>, or a variable holding it.</summary>
-    private static bool IsMadeHere(BoundExpression? collection, Dictionary<VariableSymbol, BoundExpression> values) => collection switch
+    private static BoundExpression? CollectionOf(BoundClrInvocationExpression call) => call.Receiver ?? call.Arguments.FirstOrDefault(a => IsCollection(a.Type));
+
+    /// <summary>
+    /// Where a service collection is made, if that's here as a new one: the <c>ServiceCollection()</c> of
+    /// <c>AppServices(ServiceCollection())</c>, or of a variable holding it.
+    /// </summary>
+    private static BoundExpression? MadeHere(BoundExpression? collection, Dictionary<VariableSymbol, BoundExpression> values) => collection switch
     {
-        BoundConversionExpression conversion => IsMadeHere(conversion.Expression, values),
-        BoundVariableExpression { Variable: var variable } => values.TryGetValue(variable, out var value) && IsMadeHere(value, values),
-        BoundCallExpression call => call.Arguments.Where(a => IsCollection(a.Type)).ToList() is [var given] && IsMadeHere(given, values),
-        BoundClrInvocationExpression { Member: ConstructorInfo { DeclaringType.Name: "ServiceCollection" } made } => made.GetParameters().Length == 0,
-        BoundClrInvocationExpression call => IsMadeHere(call.Receiver ?? call.Arguments.FirstOrDefault(a => IsCollection(a.Type)), values),
-        _ => false,
+        BoundConversionExpression conversion => MadeHere(conversion.Expression, values),
+        BoundVariableExpression { Variable: var variable } => values.TryGetValue(variable, out var value) ? MadeHere(value, values) : null,
+        BoundCallExpression call => call.Arguments.Where(a => IsCollection(a.Type)).ToList() is [var given] ? MadeHere(given, values) : null,
+        BoundClrInvocationExpression { Member: ConstructorInfo { DeclaringType.Name: "ServiceCollection" } made } => made.GetParameters().Length == 0 ? collection : null,
+        BoundClrInvocationExpression call => MadeHere(CollectionOf(call), values),
+        _ => null,
     };
+
+    /// <summary>The service collections a call is given, or called on.</summary>
+    private static IEnumerable<BoundExpression> CollectionsGiven(BoundNode node) => (node switch
+    {
+        BoundCallExpression call => call.Arguments,
+        BoundMethodCallExpression call => call.Arguments,
+        BoundObjectCreationExpression creation => creation.Arguments,
+        BoundDelegateInvocationExpression invoked => invoked.Arguments,
+        BoundClrInvocationExpression { Receiver: { } receiver } call => call.Arguments.Add(receiver),
+        BoundClrInvocationExpression call => call.Arguments,
+        _ => [],
+    }).Where(a => IsCollection(a.Type));
 
     private static bool IsCollection(TypeSymbol type) => type is ClrTypeSymbol { Type.Name: "IServiceCollection" or "ServiceCollection" };
 

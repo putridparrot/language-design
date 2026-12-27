@@ -18,7 +18,13 @@
 - **Breaking:** a registration of open generics written by hand, `AddScoped(services, typeof(Repository<>), typeof(SqlRepository<>))`, is read
   by the checks like any other. It isn't one that could be hiding something, so what else is missing beside it is an error, not a warning.
 - An optional parameter or record field can have a default other than `null`, `retries: int? = 5`. Leaving it out gives 5, in JSON, forms and
-  dependency injection too; `null` gives none.
+  dependency injection too; `null` gives none. So can an enum variant's field, `Wait(days: int? = 7)`.
+- **Breaking:** a service whose class takes an optional with no default, `class Shop(label: string?)`, is an error where it's registered:
+  dependency injection never has a `string?` to give, so it always threw. Give it a default, `label: string? = null`.
+- Where a function builds several providers, each is checked with only what's registered in its own collection. What one lacked was
+  hidden by another's having it, and a service registered with `many` could be asked for as if it were the only one.
+- Fixed: the OpenAPI document said a field with a default was required, in a record with invariants or an enum's variant. It isn't, and
+  its default is shown.
 - Fixed: arguments given by name to a base class, `class Sub(): Shop(z: 4, name: "sub")`, went to its parameters in the order written.
 - Fixed: a record whose only field is an optional that defaults to `null` was an internal compiler error.
 - A lambda's parameters can have attributes, and so an endpoint's, a worker's or another handler's: `([FromHeader] page: int) => …`.

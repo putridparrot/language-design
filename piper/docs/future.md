@@ -5,17 +5,11 @@ change listed in the CHANGELOG; additions are still preferred.
 
 ## Next
 
-Where work paused on 26 December 2026, and what to pick up first.
+What to pick up first.
 
-1. **Finish what's open:** merge [#52](https://github.com/putridparrot/language-design/pull/52) (C#'s attribute errors), then the PR for
-   `retries: int? = 5`, from the `optional-defaults` branch, which is on top of it.
-2. **Release 0.4.0:** several implementations, keys and open generics in `services` are in the changelog's Unreleased section, with
+1. **Release 0.4.0:** several implementations, keys and open generics in `services` are in the changelog's Unreleased section, with
    its breaking changes, and nothing has been released since 0.3.0.
-3. **Small gaps found on the way:**
-   - an enum variant's optional field can only default to `null`, as its JSON is made through the constructor C# sees;
-   - a function that builds several providers isn't told that a service is registered with `many`, as what they register is read together;
-   - a service whose class takes an optional with no default always fails to be made, and isn't reported.
-4. **Then, from the lists below:** reloading configuration when appsettings.json changes, which is what's left of
+2. **Then, from the lists below:** reloading configuration when appsettings.json changes, which is what's left of
    [Services](#services), or per-user rate limits, from [Web](#web-in-order).
 
 ## Builds

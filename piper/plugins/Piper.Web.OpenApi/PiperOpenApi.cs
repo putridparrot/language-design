@@ -161,7 +161,7 @@ public sealed class PiperSchemaTransformer : IOpenApiSchemaTransformer
         if (new PiperEnumJsonConverterFactory().CanConvert(type))
         {
             // Only fieldless variants: one of their names, as a C# enum written as a string is.
-            if (Variants(type).All(v => !Fields(v, options).Any()))
+            if (Variants(type).All(v => !Parameters(v, options).Any()))
             {
                 Clear(schema);
                 schema.Type = JsonSchemaType.String;
@@ -171,7 +171,7 @@ public sealed class PiperSchemaTransformer : IOpenApiSchemaTransformer
             var variants = new List<IOpenApiSchema>();
             foreach (var variant in Variants(type))
             {
-                var fields = Fields(variant, options).ToList();
+                var fields = Parameters(variant, options).ToList();
                 if (fields.Count == 0)
                 {
                     variants.Add(new OpenApiSchema { Type = JsonSchemaType.String, Enum = [JsonValue.Create(variant.Name)] });
@@ -186,7 +186,7 @@ public sealed class PiperSchemaTransformer : IOpenApiSchemaTransformer
                     },
                     Required = new HashSet<string> { PiperEnumJsonConverterFactory.Kind },
                 };
-                await AddFields(shape, fields, SchemaOf);
+                await AddFields(shape, fields, SchemaOf, options);
                 variants.Add(shape);
             }
             Clear(schema);
@@ -200,17 +200,24 @@ public sealed class PiperSchemaTransformer : IOpenApiSchemaTransformer
             schema.Type = JsonSchemaType.Object;
             schema.Properties = new Dictionary<string, IOpenApiSchema>();
             schema.Required = new HashSet<string>();
-            await AddFields(schema, Fields(type, options), SchemaOf);
+            await AddFields(schema, Parameters(type, options), SchemaOf, options);
         }
     }
 
-    private static async Task AddFields(OpenApiSchema shape, IEnumerable<(string Name, Type Type)> fields, Func<Type, Task<OpenApiSchema>> schemaOf)
+    private static async Task AddFields(OpenApiSchema shape, IEnumerable<(string Name, ParameterInfo Parameter)> fields, Func<Type, Task<OpenApiSchema>> schemaOf, JsonSerializerOptions options)
     {
-        foreach (var (name, type) in fields)
+        foreach (var (name, parameter) in fields)
         {
-            shape.Properties![name] = await schemaOf(type);
-            if (!IsOption(type))
-                shape.Required!.Add(name);
+            var type = parameter.ParameterType;
+            var schema = await schemaOf(type);
+            shape.Properties![name] = schema;
+            if (!PiperDefaultAttribute.TryGet(parameter, out var value))
+            {
+                if (!IsOption(type))
+                    shape.Required!.Add(name);
+            }
+            else if (value is not null && !IsComponent(schema) && JsonSerializer.SerializeToNode(value, type, options) is { } shown)
+                schema.Default = shown;
         }
     }
 
@@ -226,10 +233,6 @@ public sealed class PiperSchemaTransformer : IOpenApiSchemaTransformer
     /// A record's (or variant's) fields as JSON names them: its primary constructor's parameters, which are its
     /// properties, named by <c>[JsonPropertyName]</c> or else the options' naming policy.
     /// </summary>
-    private static IEnumerable<(string Name, Type Type)> Fields(Type record, JsonSerializerOptions options) =>
-        Parameters(record, options).Select(p => (p.Name, p.Parameter.ParameterType));
-
-    /// <summary>A record's primary constructor's parameters, with the names JSON gives their properties.</summary>
     private static IEnumerable<(string Name, ParameterInfo Parameter)> Parameters(Type record, JsonSerializerOptions options)
     {
         var constructor = record.GetConstructors().OrderByDescending(c => c.GetParameters().Length).FirstOrDefault();

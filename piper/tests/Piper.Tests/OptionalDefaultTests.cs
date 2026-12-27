@@ -86,6 +86,31 @@ public class OptionalDefaultTests
             """"));
     }
 
+    /// <summary>A variant's too: one with invariants is checked with what's sent, not with its defaults.</summary>
+    [Fact]
+    public void An_enum_variants_field_has_one()
+    {
+        Assert.Equal(["Wait { a = 1, days = Some(7), rate = Some(1.5) }", "Wait { a = 2, days = None, rate = Some(1.5) }", "Only { n = Some(3) }", "Pick { x = 4, size = Some(5) }",
+            """{"kind":"Wait","a":1,"days":7,"rate":1.5}""",
+            "Wait { a = 1, days = Some(7), rate = Some(1.5) }", "Wait { a = 6, days = None, rate = Some(1.5) }", "Only { n = Some(3) }",
+            "Range { low = 1, high = Some(9) }", "Range { low = 1, high = None }", "Range { low = 1, high = Some(2) }", "bad", "bad",
+            "Low { x = 3, y = Some(4) }"], Run(""""
+            enum E { Wait(a: int = 1, days: int? = 7, rate: decimal? = 1.5m), Only(n: int? = 3), None2, Range(low: int, high: int? = 9) requires low > 0 requires (high ?? 100) > low }
+            enum G<T> { Pick(x: T, size: int? = 5), Low(x: T, y: int? = 4) requires (y ?? 0) > 0 }
+            fn Read(text: string) {
+                try { PrintLine(JsonSerializer.Deserialize<E>(text) ?? E.None2); } catch (e: JsonException) { PrintLine("bad"); }
+            }
+            fn Main() {
+                PrintLine(E.Wait()); PrintLine(E.Wait(days: null, a: 2)); PrintLine(E.Only()); PrintLine(G.Pick(4));
+                PrintLine(JsonSerializer.Serialize<E>(E.Wait()));
+                Read("""{"kind":"Wait"}"""); Read("""{"kind":"Wait","a":6,"days":null}"""); Read("""{"kind":"Only"}""");
+                Read("""{"kind":"Range","low":1}"""); Read("""{"kind":"Range","low":1,"high":null}"""); Read("""{"kind":"Range","low":1,"high":2}""");
+                Read("""{"kind":"Range","low":10}"""); Read("""{"kind":"Range"}""");
+                PrintLine(JsonSerializer.Deserialize<G<int>>("""{"kind":"Low","x":3}""") ?? G.Pick(0));
+            }
+            """"));
+    }
+
     /// <summary>C# has to give it, rather than have a null it wasn't told of; a class has a constructor without it.</summary>
     [Fact]
     public void CSharp_isnt_given_null_for_it()
@@ -99,7 +124,6 @@ public class OptionalDefaultTests
     }
 
     [Theory]
-    [InlineData("enum E { A(n: int? = 5) }", "PIP0345", "An enum variant's optional field can only have 'null' as its default.")]
     [InlineData("fn F(o: object? = \"x\") { }", "PIP0345", "Write 'o: object? = null'")]
     [InlineData("fn F(o: int? = \"x\") { }", "PIP0202", "")]
     [InlineData("fn G() => int = 1; fn F(o: int? = G()) { }", "PIP0345", "must be a constant")]
