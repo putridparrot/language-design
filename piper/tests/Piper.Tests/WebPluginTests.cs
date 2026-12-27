@@ -2541,6 +2541,123 @@ public class WebPluginTests
         Assert.Equal(5, run.Results.Length);
     }
 
+    /// <summary>
+    /// A key is its user's: someone else sending the same one, for the same request, isn't answered with their response. Who that is
+    /// is told by an id and who gave it, not only a name, which another may have; and by all that's claimed, for someone with neither.
+    /// </summary>
+    [Fact]
+    public void An_idempotency_key_is_one_users()
+    {
+        var result = Compile(""""
+            using System;
+            using System.Linq;
+            using System.Net.Http;
+            using System.Security.Claims;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.AspNetCore.Hosting;
+            using Microsoft.AspNetCore.Http;
+            using Microsoft.Extensions.Logging;
+            using Piper.Web;
+
+            class Counter {
+                let gate = Lock();
+                mut count = 0;
+                fn Next() => int { lock gate { count += 1; return count; } }
+            }
+
+            async fn Main() {
+                let builder = WebApplication.CreateBuilder();
+                builder.Logging.ClearProviders();
+                let urls: string[] = ["http://127.0.0.1:0"];
+                builder.WebHost.UseUrls(urls);
+                let app = builder.Build();
+                // Who each request says it's from: an identity for each part, "?" for one that isn't signed in.
+                app.Use(async (context: HttpContext, next: RequestDelegate) => {
+                    let principal = ClaimsPrincipal();
+                    for part in context.Request.Headers["Test-User"].ToString().Split('|', StringSplitOptions.RemoveEmptyEntries) {
+                        let identity = if part.StartsWith("?") { ClaimsIdentity() } else { ClaimsIdentity("Test") };
+                        for claim in part.TrimStart('?').Split(',', StringSplitOptions.RemoveEmptyEntries) {
+                            let parts = claim.Split('=');
+                            let value = parts[1].Split('@');
+                            let kind = match parts[0] { "id" => ClaimTypes.NameIdentifier, "name" => ClaimTypes.Name, _ => parts[0] };
+                            identity.AddClaim(if value.Length > 1 { Claim(kind, value[0], ClaimValueTypes.String, value[1]) } else { Claim(kind, value[0]) });
+                        }
+                        principal.AddIdentity(identity);
+                    }
+                    context.User = principal;
+                    await next(context);
+                });
+                PiperIdempotency.Use(app);
+                let counter = Counter();
+                PiperIdempotency.Idempotent(app.MapPost("/", () => counter.Next()));
+                await app.StartAsync();
+                let at = app.Urls.First();
+                using let client = HttpClient();
+                async fn Show(user: string) => Task {
+                    let request = HttpRequestMessage(HttpMethod.Post, at);
+                    request.Headers.Add("Test-User", user);
+                    request.Headers.Add("Idempotency-Key", "k");
+                    using let response = await client.SendAsync(request);
+                    PrintLine($"{user}: {await response.Content.ReadAsStringAsync()}");
+                }
+                await Show("id=1,name=Sam");
+                await Show("id=2,name=Sam");
+                await Show("id=1,name=Samantha");
+                await Show("sub=1");
+                await Show("sub=2");
+                await Show("name=Sam");
+                await Show("name=1");
+                await Show("name=Sam");
+                // The same id from somewhere else is someone else.
+                await Show("id=1@google");
+                await Show("id=1@github");
+                await Show("id=1@google");
+                // With no id or name, by what else is claimed, but not when the token was made.
+                await Show("client=a,exp=1,jti=x");
+                await Show("client=b,exp=1,jti=x");
+                await Show("exp=2,jti=y,client=a");
+                await Show("");
+                await Show("dept=IT");
+                await Show("");
+                // Signed in by the second, or named by one that isn't what signed them in.
+                await Show("?|id=8");
+                await Show("?|id=9");
+                await Show("client=c|?id=8");
+                await Show("client=c|?id=9");
+                await app.StopAsync();
+            }
+            """");
+        Assert.Empty(result.FormattedDiagnostics);
+        var run = Runner.Run(result.Files, references: result.References);
+        Assert.True(run.Success, string.Join("\n", run.Errors));
+        Assert.Equal("""
+            id=1,name=Sam: 1
+            id=2,name=Sam: 2
+            id=1,name=Samantha: 1
+            sub=1: 3
+            sub=2: 4
+            name=Sam: 5
+            name=1: 6
+            name=Sam: 5
+            id=1@google: 7
+            id=1@github: 8
+            id=1@google: 7
+            client=a,exp=1,jti=x: 9
+            client=b,exp=1,jti=x: 10
+            exp=2,jti=y,client=a: 9
+            : 11
+            dept=IT: 12
+            : 11
+            ?|id=8: 13
+            ?|id=9: 14
+            client=c|?id=8: 13
+            client=c|?id=9: 14
+
+            """, run.Output.Replace("\r\n", "\n"));
+    }
+
     /// <summary>A GET is idempotent already: <c>idempotent</c> on one is an error, and a group's word passes its gets by.</summary>
     [Fact]
     public void Idempotent_is_for_what_changes_things()

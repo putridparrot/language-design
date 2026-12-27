@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Builder;
@@ -26,8 +27,8 @@ public sealed record IdempotencyOptions
 /// Idempotent endpoints (<c>post "/issues" idempotent => …</c>): a request with an <c>Idempotency-Key</c> header runs
 /// once, and a repeat of it (the client retrying after a timeout) is answered with the first one's response, marked
 /// <c>Idempotent-Replayed: true</c>, rather than running again. The same key while the first is still running is 409
-/// Conflict; for a different request (another body or route), 422. Keys are per signed-in user, so one user's can't
-/// replay another's response. A request without the header runs as usual. Responses of 500 and over aren't kept, so
+/// Conflict; for a different request (another body or route), 422. Keys are per signed-in user, told by their id, so one
+/// user's can't replay another's response. A request without the header runs as usual. Responses of 500 and over aren't kept, so
 /// a repeat of a request that failed runs again.
 /// Keys and responses are kept by the <see cref="IIdempotencyStore"/> registered (Piper.Data's
 /// <c>DatabaseIdempotency</c>, shared by a service's pods), or else in memory.
@@ -71,8 +72,7 @@ public static class PiperIdempotency
             await Results.Problem(statusCode: 400, title: $"The {Header} header must be 1 to {LongestKey} characters.").ExecuteAsync(context);
             return;
         }
-        var user = context.User.Identity is { IsAuthenticated: true, Name: { } name } ? name : "";
-        var scoped = $"{user}\n{key}";
+        var scoped = $"{User(context.User)}\n{key}";
         var claim = await store.ClaimAsync(scoped, await FingerprintAsync(context.Request), options.Lease);
         switch (claim.State)
         {
@@ -112,6 +112,29 @@ public static class PiperIdempotency
             await store.ReleaseAsync(scoped);
         await original.WriteAsync(body, context.RequestAborted);
     }
+
+    // What a token says of itself, rather than of whose it is: a retry may come with a newer one.
+    private static readonly HashSet<string> OfTheToken = ["exp", "iat", "nbf", "jti", "auth_time", ClaimTypes.Expiration, ClaimTypes.AuthenticationInstant];
+
+    /// <summary>
+    /// Whose key it is, hashed; empty if nobody's signed in. It's by their id (.NET's name identifier, or a token's <c>sub</c>), or their
+    /// name where they have none, as names needn't be unique, and by who gave it, as two providers can give the same one. For someone
+    /// signed in with neither, it's by everything claimed of them: two people whose claims differ are never taken for one.
+    /// </summary>
+    private static string User(ClaimsPrincipal user)
+    {
+        if (!user.Identities.Any(i => i.IsAuthenticated))
+            return "";
+        var who = user.Identities.Select(Named).OfType<Claim>().ToList();
+        if (who.Count == 0)
+            who = [.. user.Claims.Where(c => !OfTheToken.Contains(c.Type)).OrderBy(c => c.Type, StringComparer.Ordinal).ThenBy(c => c.Value, StringComparer.Ordinal).ThenBy(c => c.Issuer, StringComparer.Ordinal)];
+        // Each with its length, so that no two lists are written the same.
+        var text = string.Concat(who.SelectMany(c => new[] { c.Type, c.Issuer, c.Value }).Select(t => $"{t.Length}:{t}"));
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+    }
+
+    private static Claim? Named(ClaimsIdentity identity) =>
+        new[] { ClaimTypes.NameIdentifier, "sub", identity.NameClaimType }.Select(identity.FindFirst).FirstOrDefault(c => !string.IsNullOrWhiteSpace(c?.Value));
 
     /// <summary>What makes a request the same request: its method, path, query and body, hashed.</summary>
     private static async Task<string> FingerprintAsync(HttpRequest request)
