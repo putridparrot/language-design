@@ -88,7 +88,11 @@ public sealed partial class WebPlugin
     /// An endpoint for <c>piper doc</c>: its method and full route, its handler, its <c>///</c> comment, and the policy
     /// words that apply to it (its own, and its group's it doesn't replace), as written: <c>authorize "admin"</c>.
     /// </summary>
-    private sealed record EndpointDoc(string Method, string Route, LambdaExpressionSyntax Handler, string? Documentation, ImmutableArray<string> Policies);
+    private sealed record EndpointDoc(string Method, string Route, LambdaExpressionSyntax Handler, string? Documentation, ImmutableArray<string> Policies)
+    {
+        /// <summary>Its name, <c>get Lot "/lots/{id:int}"</c>, if it has one.</summary>
+        public Token? Name { get; init; }
+    }
 
     /// <summary>A policy word as it's written: <c>authorize "admin", "owner"</c>, <c>ratelimit off</c>, <c>idempotent</c>.</summary>
     private static string DescribePolicy(PolicyWord word) =>
@@ -455,6 +459,7 @@ public sealed partial class WebPlugin
         AnalyzeServers(analysis);
         AnalyzeServerServices(analysis);
         AnalyzeApis(analysis);
+        AnalyzeMcp(analysis);
     }
 
     /// <summary>
@@ -514,9 +519,9 @@ public sealed partial class WebPlugin
         var declarations = analysis.Expansions.Where(e => e.Data is PoliciesData).ToList();
         if (declarations.Count == 0)
         {
-            if (uses.FirstOrDefault(e => !((EndpointsData)e.Data!).Words.IsEmpty) is { } first)
+            if (uses.Select(e => (e.File, ((EndpointsData)e.Data!).Words)).Concat(McpPolicies(analysis).Select(m => (m.File, m.Mcp.Words))).FirstOrDefault(w => !w.Words.IsDefaultOrEmpty) is { Words.IsDefaultOrEmpty: false } first)
             {
-                var word = ((EndpointsData)first.Data!).Words[0];
+                var word = first.Words[0];
                 analysis.ReportWarning(first.File, word.Span,
                     $"'{word.Text}' needs the app to register and use its middleware: declare the policies in a 'policies' block and call it, or set them up yourself.");
             }
@@ -524,7 +529,8 @@ public sealed partial class WebPlugin
         }
 
         var declared = declarations.SelectMany(e => ((PoliciesData)e.Data!).Declared.Select(d => (e.File, Policy: d))).ToList();
-        var used = uses.SelectMany(e => ((EndpointsData)e.Data!).Uses.Select(u => (e.File, Policy: u))).ToList();
+        var used = uses.SelectMany(e => ((EndpointsData)e.Data!).Uses.Select(u => (e.File, Policy: u)))
+            .Concat(McpPolicies(analysis).SelectMany(m => m.Mcp.Uses.Select(u => (m.File, Policy: u)))).ToList();
         foreach (var (file, policy) in used)
         {
             if (!declared.Any(d => d.Policy.Concern == policy.Concern && d.Policy.Name == policy.Name))

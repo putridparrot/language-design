@@ -32,8 +32,9 @@ public sealed partial class WebPlugin
                 facts.Add($"answering the api `{api.Text}`, whose clients call it");
             if (facts.Count > 0)
                 text.Append(string.Join(", ", facts)).Append(".\n\n");
-            foreach (var endpoint in data.Endpoints)
-                Endpoint(text, endpoint, bound.GetValueOrDefault(endpoint.Handler), services);
+            var tools = ToolsOf(analysis, data);
+            foreach (var (endpoint, tool) in data.Endpoints.Zip(tools))
+                Endpoint(text, endpoint, bound.GetValueOrDefault(endpoint.Handler), services, ServedAsTool(analysis, data.Name.Text, tool.Name));
             analysis.Document(OperatorPage.Endpoints, data.Name.Text, text.ToString());
         }
         foreach (var expansion in analysis.Expansions)
@@ -60,7 +61,16 @@ public sealed partial class WebPlugin
         return ([.. services.Select(s => s.Type)], registered.Any(r => r.MayBeHidden));
     }
 
-    private static void Endpoint(StringBuilder text, EndpointDoc endpoint, BoundLambdaExpression? lambda, HashSet<TypeSymbol> services)
+    /// <summary>The tool an endpoint is to agents, and the addresses of the servers' <c>mcp</c>s that serve it; null if none does.</summary>
+    private static string? ServedAsTool(PluginAnalysis analysis, string group, string? name)
+    {
+        var paths = McpPolicies(analysis)
+            .Where(m => name is not null && m.Mcp.Tools.Any(t => t.Group.Text == group && (t.Names.IsEmpty || t.Names.Any(n => n.Text == name))))
+            .Select(m => $"`{m.Mcp.Path}`").Distinct().ToList();
+        return paths.Count == 0 ? null : $"`{name}`, at {string.Join(" and ", paths)}";
+    }
+
+    private static void Endpoint(StringBuilder text, EndpointDoc endpoint, BoundLambdaExpression? lambda, HashSet<TypeSymbol> services, string? tool)
     {
         text.Append($"### {endpoint.Method} {endpoint.Route}\n\n");
         if (endpoint.Documentation is { } documentation)
@@ -71,6 +81,8 @@ public sealed partial class WebPlugin
             text.Append($"- **Answers:** {Answers(Unwrapped(lambda.BodyType))}\n");
         if (!endpoint.Policies.IsEmpty)
             text.Append($"- **Policies:** {string.Join(", ", endpoint.Policies.Select(p => $"`{p}`"))}\n");
+        if (tool is not null)
+            text.Append($"- **Tool for agents:** {tool}\n");
         text.Append('\n');
     }
 

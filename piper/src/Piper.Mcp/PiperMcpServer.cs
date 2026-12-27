@@ -14,14 +14,7 @@ namespace Piper.Mcp;
 public sealed class PiperMcpServer(McpTools tools)
 {
     /// <summary>The version in which requests carry their own version, in <c>_meta</c>, and there's no handshake.</summary>
-    public const string Current = "2026-07-28";
-
-    /// <summary>The versions a client can ask for with <c>initialize</c>, newest first.</summary>
-    private static readonly string[] Handshaken = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-
-    private const string VersionKey = "io.modelcontextprotocol/protocolVersion";
-    private const string CapabilitiesKey = "io.modelcontextprotocol/clientCapabilities";
-    private const string ServerKey = "io.modelcontextprotocol/serverInfo";
+    public const string Current = McpProtocol.Current;
 
     /// <summary>The tools are the same for as long as the server runs, so a client can keep the list for an hour.</summary>
     private const int ListLifetime = 3_600_000;
@@ -71,18 +64,18 @@ public sealed class PiperMcpServer(McpTools tools)
             }
             catch (JsonException)
             {
-                await WriteAsync(Error(null, -32700, "That line isn't JSON."));
+                await WriteAsync(McpProtocol.Error(null, -32700, "That line isn't JSON."));
                 continue;
             }
             if (message is null)
             {
-                await WriteAsync(Error(null, -32600, "A message is a JSON object."));
+                await WriteAsync(McpProtocol.Error(null, -32600, "A message is a JSON object."));
                 continue;
             }
             if (message["id"] is not { } id)
             {
                 // A notification. Only a cancellation asks anything of this server.
-                if (Text(message["method"]) == "notifications/cancelled" &&
+                if (McpProtocol.Text(message["method"]) == "notifications/cancelled" &&
                     (message["params"] as JsonObject)?["requestId"] is { } cancelled &&
                     running.TryGetValue(cancelled.ToJsonString(), out var request))
                 {
@@ -117,7 +110,7 @@ public sealed class PiperMcpServer(McpTools tools)
                 }
             });
             if (!running.TryAdd(key, (cancel, task)))
-                await WriteAsync(Error(id, -32600, "A request with this id is still running."));
+                await WriteAsync(McpProtocol.Error(id, -32600, "A request with this id is still running."));
             else
                 started.SetResult();
         }
@@ -130,86 +123,19 @@ public sealed class PiperMcpServer(McpTools tools)
         return 0;
     }
 
-    /// <summary>Answers one request; null for a response to a request, as this server makes none.</summary>
-    public async Task<JsonObject?> HandleAsync(JsonObject message, CancellationToken cancellation = default)
+    private readonly McpProtocol _protocol = new()
     {
-        var id = message["id"];
-        if (Text(message["method"]) is not { } method)
-            return message.ContainsKey("result") || message.ContainsKey("error") ? null : Error(id, -32600, "A request needs a method.");
-        var parameters = message["params"] as JsonObject;
+        ServerInfo = () => new() { ["name"] = "piper", ["title"] = "Piper", ["version"] = PiperVersion.Current },
+        Instructions = Instructions,
+        ListLifetime = ListLifetime,
+        CacheScope = "public",
+        Tools = () => tools.All.Select(t => t.Describe()),
+        Call = async (name, arguments, cancellation) =>
+            tools.All.FirstOrDefault(t => t.Name == name) is { } tool ? await CallAsync(tool, arguments, cancellation) : null,
+    };
 
-        var meta = parameters?["_meta"] as JsonObject;
-        var version = Text(meta?[VersionKey]);
-        var current = version is not null || method == "server/discover";
-        if (current)
-        {
-            if (version is null)
-                return Error(id, -32602, $"The request's _meta needs {VersionKey}.");
-            if (version != Current)
-            {
-                return Error(id, -32022, "Unsupported protocol version",
-                    new JsonObject { ["supported"] = new JsonArray(Current), ["requested"] = version });
-            }
-            if (meta![CapabilitiesKey] is not JsonObject)
-                return Error(id, -32602, $"The request's _meta needs {CapabilitiesKey}.");
-        }
-
-        JsonObject result;
-        switch (method)
-        {
-            case "initialize" when !current:
-            {
-                var asked = Text(parameters?["protocolVersion"]);
-                result = new JsonObject
-                {
-                    ["protocolVersion"] = Handshaken.Contains(asked) ? asked : Handshaken[0],
-                    ["capabilities"] = new JsonObject { ["tools"] = new JsonObject() },
-                    ["serverInfo"] = ServerInfo(),
-                    ["instructions"] = Instructions,
-                };
-                break;
-            }
-            case "ping" when !current:
-                result = [];
-                break;
-            case "server/discover":
-                result = new JsonObject
-                {
-                    ["supportedVersions"] = new JsonArray(Current),
-                    ["capabilities"] = new JsonObject { ["tools"] = new JsonObject() },
-                    ["instructions"] = Instructions,
-                    ["_meta"] = new JsonObject { [ServerKey] = ServerInfo() },
-                };
-                break;
-            case "tools/list":
-                result = new JsonObject { ["tools"] = new JsonArray([.. tools.All.Select(t => t.Describe())]) };
-                break;
-            case "tools/call":
-            {
-                if (Text(parameters?["name"]) is not { } name)
-                    return Error(id, -32602, "tools/call needs the tool's name.");
-                if (parameters!["arguments"] is not (null or JsonObject))
-                    return Error(id, -32602, "A tool's arguments are a JSON object.");
-                if (tools.All.FirstOrDefault(t => t.Name == name) is not { } tool)
-                    return Error(id, -32602, $"Unknown tool: {name}");
-                result = await CallAsync(tool, parameters["arguments"] as JsonObject ?? [], cancellation);
-                break;
-            }
-            default:
-                return Error(id, -32601, $"Unknown method '{method}'.");
-        }
-
-        if (current)
-        {
-            result["resultType"] = "complete";
-            if (method != "tools/call")
-            {
-                result["ttlMs"] = ListLifetime;
-                result["cacheScope"] = "public";
-            }
-        }
-        return new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id?.DeepClone(), ["result"] = result };
-    }
+    /// <summary>Answers one request; null for a response to a request, as this server makes none.</summary>
+    public Task<JsonObject?> HandleAsync(JsonObject message, CancellationToken cancellation = default) => _protocol.HandleAsync(message, cancellation);
 
     /// <summary>What went wrong in a tool is its result, marked as an error, so the agent sees it and can put it right.</summary>
     private static async Task<JsonObject> CallAsync(McpTool tool, JsonObject arguments, CancellationToken cancellation)
@@ -233,17 +159,5 @@ public sealed class PiperMcpServer(McpTools tools)
             ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }),
             ["isError"] = failed,
         };
-    }
-
-    private static JsonObject ServerInfo() => new() { ["name"] = "piper", ["title"] = "Piper", ["version"] = PiperVersion.Current };
-
-    private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
-
-    private static JsonObject Error(JsonNode? id, int code, string message, JsonObject? data = null)
-    {
-        var error = new JsonObject { ["code"] = code, ["message"] = message };
-        if (data is not null)
-            error["data"] = data;
-        return new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id?.DeepClone(), ["error"] = error };
     }
 }

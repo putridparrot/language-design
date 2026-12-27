@@ -47,6 +47,8 @@ public sealed partial class WebPlugin
             ["use"] = "Middleware of the app's own (`app`), run after `problems` and before the policies' and the endpoints: `use { app.Use(…); }`.",
             ["policies"] = "A `policies` block: registers its policies, and adds their middleware where it must go, before the endpoints.",
             ["openapi"] = "Serves an OpenAPI document at /openapi/v1.json, describing Piper's types (needs the openapi plugin).",
+            ["mcp"] = "Serves endpoints to AI agents as tools, by the Model Context Protocol, at this address: `mcp \"/mcp\" authorize { tools Api; }`. A call is the request it stands for, so the endpoint's own policies and checks apply. `authorize` and `ratelimit` after the address are the address's own.",
+            ["tools"] = "The endpoints an `mcp` serves: a group's, `tools Api;`, or those named of it, `tools Api { Issue, AddIssue };`. Each is a tool by its name (or its `api` call's), described by its `///` comment.",
             ["endpoints"] = "The `endpoints` blocks the app maps.",
             ["health"] = "Health checks at this path. With `ready`, it's liveness (healthy while the app runs) and `ready` runs the checks.",
             ["ready"] = "Readiness at this path: healthy when every check passes, so Kubernetes sends no requests until then.",
@@ -61,7 +63,7 @@ public sealed partial class WebPlugin
     /// </summary>
     private sealed record ServerData(Token Name, ImmutableArray<Token> Endpoints, bool HasPolicies, ImmutableArray<LambdaExpressionSyntax> Checks, ImmutableArray<LambdaExpressionSyntax> Hooks,
         ImmutableArray<LambdaExpressionSyntax> Workers, TextSpan? PlainUrls, bool HasReady, LifecycleData Lifecycle,
-        ImmutableArray<SectionRead> Sections);
+        ImmutableArray<SectionRead> Sections, ImmutableArray<McpData> Mcp);
 
     /// <summary>
     /// server  = "server" IDENT [ lambdaParameters ] "{" { clause } "}" ;
@@ -69,6 +71,7 @@ public sealed partial class WebPlugin
     ///         | "forwarded" [ "from" expression { "," expression } ] ";"
     ///         | "problems" ";" | "use" block | "policies" IDENT [ arguments ] ";"
     ///         | "openapi" ";" | "endpoints" IDENT { "," IDENT } ";"
+    ///         | "mcp" STRING { policyWord } "{" { "tools" IDENT [ "{" IDENT { "," IDENT } [ "," ] "}" ] ";" } "}"
     ///         | "health" STRING [ "ready" STRING ] ( ";" | "{" { "check" STRING handler } "}" )
     ///         | hostClause ;
     /// hostClause (shared with `host`, see HostClauses)
@@ -108,6 +111,7 @@ public sealed partial class WebPlugin
         bool hasPolicies = false;
         bool hasReady = false;
         var checks = new List<LambdaExpressionSyntax>();
+        var mcp = new List<McpData>();
 
         // A clause that may only be written once (`urls`, `problems`, `health`…).
         void Once(Token word)
@@ -240,6 +244,16 @@ public sealed partial class WebPlugin
                     p.Expect(TokenKind.Semicolon);
                     break;
 
+                case "mcp":
+                    p.ReadWord();
+                    if (Mcp(p, word, name, host.Building, mapping) is { } served)
+                    {
+                        if (mcp.Any(m => m.Path == served.Path))
+                            p.Report(word.Span, $"{name.Text} already has an mcp at \"{served.Path}\".");
+                        mcp.Add(served);
+                    }
+                    break;
+
                 case "health":
                     p.ReadWord();
                     Once(word);
@@ -249,7 +263,7 @@ public sealed partial class WebPlugin
                 default:
                     if (!HostClauses.TryParse(p, word, host, Once))
                     {
-                        p.Report(word.Span, $"'{word.Text}' isn't a server clause; expected 'urls', 'https', 'forwarded', 'policies', 'endpoints', 'health', 'problems', 'openapi', 'use', {HostClauses.Listed}.");
+                        p.Report(word.Span, $"'{word.Text}' isn't a server clause; expected 'urls', 'https', 'forwarded', 'policies', 'endpoints', 'health', 'problems', 'openapi', 'mcp', 'use', {HostClauses.Listed}.");
                         SkipClause(p);
                     }
                     break;
@@ -261,7 +275,7 @@ public sealed partial class WebPlugin
         p.Data = new ServerData(name, [.. endpointNames], hasPolicies, [.. checks], [.. host.Hooks], [.. host.Workers],
             // Behind a proxy (`forwarded`), TLS ends there, so listening on http:// alone is expected.
             https.Count > 0 && forwarded.Count == 0 && urls is not null && OnlyPlainUrls(urls) ? urls.Span : null,
-            hasReady, host.Lifecycle, [.. host.Sections]);
+            hasReady, host.Lifecycle, [.. host.Sections], [.. mcp]);
 
         // The proxy's forwarded headers first, so everything after sees the scheme and client it saw; then problems, so
         // it sees every exception; then HTTPS, so nothing is answered over HTTP; then the app's own
@@ -269,7 +283,8 @@ public sealed partial class WebPlugin
         // before the endpoints they guard.
         // Idempotent endpoints' replays after the policies, so a repeat is checked as the first was, and keyed by its user.
         var idempotency = p.Template.Statement("Piper.Web.PiperIdempotency.Use(app);");
-        List<StatementSyntax> pipeline = [.. forwarded, .. problems, .. https, .. middleware, .. policyMiddleware, idempotency, .. mapping, .. endpoints, .. host.Built];
+        List<StatementSyntax> guard = mcp.Count == 0 ? [] : [p.Template.Statement("Piper.Web.PiperMcp.Guard(app);")];
+        List<StatementSyntax> pipeline = [.. forwarded, .. problems, .. https, .. middleware, .. policyMiddleware, .. guard, idempotency, .. mapping, .. endpoints, .. host.Built];
         return p.Template.Declarations($$"""
             fn $name({{(parameters.Count == 0 ? "" : "$parameters: unit")}}) => Microsoft.AspNetCore.Builder.WebApplication {
                 let builder = Microsoft.AspNetCore.Builder.WebApplication.CreateBuilder();
@@ -377,6 +392,11 @@ public sealed partial class WebPlugin
             var server = (ServerData)expansion.Data!;
             if (server.HasPolicies)
                 continue;
+            foreach (var mcp in server.Mcp.Where(m => !m.Words.IsEmpty))
+            {
+                analysis.ReportWarning(expansion.File, mcp.Word.Span,
+                    $"This mcp uses '{mcp.Words[0].Text}', which needs its policies' middleware: add 'policies Name;' to {server.Name.Text}.");
+            }
             foreach (var group in server.Endpoints)
             {
                 if (groups.TryGetValue(group.Text, out var data) && !data.Words.IsEmpty)

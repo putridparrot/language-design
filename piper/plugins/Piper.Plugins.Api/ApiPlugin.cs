@@ -110,7 +110,7 @@ public sealed class ApiPlugin : IPiperPlugin
                 Skip(p);
                 continue;
             }
-            p.NextToken();
+            var documentation = p.DocumentationBefore(p.NextToken());
             var callName = p.Expect(TokenKind.Identifier);
             if (callName.Text.Length > 0 && !names.Add(callName.Text))
                 p.Report(callName.Span, $"There's already a call named '{callName.Text}' in {name.Text}.");
@@ -149,7 +149,7 @@ public sealed class ApiPlugin : IPiperPlugin
             if (parameters.Any(parameter => parameter.Type is null))
                 continue;
             if (Call(p, callName, parameters, result, method, full, routeToken, holes) is { } code)
-                methods.Add(code);
+                methods.Add(Described(documentation, callName, holes) + code);
         }
         p.Expect(TokenKind.CloseBrace);
         p.Data = new ApiData(name, label, version, versioned);
@@ -163,6 +163,17 @@ public sealed class ApiPlugin : IPiperPlugin
         }
         return p.Template.Declarations(
             $"{attribute}class $name($http: System.Net.Http.HttpClient) {{\n{string.Join("\n", methods)}\n}}", [.. holes]);
+    }
+
+    /// <summary>A call's <c>///</c> comment, kept on its method, for what describes the call to others: a server's MCP tools.</summary>
+    private static string Described(string? documentation, Token name, List<(string, object)> holes)
+    {
+        if (string.IsNullOrWhiteSpace(documentation))
+            return "";
+        var text = documentation.Trim();
+        var hole = $"h{holes.Count}";
+        holes.Add((hole, new LiteralExpressionSyntax(name.Span, new Token(TokenKind.StringLiteral, name.Span, text, text) { IsGenerated = true }, text)));
+        return $"[System.ComponentModel.Description(${hole})]\n";
     }
 
     /// <summary>

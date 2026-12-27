@@ -133,6 +133,26 @@ public class OperatorDocTests
         Assert.Contains("- **Takes:** `q: string?` in the query, optional; `page: int?` in the query, optional\n", page);
     }
 
+    [Fact]
+    public void An_endpoint_an_mcp_serves_says_so()
+    {
+        var page = Document("""
+            endpoints Shop {
+                /// One.
+                get One "/one" () => 1;
+                /// Two.
+                get Two "/two" () => 2;
+            }
+
+            server Web { endpoints Shop; mcp "/mcp" { tools Shop { One }; } }
+
+            fn Main() { }
+            """).Pages["endpoints.md"];
+
+        Assert.Contains("- **Tool for agents:** `One`, at `/mcp`\n", page);
+        Assert.DoesNotContain("`Two`, at", page);
+    }
+
     /// <summary>A record that's registered is given by the server, as a class is, however it's registered; any other is the body.</summary>
     [Theory]
     [InlineData("server Web(settings: Settings) { singleton Settings = settings; endpoints Shop; }")]

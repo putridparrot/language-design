@@ -9,6 +9,8 @@ namespace Piper.Tests;
 /// Feature flags (Piper.Runtime's <c>IFeatureFlags</c>): read from configuration by the local provider, a key's answer
 /// the same every time, in a simulation each flag one of the run's choices, and in a workflow recorded.
 /// </summary>
+// Not beside other tests: some of these replace the process's PiperDiagnostics.Log, which any host built meanwhile takes back.
+[Collection(nameof(SnapshotDiagnosticsTests))]
 public class FeatureFlagsTests
 {
     private static readonly Lazy<(ImmutableArray<IPiperPlugin> Plugins, ProgramReferences References)> Hosting = new(() =>

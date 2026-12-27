@@ -150,6 +150,8 @@ A file outside any such folder is a program on its own.
 
 ## AI agents
 
+To let agents call a web service *written* in Piper, see [`mcp` in a server](docs/plugins.md#endpoints-as-tools-for-ai-agents).
+
 `piper mcp` runs an MCP server (the Model Context Protocol, over stdin and stdout), so an AI agent can ask the compiler
 about a program instead of guessing from its text. To add it to Claude Code, in the folder your programs are in:
 
