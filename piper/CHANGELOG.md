@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
 - New: project templates for `dotnet new` and Visual Studio's **Create a new project**, in the `PiperLang.Templates` package: `piper-console`
   and `piper-web`. They make .NET projects that compile their Piper with `PiperLang.Build`. It loads no plugins, so the web API uses ASP.NET
