@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A .NET `Try…` method called without its `out` argument gives an optional: `int.TryParse(text)` is an `int?`, None if the text isn't an int. So
+  it chains, `Console.ReadLine() ?> int.TryParse ?? 0`, and works for the rest: `prices.TryGetValue("tea") ?? 0m`,
+  `while queue.TryDequeue() is Some(job) { … }`. With its `out`, a call means what it did.
 - What `piper new`, `piper plugin new` and the `dotnet new` templates make has a `.gitattributes`, so that GitHub colours its `.piper` files.
   GitHub doesn't know Piper, so they're coloured as Rust, the nearest it has, and left out of the repository's language statistics.
 

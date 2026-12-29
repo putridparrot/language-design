@@ -10,9 +10,7 @@ fn Initials(name: string) => string =
     string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(part => part[0]));
 
 fn ParseAge(text: string) => Result<int, string> {
-    if !int.TryParse(text, out let age) {
-        return Err($"'{text}' isn't a number");
-    }
+    let Some(age) = int.TryParse(text) else { return Err($"'{text}' isn't a number"); };
     if age < 0 { Err("an age can't be negative") } else { Ok(age) }
 }
 

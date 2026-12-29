@@ -133,7 +133,7 @@ fn Connect(host: string, portText: string) => Result<string, string> {
 through. On a Result, an `Err` passes along untouched:
 
 ```piper
-let port = Environment.GetEnvironmentVariable("PORT") ?> int.Parse ?> Clamp(1024, 65535) ?? 8080;
+let port = Environment.GetEnvironmentVariable("PORT") ?> int.TryParse ?> Clamp(1024, 65535) ?? 8080;
 let checked = ParsePort(text) ?> CheckRange;        // Result<int, string>
 ```
 

@@ -1,0 +1,62 @@
+// A .NET Try… method without its final `out` gives an optional.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+
+class Limits() {
+    let most: int = int.TryParse("12") ?? 0;
+    fn Most() => int = most;
+}
+
+fn Port(text: string?) => int = text ?> int.TryParse ?? 8080;
+
+fn Doubled(text: string) => int? {
+    let n = int.TryParse(text)?;
+    Some(n * 2)
+}
+
+fn Main() {
+    PrintLine(int.TryParse("42"));
+    PrintLine(int.TryParse("abc"));
+    PrintLine($"{Port("99")} {Port("no")} {Port(None)}");
+    PrintLine($"{Doubled("4")} {Doubled("x")}");
+    PrintLine(Limits().Most());
+
+    // Other types, a format provider, and a generic method.
+    PrintLine(double.TryParse("1.5", CultureInfo.InvariantCulture) ?? 0.0);
+    PrintLine(bool.TryParse("true"));
+    PrintLine(Guid.TryParse("nope") is None);
+    PrintLine(Enum.TryParse<DayOfWeek>("Friday"));
+    PrintLine(Enum.TryParse<DayOfWeek>("friday", true));
+    PrintLine(Version.TryParse("1.2")?.Minor ?? -1);
+
+    // Dictionaries: of values, of references, and of optionals, whose own None is kept apart.
+    let prices = Dictionary<string, decimal>();
+    prices["tea"] = 2.50m;
+    PrintLine($"{prices.TryGetValue("tea") ?? 0m} {prices.TryGetValue("milk") ?? 0m}");
+    let names = Dictionary<int, string>();
+    names[1] = "Ada";
+    PrintLine($"{names.TryGetValue(1)?.Length ?? 0} {names.TryGetValue(key: 2) ?? "nobody"}");
+    let ages = Dictionary<string, int?>();
+    ages["Ada"] = None;
+    PrintLine($"{ages.TryGetValue("Ada")} {ages.TryGetValue("Bob")}");
+
+    // Conditions, loops and lambdas.
+    if int.TryParse("7") is Some(n) && int.TryParse("8") is Some(m) && n < m {
+        PrintLine(n * m);
+    }
+    let queue = Queue<string>(["a", "b"]);
+    while queue.TryDequeue() is Some(job) {
+        Print(job);
+    }
+    PrintLine();
+    let numbers = ["1", "x", "3"].Select(t => int.TryParse(t) ?? 0).Sum();
+    PrintLine(numbers);
+
+    // An argument with statements in it, and the `out` form as before.
+    PrintLine(int.TryParse({ let digits = "12"; digits + "3" }));
+    if int.TryParse("5", out let five) {
+        PrintLine(five);
+    }
+}
