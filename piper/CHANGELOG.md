@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- What `piper new`, `piper plugin new` and the `dotnet new` templates make has a `.gitattributes`, so that GitHub colours its `.piper` files.
+  GitHub doesn't know Piper, so they're coloured as Rust, the nearest it has, and left out of the repository's language statistics.
+
 ## 0.7.1
 
 - The author of the project templates and the NuGet packages is putridparrot, as the editor extensions' publisher is.
