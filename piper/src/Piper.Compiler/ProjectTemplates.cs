@@ -5,7 +5,8 @@ namespace Piper;
 
 /// <summary>
 /// What <c>piper new</c> makes: a program folder from a template, embedded in this assembly under Templates/. Each has a
-/// piper.json and a main.piper, in which <c>__NAME__</c> is the program's name, and every one gets a .gitignore.
+/// piper.json and a main.piper, in which <c>__NAME__</c> is the program's name, and every one gets a .gitignore
+/// and a .gitattributes, which has GitHub colour its Piper.
 /// </summary>
 public static partial class ProjectTemplates
 {
@@ -30,6 +31,7 @@ public static partial class ProjectTemplates
             .Where(resource => resource.StartsWith(prefix, StringComparison.Ordinal))
             .Select(resource => (Path: resource[prefix.Length..], Text: Read(assembly, resource).Replace("__NAME__", name)))
             .Append((".gitignore", Read(assembly, "Templates/gitignore")))
+            .Append((".gitattributes", Read(assembly, "Templates/gitattributes")))
             .OrderBy(file => file.Item1, StringComparer.Ordinal);
         return [.. files];
     }
@@ -67,6 +69,7 @@ public static partial class ProjectTemplates
             .Where(resource => resource.StartsWith(Prefix, StringComparison.Ordinal))
             .Select(resource => (Path: Fill(resource[Prefix.Length..].Replace(".template", "")), Text: Fill(Read(assembly, resource))))
             .Append((".gitignore", Read(assembly, "Templates/gitignore")))
+            .Append((".gitattributes", Read(assembly, "Templates/gitattributes")))
             .OrderBy(file => file.Item1, StringComparer.Ordinal);
         return [.. files];
     }

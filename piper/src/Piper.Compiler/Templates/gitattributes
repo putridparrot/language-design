@@ -1,0 +1,3 @@
+# GitHub doesn't know Piper, so colour it as Rust, the nearest it has, but leave it out of the repository's language
+# statistics, which would otherwise call it Rust.
+*.piper linguist-language=Rust linguist-detectable=false

@@ -175,7 +175,7 @@ public class PiperProjectTests
         try
         {
             var files = ProjectTemplates.Files(template, "sample");
-            Assert.Equal([".gitignore", "main.piper", PiperProject.FileName], files.Select(f => f.Path).ToArray());
+            Assert.Equal([".gitattributes", ".gitignore", "main.piper", PiperProject.FileName], files.Select(f => f.Path).ToArray());
             foreach (var (path, text) in files)
                 File.WriteAllText(Path.Combine(folder, path), text);
 
@@ -229,7 +229,7 @@ public class PiperProjectTests
     public void A_new_plugin_compiles_and_runs_its_example()
     {
         var files = ProjectTemplates.PluginFiles("Greet", "greet", "<Reference Include=\"Piper.Compiler\" />").ToDictionary(f => f.Path, f => f.Text);
-        Assert.Equal([".gitignore", "GreetPlugin.cs", "Piper.Plugins.Greet.csproj", "example/main.piper", "example/piper.json"], files.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal([".gitattributes", ".gitignore", "GreetPlugin.cs", "Piper.Plugins.Greet.csproj", "example/main.piper", "example/piper.json"], files.Keys.Order(StringComparer.Ordinal));
         Assert.All(files.Values, text => Assert.DoesNotContain("__PASCAL__", text));
         Assert.Contains("<PiperPluginName>greet</PiperPluginName>", files["Piper.Plugins.Greet.csproj"]);
         Assert.Contains("<Reference Include=\"Piper.Compiler\" />", files["Piper.Plugins.Greet.csproj"]);

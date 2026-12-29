@@ -42,6 +42,15 @@ public class DotnetTemplatesTests
         Assert.True(tests.Success, string.Join("\n", tests.Errors.Concat(tests.Results.Select(r => r.Failure))));
     }
 
+    /// <summary>They have the .gitattributes `piper new` gives, which has GitHub colour their Piper.</summary>
+    [Theory]
+    [InlineData("console")]
+    [InlineData("web")]
+    public void Their_gitattributes_are_what_piper_new_makes(string template) =>
+        Assert.Equal(
+            ProjectTemplates.Files(template, "sample").Single(f => f.Path == ".gitattributes").Text,
+            File.ReadAllText(Path.Combine(Template(template), ".gitattributes")));
+
     /// <summary>`dotnet new` renames what's called sourceName, and packing fills in the version of PiperLang.Build.</summary>
     [Theory]
     [InlineData("console")]
