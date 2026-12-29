@@ -444,6 +444,26 @@ public class WorkflowSyntaxTests
         Assert.Contains("a new id differs", error.Message);
     }
 
+    /// <summary>A .NET `Try…` method is reported once, whether its `out` is written or left off for an optional.</summary>
+    [Theory]
+    [InlineData("System.Net.IPAddress.TryParse(\"::1\", out _)")]
+    [InlineData("System.Net.IPAddress.TryParse(\"::1\")")]
+    public void A_try_method_that_does_IO_in_a_workflow_is_an_error(string call)
+    {
+        var program = Shop + $$"""
+            workflow Reading(shop: Shop) {
+                start (order: Order) => string {
+                    let found = {{call}};
+                    $"{found}"
+                }
+            }
+
+            fn Main() {}
+            """;
+        var errors = Compile(program).Diagnostics.Where(d => d.Code == "PIP0513" && program[d.Span.Start..].StartsWith("System.Net.IPAddress")).ToList();
+        Assert.Contains("it does I/O", Assert.Single(errors).Message);
+    }
+
     [Fact]
     public void A_feature_flag_read_in_a_workflow_is_an_error_and_one_recorded_isnt()
     {

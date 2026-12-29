@@ -569,7 +569,7 @@ adds two pipes:</p>
 let total = numbers |> Enumerable.Sum();      // x |> F(a) is F(x, a)
 
 // ?> passes a value along only when there is one (or only when a Result is Ok)
-let port = Environment.GetEnvironmentVariable("PORT") ?> int.Parse ?> Clamp(1024, 65535) ?? 8080;
+let port = Environment.GetEnvironmentVariable("PORT") ?> int.TryParse ?> Clamp(1024, 65535) ?? 8080;
 </code></pre>
 
 <p>Records and enums can declare arithmetic operators in an <code>extend</code> block, with <code>this</code> as the left
@@ -760,6 +760,7 @@ while reader.ReadLine() is Some(line) {          // ReadLine may return null, so
 }
 
 if int.TryParse(text, out let n) { PrintLine(n * 2); }   // out parameters, as in C#
+let age = Console.ReadLine() ?> int.TryParse ?? 0;       // or without it, for an optional
 Interlocked.Increment(ref counter);                  // ref parameters too
 
 record Person([JsonPropertyName("first_name")] first: string, age: int);   // attributes, as in C#

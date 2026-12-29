@@ -204,7 +204,7 @@ enum FetchError { [Transient] Timeout, NotFound }
         <p><code>?&gt;</code> pipes a value only if there is one, and passes <code>None</code> (or an <code>Err</code>)
           along untouched.</p>
         <pre><code class="lang-piper" data-given="fn Clamp(value: int, low: int, high: int) =&gt; int = Math.Clamp(value, low, high);&#10;let text: string? = &quot;8000&quot;;">
-let port = text ?> int.Parse ?> Clamp(1024, 65535) ?? 8080;
+let port = text ?> int.TryParse ?> Clamp(1024, 65535) ?? 8080;
 </code></pre>
       </div>
       <div class="feature">

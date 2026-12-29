@@ -1056,6 +1056,18 @@ points.Add(Point(1, 2));                   // and can hold Piper values
   PrintLine(n * 2);
   ```
   Where .NET may write null (`out string?`), the variable is optional. `[MaybeNullWhen(false)]`, as on `Dictionary.TryGetValue` (or `[NotNullWhen(true)]` on an `out T?`, as on `Version.TryParse` and `HttpHeaders.TryGetValues`), means null only when the call returns false, so where it returned true the variable is a plain value: in the body of `if names.TryGetValue(key, out let name) { PrintLine(name.Length); }` (or a `while`, or later in an `&&` chain), and after a guard `if !names.TryGetValue(key, out let name) { return; }`. Anywhere else it is optional. Piper functions have no `out` parameters; they return several values as a [tuple](#tuples-and-deconstruction).
+- **`Try…` methods without their `out`** give an optional: the value if the method returned true, otherwise None.
+  ```piper
+  let age = Console.ReadLine() ?> int.TryParse ?? 0;          // int?, None if the text isn't an int
+  let cost = prices.TryGetValue("tea") ?? 0m;
+  if Guid.TryParse(args[0]) is Some(id) { Open(id); }
+  while queue.TryDequeue() is Some(job) { Run(job); }
+  ```
+  - **Which:** any .NET method, an extension method too, whose name starts with `Try`, which returns `bool`, and whose last parameter is its only `out` one. An `out` that's a [span](#spans) or another ref struct must be written, as an optional can't hold one.
+  - **Only where nothing takes the call as it's written,** so `ages.TryAdd("Ada", 36)` is still a `bool`, as is any call with its `out`.
+  - It does what the `out` form does, so any other arguments can be given: `double.TryParse(text, CultureInfo.InvariantCulture)`, `Enum.TryParse<DayOfWeek>(text, true)`.
+  - A null that .NET gives as the value is None. A dictionary of optionals keeps its own None apart: `TryGetValue` on a `Dictionary<string, int?>` gives an `int??`, `Some(None)` for a key whose value is None.
+  - A database query (an expression tree) can't contain one (PIP0397).
 - **`in` parameters** take ordinary arguments.
 - **`ref` parameters** take `ref x`, where x is a `mut` variable of exactly the parameter's type, or an array element: `Interlocked.Increment(ref counter)`, `Array.Resize(ref items, 10)`. .NET's nullability on a ref parameter is ignored, since the variable already has a type.
 - **Operators** a .NET type declares work as in C#: `date > other` on DateOnly, `end - start` on DateTime (a TimeSpan), `span += TimeSpan.FromHours(1)`, BigInteger arithmetic.
@@ -2165,7 +2177,7 @@ let total = orders
 
 ```piper
 let port = Environment.GetEnvironmentVariable("PORT")   // string?
-    ?> int.Parse                                        // int?, skipped if None
+    ?> int.TryParse                                     // int?, None if it isn't an int; skipped if None
     ?> Clamp(1024, 65535)
     ?? 8080;
 ```
@@ -2575,7 +2587,7 @@ Wrote 3 pages to samples/library/docs/api, documenting 14 declarations.
 
 ### Builtins
 
-`PrintLine(value)` writes any value followed by a newline, and `Print(value)` the value alone, as C#'s `Console.WriteLine` and `Console.Write`; `PrintLine()` ends a line. Both use the value's C# `ToString`: Bools print as `True`/`False`,
+`PrintLine(value)` writes any value followed by a newline, and `Print(value)` the value alone, as C#'s `Console.WriteLine` and `Console.Write`; `PrintLine()` ends a line. To read, use .NET's `Console.ReadLine()`, a `string?`: `Console.ReadLine() ?> int.TryParse` reads an `int?`. Both use the value's C# `ToString`: Bools print as `True`/`False`,
 records as `Point { x = 1, y = 2 }`, fieldless enum variants by name (`Food`, as a C# enum member) and tuples as `(1, a)`. Output
 is locale-independent. `Assert` and `AssertEqual` are for tests (see [Tests](#tests)), though they work anywhere: a failure throws.
 `Main()` returns unit and is the program's entry point. It takes no parameters, or the command-line arguments as `Main(args: string[])`, as in C#; `piper run app -- one two` passes `one` and `two`. The `--` can be left out when the first argument starts with `-`: `piper run app --port 8001` passes `--port 8001`, as `dotnet run` does.
@@ -2619,6 +2631,7 @@ As in C#, functions and methods are PascalCase (`PrintLine`, `Main`, `Area()`), 
 | `let (a, b) = t;`, `(a, b) = (b, a);`, `for (k, v) in d` | `var (a, b) = t;`, `(a, b) = (b, a);`, `foreach (var (k, v) in d)` |
 | `int[]`, `int[5]`, `double[2, 3]` | `int[]`, `new int[5]`, `new double[2, 3]` |
 | `int.TryParse(s, out let n)` | `int n;` before the statement, then `int.TryParse(s, out n)`; an optional `out` goes through `PiperInterop.AfterOutReference(…)` |
+| `int.TryParse(s)` | `PiperInterop.FromTry(int.TryParse(s, out var t), t)`, an `Option<int>` |
 | `Interlocked.Increment(ref n)`, `list.Changed += h` | the same: `ref n`, `list.Changed += h` |
 | `trait Shape { fn Area() => double; fn D() => string = …; }` | `internal interface Shape { double Area(); string D() => …; }` |
 | `trait Ordered<T: Ordered<T>>: Equatable<T> { … }` | `internal interface Ordered<T> : Equatable<T> { … }`, with nested witness types `PiperWitness<TPiperSelf>`, `PiperVia<TPiperSelf>` and `PiperMapped<TPiperSelf, TPiperBox>` |

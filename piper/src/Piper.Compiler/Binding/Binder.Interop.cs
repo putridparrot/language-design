@@ -48,6 +48,9 @@ public sealed partial class Binder
 
         public VariableSymbol? OutVariable { get; init; }
 
+        /// <summary>The final `out` left off a `Try…` call, whose value the call gives as an Option (see <see cref="OmittedOut"/>).</summary>
+        public bool IsOmittedOut { get; init; }
+
         /// <summary>`count: 2`: the parameter a named argument is for.</summary>
         public string? Name { get; init; }
 
@@ -140,22 +143,30 @@ public sealed partial class Binder
         var methods = InstanceMethods(clrType, SeesProtected(receiver)).Where(m => m.Name == member.Text).ToList();
         // Extension methods from the namespaces this file imports: `numbers.Where(n => n > 2)`.
         var extensions = ImportedExtensionMethods(member.Text);
-        BoundExpression Instance() => BindClrInvocation(receiver, receiver.Type, methods, member.Text, arguments, [], span, map, explicitTypeArguments, member.Span);
-        BoundExpression Extension() => BindClrInvocation(
-            null, receiver.Type, extensions, member.Text, arguments, [receiver], span, new Dictionary<Type, TypeSymbol>(), explicitTypeArguments);
+        BoundExpression Instance(bool canOmitOut = true) => BindClrInvocation(
+            receiver, receiver.Type, methods, member.Text, arguments, [], span, map, explicitTypeArguments, member.Span, canOmitOut);
+        BoundExpression Extension(bool canOmitOut = true) => BindClrInvocation(
+            null, receiver.Type, extensions, member.Text, arguments, [receiver], span, new Dictionary<Type, TypeSymbol>(), explicitTypeArguments, canOmitOut: canOmitOut);
 
         if (methods.Count > 0 && extensions.Count > 0)
         {
             // As in C#, an extension method is only considered when no instance method applies: Proto.Actor's
             // `root.RequestAsync<T>(pid, message, timeout)` is an extension beside instance overloads of the same name.
+            // One that applies as written comes before an instance `Try…` method with its `out` left off.
             BoundExpression instance = null!, extension = null!;
-            var instanceDiagnostics = TrialDiagnostics(() => instance = Instance());
+            var instanceDiagnostics = TrialDiagnostics(() => instance = Instance(canOmitOut: false));
             if (instanceDiagnostics.Any(d => d.Severity == DiagnosticSeverity.Error) &&
-                TrialDiagnostics(() => extension = Extension()) is var extensionDiagnostics &&
+                TrialDiagnostics(() => extension = Extension(canOmitOut: false)) is var extensionDiagnostics &&
                 !extensionDiagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
             {
                 _diagnostics.AddRange(extensionDiagnostics);
                 return extension;
+            }
+            if (instanceDiagnostics.Any(d => d.Severity == DiagnosticSeverity.Error) && methods.Concat(extensions).Any(TakesFinalOut))
+            {
+                instanceDiagnostics = TrialDiagnostics(() => instance = Instance());
+                if (instanceDiagnostics.Any(d => d.Severity == DiagnosticSeverity.Error) && extensions.Any(TakesFinalOut))
+                    return Extension();
             }
             _diagnostics.AddRange(instanceDiagnostics);
             return instance;
@@ -320,9 +331,10 @@ public sealed partial class Binder
         TextSpan span,
         IReadOnlyDictionary<Type, TypeSymbol> map,
         ImmutableArray<TypeSymbol>? explicitTypeArguments = null,
-        TextSpan? nameSpan = null)
+        TextSpan? nameSpan = null,
+        bool canOmitOut = true)
     {
-        if (ResolveClrOverload(members, container, displayName, argumentSyntax, leadingArguments, span, map, explicitTypeArguments) is not { } resolved)
+        if (ResolveClrOverload(members, container, displayName, argumentSyntax, leadingArguments, span, map, explicitTypeArguments, canOmitOut) is not { } resolved)
             return new BoundErrorExpression();
 
         var chosen = resolved.Candidate;
@@ -337,6 +349,8 @@ public sealed partial class Binder
             ArgumentNames = resolved.Names,
             LogLevel = logLevel,
         };
+        if (arguments is [.., BoundOutArgument { IsResult: true } omitted])
+            return OmittedOut(call, omitted, displayName, span);
         // `await db.Users.FirstOrDefaultAsync(…)`: a task of a possibly-null result is a task of an Option.
         if (chosen.ReturnBoundary == ClrBoundary.None && NullableTaskResult(chosen) is { } optionTask)
             return new BoundNullableBoundaryExpression(call, NullableBoundaryKind.FromNullableTask, optionTask);
@@ -345,6 +359,32 @@ public sealed partial class Binder
         if (chosen.ReturnBoundary == ClrBoundary.NullableReference && NotNullForArguments(chosen, resolved.Arguments, resolved.Names))
             return call;
         return FromClrBoundary(call, (chosen.ReturnType, chosen.ReturnBoundary));
+    }
+
+    /// <summary>
+    /// Whether a .NET method can be called without its final <c>out</c> argument, giving an Option instead:
+    /// <c>int.TryParse(text)</c>. One named <c>Try…</c> that returns whether it wrote its only <c>out</c> parameter, its last.
+    /// </summary>
+    private static bool TakesFinalOut(MethodBase member) =>
+        member is MethodInfo method && method.Name.StartsWith("Try", StringComparison.Ordinal) && method.ReturnType == typeof(bool) &&
+        method.GetParameters() is [.., { IsOut: true } last] parameters && parameters.Count(p => p.IsOut) == 1 &&
+        !last.ParameterType.GetElementType()!.IsByRefLike;
+
+    /// <summary>
+    /// <c>int.TryParse(text)</c>, whose <c>out</c> was left off: Some of what it wrote if it returned true, otherwise None
+    /// (also for a null that .NET wrote as its value).
+    /// </summary>
+    private BoundExpression OmittedOut(BoundClrInvocationExpression call, BoundOutArgument omitted, string displayName, TextSpan span)
+    {
+        // C# has no `out` variables in a tree, nor could a provider translate the call.
+        if (_inExpressionTree && _trials == 0)
+            _diagnostics.ReportNotInExpressionTree(span, $"'{displayName}' without its 'out' argument");
+        // The checks that report a call (a data race, say) report it here.
+        call.SourceSpan = span;
+        // An `out int?` is an Option already.
+        return omitted.Boundary == ClrBoundary.NullableValue
+            ? new BoundNullableBoundaryExpression(call, NullableBoundaryKind.FromTryValue, omitted.Type)
+            : new BoundNullableBoundaryExpression(call, NullableBoundaryKind.FromTry, _option.Construct([omitted.Type]));
     }
 
     /// <summary>
@@ -435,6 +475,7 @@ public sealed partial class Binder
     }
 
     /// <summary>Picks the best overload for the arguments and binds them against it; reports and returns null if there's none.</summary>
+    /// <param name="canOmitOut">Whether a `Try…` method can be called without its final `out` (see <see cref="TakesFinalOut"/>), if nothing takes the arguments as written.</param>
     private ResolvedClrCall? ResolveClrOverload(
         IEnumerable<MethodBase> members,
         TypeSymbol container,
@@ -443,7 +484,8 @@ public sealed partial class Binder
         ImmutableArray<BoundExpression> leadingArguments,
         TextSpan span,
         IReadOnlyDictionary<Type, TypeSymbol> map,
-        ImmutableArray<TypeSymbol>? explicitTypeArguments = null)
+        ImmutableArray<TypeSymbol>? explicitTypeArguments = null,
+        bool canOmitOut = false)
     {
         if (explicitTypeArguments?.Contains(TypeSymbol.Error) == true)
         {
@@ -511,6 +553,23 @@ public sealed partial class Binder
         }
 
         var applicable = Applicable(lambdaShapesOnly: false);
+        if (applicable.Count == 0 && canOmitOut && arguments.All(a => a.Out is null) && members.Where(TakesFinalOut).ToList() is { Count: > 0 } tries)
+        {
+            var asWritten = members;
+            members = tries;
+            var end = new TextSpan(span.End, 0);
+            arguments.Add(new ClrArgument(null, null, end)
+            {
+                Out = new OutArgumentSyntax(end, new Token(TokenKind.Identifier, end, "out"), null, new Token(TokenKind.Identifier, end, "_")),
+                IsOmittedOut = true,
+            });
+            applicable = Applicable(lambdaShapesOnly: false);
+            if (applicable.Count == 0)
+            {
+                members = asWritten;
+                arguments.RemoveAt(arguments.Count - 1);
+            }
+        }
         if (applicable.Count == 0)
         {
             lambdasFailed = [];
@@ -550,6 +609,8 @@ public sealed partial class Binder
         var converted = arguments.Select((argument, i) =>
         {
             var parameter = ParameterFor(chosen, chosenPositions?[i] ?? i, isExpanded);
+            if (argument.IsOmittedOut)
+                return new BoundOutArgument(null, declares: false, parameter.Type, parameter.Boundary, parameter.Type) { IsResult = true };
             if (argument.Out is { } output)
                 return BindOutArgument(output, argument.OutVariable, parameter);
             if (argument.Ref is not null)
@@ -566,7 +627,10 @@ public sealed partial class Binder
                 ? ToNullableSequence(argument.Bound!, parameter.Type)
                 : ConvertClrArgument(argument.Bound!, parameter);
         }).ToImmutableArray();
-        var names = arguments.Any(a => a.Name is not null) ? arguments.Select(a => a.Name).ToImmutableArray() : [];
+        // An omitted `out` after named arguments is named too, as C# may need.
+        var names = arguments.Any(a => a.Name is not null)
+            ? arguments.Select(a => a.IsOmittedOut ? chosen.Member.GetParameters()[^1].Name : a.Name).ToImmutableArray()
+            : [];
         CheckInterpolatedSql(chosen.Member, members, [.. arguments.Select(a => a.Bound ?? new BoundErrorExpression())], chosenPositions);
         CheckMissingRows(chosen, arguments, chosenPositions, span);
         return new ResolvedClrCall(chosen, converted, names);

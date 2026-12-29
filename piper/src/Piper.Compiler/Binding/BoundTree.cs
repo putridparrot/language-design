@@ -830,6 +830,9 @@ public sealed class BoundOutArgument(VariableSymbol? variable, bool declares, Ty
 
     public ClrBoundary Boundary { get; } = boundary;
 
+    /// <summary>Left off a <c>Try…</c> call, whose value the <see cref="BoundNullableBoundaryExpression"/> around it gives.</summary>
+    public bool IsResult { get; init; }
+
     public override TypeSymbol Type { get; } = type;
 }
 
@@ -950,6 +953,15 @@ public enum NullableBoundaryKind
 
     /// <summary>A .NET <c>Task&lt;T?&gt;</c> (or ValueTask) of a possibly-null reference → a task of an Option.</summary>
     FromNullableTask,
+
+    /// <summary>
+    /// A .NET <c>Try…</c> call without its final <c>out</c> (<c>int.TryParse(text)</c>) → an Option of what it writes. The
+    /// operand is the call, with an <see cref="BoundOutArgument.IsResult"/> argument.
+    /// </summary>
+    FromTry,
+
+    /// <summary><see cref="FromTry"/>, for an <c>out</c> of <c>Nullable&lt;T&gt;</c>.</summary>
+    FromTryValue,
 
     /// <summary>An Option passed where .NET accepts a null reference.</summary>
     ToNullableReference,

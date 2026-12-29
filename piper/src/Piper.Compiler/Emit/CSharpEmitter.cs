@@ -2207,6 +2207,12 @@ public sealed partial class CSharpEmitter
         var arguments = string.Join(", ", invocation.Arguments.Select((argument, i) =>
         {
             var name = !names.IsDefaultOrEmpty && names[i] is { } parameter ? $"{Escape(parameter)}: " : "";
+            if (argument is BoundOutArgument { IsResult: true } result)
+            {
+                var written = Escape(_names.Declare(new VariableSymbol("outValue", result.ClrType, isMutable: true, VariableKind.Temporary)));
+                conversions.Add((written, result));
+                return $"{name}out var {written}";
+            }
             if (argument is not BoundOutArgument { Boundary: not ClrBoundary.None, Variable: not null } output)
                 return name + Arguments([argument]);
             var temp = Escape(_names.Declare(new VariableSymbol("outValue", output.ClrType, isMutable: true, VariableKind.Temporary)));
@@ -2237,6 +2243,12 @@ public sealed partial class CSharpEmitter
 
     private string NullableBoundary(BoundNullableBoundaryExpression boundary)
     {
+        // `int.TryParse(text)`: `PiperInterop.FromTry(int.TryParse(text, out var t), t)`.
+        if (boundary is { Kind: NullableBoundaryKind.FromTry or NullableBoundaryKind.FromTryValue, Operand: BoundClrInvocationExpression tried })
+        {
+            var (call, written) = ClrCallWithOutTemps(tried);
+            return $"global::{InteropClassName}.{boundary.Kind}({call}, {written[^1].Temp})";
+        }
         // `Console.WriteLine(xs?.Count)`: an int? passed as object? is boxed, as ToNullableReference needs a class.
         // A type parameter's Option goes to .NET's own `T?` unconstrained (EqualityComparer<T>.Equals), but to an
         // `object?` boxed, so None is null whatever T is (`Show<int>(None)` printing nothing, not 0).

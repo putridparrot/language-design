@@ -23,6 +23,17 @@ public static class PiperInterop
     public static async ValueTask<Option<T>> FromNullableTask<T>(ValueTask<T?> task) =>
         FromNullableReference(await task.ConfigureAwait(false));
 
+    /// <summary>
+    /// What a <c>Try…</c> method called without its <c>out</c> gives (<c>FromTry(int.TryParse(text, out var t), t)</c>): the
+    /// value it wrote if it returned true, or None. A null written as the value is None too.
+    /// </summary>
+    public static Option<T> FromTry<T>(bool succeeded, T? value) =>
+        succeeded ? FromNullableReference(value) : Option<T>.None;
+
+    /// <inheritdoc cref="FromTry{T}"/>
+    public static Option<T> FromTryValue<T>(bool succeeded, T? value) where T : struct =>
+        succeeded ? FromNullableValue(value) : Option<T>.None;
+
     /// <summary>An Option passed where .NET accepts null: None as null (<c>default</c> for a value-type T, as C#'s <c>T?</c> is).</summary>
     public static T? ToNullableReference<T>(Option<T> value) => value.IsSome ? value.Value : default;
 
